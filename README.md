@@ -2,13 +2,69 @@
 
 中文 · [English](README.en.md)
 
+> **免责声明**
+>
+> 本项目为面向 **Sky: Children of the Light** 私服的开源服务端栈，与 thatgamecompany 无关联、未获其背书或赞助。Sky: Children of the Light 是 thatgamecompany 的商标。
+>
+> 请仅在你拥有合法授权的场景使用本项目。本仓库不包含游戏资源、玩家数据、凭据、TLS 私钥或闭源二进制。运营者需自行确保部署、数据留存与内容审核符合所在地法律法规及游戏服务条款。
+>
+> 本项目使用 **AGPL-3.0** 许可。将修改后的版本作为网络服务运行时，必须向该服务的用户提供对应源代码。
+
+---
+
+## 目录
+
+- [项目概述](#项目概述)
+- [设计原则](#设计原则)
+- [架构](#架构)
+- [管理后台](#管理后台)
+- [仓库结构](#仓库结构)
+- [环境要求](#环境要求)
+- [部署方式](#部署方式)
+  - [方式 A：systemd 部署（推荐）](#方式-asystemd-部署推荐)
+  - [方式 B：手动部署](#方式-b手动部署)
+- [配置参考](#配置参考)
+- [运维](#运维)
+- [安全](#安全)
+- [可观测性](#可观测性)
+- [故障排查](#故障排查)
+- [创建你的 fork](#创建你的-fork)
+- [贡献](#贡献)
+- [许可证](#许可证)
+- [致谢](#致谢)
+
+---
+
 ## 项目概述
 
 Skyline Server 是面向 **Sky: Children of the Light** 私服的模块化、自托管服务端栈。本仓库 fork 自 [that-sky-project/that-sky-xysky-udp](https://github.com/that-sky-project/that-sky-xysky-udp)，并在开源 UDP 房间服务端的基础上，集成管理后台、HTTP/MOTD 代理、可选插件、部署单元与运维文档。
 
 项目面向需要可维护、可审计、可复现部署的服务端运营者。实时网络、账号 HTTP/WebSocket、内容审核与运营管理被拆分为独立服务，便于分别部署、监控与升级。
 
-> **非官方项目。** 本项目与 thatgamecompany 无关联、未获其背书或赞助。Sky: Children of the Light 是 thatgamecompany 的商标。请仅在你拥有合法授权的场景使用。本仓库不包含游戏资源、玩家数据、凭据或闭源二进制。
+### 项目概况
+
+| 项目 | 说明 |
+| --- | --- |
+| 项目定位 | 模块化 Sky 私服服务端栈 |
+| 上游项目 | [that-sky-project/that-sky-xysky-udp](https://github.com/that-sky-project/that-sky-xysky-udp) |
+| 核心运行时 | Node.js 20+、Python 3.10+、SQLite 3 |
+| 部署方式 | systemd（生产推荐）或手动部署 |
+| 管理能力 | 玩家、举报、聊天归档、奖励、季节、MOTD、监控与趋势 |
+| 许可证 | AGPL-3.0 |
+
+### 文档导航
+
+| 文档 | 内容 |
+| --- | --- |
+| [README.md](README.md) | 项目介绍、部署与运维总览 |
+| [README.en.md](README.en.md) | English documentation |
+| [deploy/README.md](deploy/README.md) | systemd 部署与生产环境说明 |
+| [docs/architecture.md](docs/architecture.md) | 架构、组件职责与信任边界 |
+| [SECURITY.md](SECURITY.md) | 漏洞报告与安全策略 |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | 贡献流程与代码规范 |
+| [LICENSE](LICENSE) / [NOTICE](NOTICE) | 许可证与上游归属说明 |
+
+---
 
 ## 设计原则
 
@@ -17,6 +73,8 @@ Skyline Server 是面向 **Sky: Children of the Light** 私服的模块化、自
 - **数据最小化。** 仓库不包含数据库、玩家数据、聊天归档、日志、备份、TLS 私钥或下载的游戏资源。
 - **运营安全。** 示例配置使用占位符；生产密钥在部署时注入，绝不提交到仓库。
 - **上游兼容。** UDP 服务端保持对上游 XYSky 项目的 fork 关系，并遵守 AGPL-3.0 许可义务。
+
+---
 
 ## 架构
 
@@ -40,7 +98,55 @@ Skyline Server 是面向 **Sky: Children of the Light** 私服的模块化、自
 4. 管理后台读取共享 SQLite 数据库，并在审核与运营操作中执行受控写入。
 5. 趋势定时器采样聚合指标，并执行审计与聊天归档的保留策略。
 
-账号服务 `sky-xysky` 是独立的闭源二进制，**不包含**在本仓库中。运营者需要自行提供兼容的二进制与游戏数据。
+> 账号服务 `sky-xysky` 是独立的闭源二进制，**不包含**在本仓库中。运营者需要自行提供兼容的二进制与游戏数据。
+
+---
+
+## 管理后台
+
+管理后台基于 Flask/Gunicorn，提供登录保护、CSRF 防护、受控写入与审计时间线。普通读取使用只读 SQLite 连接，写操作通过短事务执行。
+
+### 功能矩阵
+
+| 模块 | 能力 |
+| --- | --- |
+| 概览 | 用户总数、在线标记、数据库大小、最近登录、服务状态与维护模式。 |
+| 用户管理 | 搜索、分页、在线状态、客户端版本、地图、登录时间、货币摘要。 |
+| 玩家资料 | 货币、装扮、身高/体型、光翼、好友、设备、会话、封禁记录、进度统计、一键解锁、逐项进度编辑。 |
+| 举报与处罚 | 状态/类型/被举报人筛选、举报详情、被举报玩家近期聊天上下文、标记处理/驳回/登录限制。 |
+| 玩家消息 | 保留期内总量、时间范围统计、按发送者筛选、时间线分页、消息 ID/频道/关卡。 |
+| 社交审核 | 社交动态筛选、作者/关键词搜索、举报/隐藏/点赞统计、隐藏/恢复。 |
+| 邮件与广播 | 单发/群发、有效期、预览签名、审计记录。 |
+| 魔法发放 | 道具目录、数量、单发/群发、通知邮件。 |
+| 季节与活动 | 活动文件选择、时间窗编辑、差异预览、保存后重启账号服务。 |
+| 物品与解锁 | 物品目录搜索、发放装扮、新玩家白鸟套初始化、解锁预设管理。 |
+| MOTD/维护/烛火 | 登录公告、维护模式、烛火倍率。 |
+| 监控与趋势 | 服务状态、端口、资源、日志、5 分钟聚合趋势。 |
+| 审计 | 按玩家、操作类型、时间线查看管理员变更记录。 |
+
+### 后台预览
+
+> 以下截图使用脱敏模拟数据生成，仅用于展示界面与功能，不包含生产玩家数据。
+
+<p align="center">
+  <img src="docs/screenshots/dashboard.jpg" width="32%" alt="后台概览">
+  <img src="docs/screenshots/users.jpg" width="32%" alt="用户管理">
+  <img src="docs/screenshots/reports.jpg" width="32%" alt="举报与处罚">
+</p>
+<p align="center">
+  <img src="docs/screenshots/chat-messages.jpg" width="32%" alt="玩家消息">
+  <img src="docs/screenshots/social.jpg" width="32%" alt="社交审核">
+  <img src="docs/screenshots/items.jpg" width="32%" alt="物品管理">
+</p>
+
+### 权限与数据边界
+
+- 管理后台需要登录，所有 POST 请求校验 CSRF。
+- 普通读取使用只读 SQLite 连接；写操作通过短事务执行，并写入审计事件。
+- 聊天归档最多保留 30 天；会话令牌不写入归档或审计日志。
+- 生产部署应将后台限制在可信网络，并通过 HTTPS 访问。
+
+---
 
 ## 仓库结构
 
@@ -60,6 +166,8 @@ Skyline Server 是面向 **Sky: Children of the Light** 私服的模块化、自
 └── README.md
 ```
 
+---
+
 ## 环境要求
 
 | 组件 | 要求 |
@@ -70,6 +178,8 @@ Skyline Server 是面向 **Sky: Children of the Light** 私服的模块化、自
 | 数据库 | SQLite 3 |
 | 反向代理 | 可选，用于 TLS 终止与域名路由 |
 | 游戏数据 | 你自己的兼容客户端数据与账号服务二进制 |
+
+---
 
 ## 部署方式
 
@@ -275,6 +385,8 @@ cd ../motd-proxy
 UPSTREAM_HOST=127.0.0.1 UPSTREAM_PORT=18080 LISTEN_PORT=8081 node proxy.js
 ```
 
+---
+
 ## 配置参考
 
 | 文件 | 用途 |
@@ -308,9 +420,13 @@ python3 -c "import secrets; print(secrets.token_hex(32))"
 
 ### 保留策略
 
-- 聊天归档：最多 30 天，写入时与趋势定时器共同执行。
-- 管理审计事件：30 天。
-- 指标采样：90 天。
+| 数据 | 保留期 |
+| --- | --- |
+| 聊天归档 | 最多 30 天 |
+| 管理审计事件 | 30 天 |
+| 指标采样 | 90 天 |
+
+---
 
 ## 运维
 
@@ -362,6 +478,8 @@ sudo systemctl restart xysky-admin-trends.timer
 4. 单元有变化时执行 `systemctl daemon-reload`。
 5. 重启服务并执行健康检查。
 
+---
+
 ## 安全
 
 - 不要提交 `settings.json`、`.env`、TLS 私钥、数据库、日志、备份或玩家数据。
@@ -371,12 +489,16 @@ sudo systemctl restart xysky-admin-trends.timer
 - 将修改后的版本作为公开网络服务运行前，请确认 AGPL-3.0 义务。
 - 按 [SECURITY.md](SECURITY.md) 私下报告漏洞。
 
+---
+
 ## 可观测性
 
 - 在 `config.yml` 中启用可选 Prometheus 端点，并从可信网络抓取。
 - 使用结构化日志与集中式日志保留。
 - 监控服务重启、上游失败、数据库大小、聊天归档增长与管理审计事件。
 - 趋势定时器每 5 分钟写入一次聚合采样。
+
+---
 
 ## 故障排查
 
@@ -388,6 +510,8 @@ sudo systemctl restart xysky-admin-trends.timer
 | 代理返回 502 | 账号服务未启动或不可达 | 检查 `sky-xysky.service` 与 `UPSTREAM_HOST`/`UPSTREAM_PORT`。 |
 | 聊天归档为空 | 请求未到达 `/account/chat/send`，或数据库写入失败 | 检查代理日志、上游状态与数据库权限。 |
 | Node.js 语法或运行时错误 | Node.js 版本不受支持 | 使用 Node.js 20+，推荐 Node.js 22 LTS。 |
+
+---
 
 ## 创建你的 fork
 
@@ -412,15 +536,21 @@ sudo systemctl restart xysky-admin-trends.timer
 
 不要推送真实凭据、玩家数据、数据库、日志、备份、TLS 私钥、游戏资源或闭源账号服务二进制。
 
+---
+
 ## 贡献
 
 请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。参与即表示同意 [Code of Conduct](CODE_OF_CONDUCT.md)。
+
+---
 
 ## 许可证
 
 本项目使用 **GNU Affero General Public License v3.0 (AGPL-3.0)**，见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
 
 由于本仓库 fork 自 AGPL-3.0 项目，如果你将修改后的版本作为网络服务运行，必须向该服务的用户提供对应源代码。
+
+---
 
 ## 致谢
 

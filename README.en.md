@@ -2,13 +2,42 @@
 
 [中文](README.md) · English
 
+> **Disclaimer**
+>
+> This project is an open-source server stack for **Sky: Children of the Light** private servers. It is not affiliated with, endorsed by, or sponsored by thatgamecompany. Sky: Children of the Light is a trademark of thatgamecompany.
+>
+> Use this software only where you have the legal right to do so. The repository does not include game assets, player data, credentials, TLS private keys, or proprietary binaries. Operators are responsible for compliance with applicable laws and game terms.
+>
+> This project is licensed under **AGPL-3.0**. If you run a modified version as a network service, you must make the corresponding source code available to its users.
+
+---
+
+## Contents
+
+- [Overview](#overview)
+- [Design principles](#design-principles)
+- [Architecture](#architecture)
+- [Admin panel](#admin-panel)
+- [Repository layout](#repository-layout)
+- [Requirements](#requirements)
+- [Deployment](#deployment)
+- [Configuration reference](#configuration-reference)
+- [Operations](#operations)
+- [Security](#security)
+- [Observability](#observability)
+- [Troubleshooting](#troubleshooting)
+- [Fork workflow](#fork-workflow)
+- [Contributing](#contributing)
+- [License](#license)
+- [Acknowledgements](#acknowledgements)
+
+---
+
 ## Overview
 
 Skyline Server is a modular, self-hosted server stack for **Sky: Children of the Light** private servers. It is a fork of [that-sky-project/that-sky-xysky-udp](https://github.com/that-sky-project/that-sky-xysky-udp) and packages the open UDP room server together with a companion administration panel, an HTTP/MOTD proxy, optional plugins, deployment units, and operational documentation.
 
 The project is intended for operators who need a maintainable, auditable, and reproducible server deployment. It separates real-time networking, account-facing HTTP/WebSocket traffic, moderation, and operations into independent services so that each component can be deployed, monitored, and upgraded on its own schedule.
-
-> **Unofficial project.** This project is not affiliated with, endorsed by, or sponsored by thatgamecompany. Sky: Children of the Light is a trademark of thatgamecompany. Use this software only where you have the legal right to do so. No game assets, player data, credentials, or proprietary binaries are included in this repository.
 
 ## Design principles
 
@@ -41,6 +70,54 @@ The project is intended for operators who need a maintainable, auditable, and re
 5. The trends timer samples aggregate metrics and enforces retention for audit and chat archive data.
 
 The account service (`sky-xysky`) is a separate proprietary binary and is **not** included. Operators must provide a compatible binary and their own game data.
+
+---
+
+## Admin panel
+
+The Flask/Gunicorn panel provides authenticated operations, CSRF protection, controlled writes, and an audit timeline. Normal reads use a read-only SQLite connection; writes use short transactions.
+
+### Capability matrix
+
+| Module | Capabilities |
+| --- | --- |
+| Overview | User totals, online markers, database size, recent logins, service status, and maintenance mode. |
+| User management | Search, pagination, online state, client version, level, login time, and currency summary. |
+| Player profile | Currency, outfit, height/scale, wings, friends, devices, sessions, bans, progress stats, one-click unlock, and per-item progress editing. |
+| Reports and penalties | State/type/offender filters, report detail, reported player's recent chat context, resolve/dismiss/login restriction. |
+| Player messages | Retention total, time-range counts, sender filter, timeline pagination, message ID/channel/level. |
+| Social moderation | Feed filters, author/keyword search, report/hide/like counts, hide/restore. |
+| Mail and broadcast | Single/broadcast delivery, expiry, preview signature, audit records. |
+| Magic items | Item catalog, quantity, single/broadcast delivery, notification mail. |
+| Seasons and events | Event file selection, window editing, diff preview, restart after save. |
+| Items and unlocks | Catalog search, outfit grants, new-player bundle initialization, unlock preset management. |
+| MOTD/maintenance/wax | Login MOTD, maintenance mode, wax multiplier. |
+| Monitoring and trends | Service status, ports, resources, logs, five-minute aggregate trends. |
+| Audit | Admin change history by player, action type, and timeline. |
+
+### Preview
+
+> The screenshots below use sanitized mock data. They demonstrate the interface only and do not contain production player data.
+
+<p align="center">
+  <img src="docs/screenshots/dashboard.jpg" width="32%" alt="Dashboard">
+  <img src="docs/screenshots/users.jpg" width="32%" alt="User management">
+  <img src="docs/screenshots/reports.jpg" width="32%" alt="Reports">
+</p>
+<p align="center">
+  <img src="docs/screenshots/chat-messages.jpg" width="32%" alt="Player messages">
+  <img src="docs/screenshots/social.jpg" width="32%" alt="Social moderation">
+  <img src="docs/screenshots/items.jpg" width="32%" alt="Items">
+</p>
+
+### Access and data boundaries
+
+- The panel requires authentication, and every POST request validates CSRF.
+- Reads use a read-only SQLite connection; writes use short transactions and are recorded in the audit timeline.
+- Chat archive data is retained for at most 30 days; session tokens are not written to the archive or audit log.
+- Restrict the panel to a trusted network and serve it over HTTPS in production.
+
+---
 
 ## Repository layout
 
