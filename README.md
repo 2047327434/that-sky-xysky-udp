@@ -42,6 +42,29 @@ The account service (`sky-xysky`) is a separate, proprietary binary and is **not
 - Linux with systemd (for the provided units)
 - A compatible Sky client and your own game data
 
+## Creating your fork
+
+This repository is a sanitized snapshot. To publish it as a GitHub fork while preserving upstream history:
+
+1. Fork [that-sky-project/that-sky-xysky-udp](https://github.com/that-sky-project/that-sky-xysky-udp) on GitHub.
+2. Clone your fork:
+   ```bash
+   git clone https://github.com/YOUR_GITHUB_USERNAME/that-sky-xysky-udp.git
+   cd that-sky-xysky-udp
+   ```
+3. Copy this sanitized tree over the clone without replacing `.git`:
+   ```bash
+   tar -C /path/to/skyline-server-opensource/repo --exclude=.git -cf - . | tar -xf -
+   ```
+4. Review, commit, and push:
+   ```bash
+   git add .
+   git commit -m "feat: open-source Skyline server stack"
+   git push origin main
+   ```
+
+Do not push real credentials, player data, databases, logs, backups, TLS private keys, game assets, or the proprietary account service binary.
+
 ## Quick start
 
 ```bash

@@ -40,6 +40,29 @@
 - 带 systemd 的 Linux（使用提供的单元时）
 - 兼容的 Sky 客户端与你自己的游戏数据
 
+## 创建你的 fork
+
+本仓库是脱敏后的快照。要在保留上游历史的前提下发布为 GitHub fork：
+
+1. 在 GitHub 上 fork [that-sky-project/that-sky-xysky-udp](https://github.com/that-sky-project/that-sky-xysky-udp)。
+2. 克隆你的 fork：
+   ```bash
+   git clone https://github.com/YOUR_GITHUB_USERNAME/that-sky-xysky-udp.git
+   cd that-sky-xysky-udp
+   ```
+3. 将本仓库的脱敏内容覆盖到克隆目录，但不要替换 `.git`：
+   ```bash
+   tar -C /path/to/skyline-server-opensource/repo --exclude=.git -cf - . | tar -xf -
+   ```
+4. 检查、提交并推送：
+   ```bash
+   git add .
+   git commit -m "feat: open-source Skyline server stack"
+   git push origin main
+   ```
+
+不要推送真实凭据、玩家数据、数据库、日志、备份、TLS 私钥、游戏资源或闭源账号服务二进制。
+
 ## 快速开始
 
 ```bash
