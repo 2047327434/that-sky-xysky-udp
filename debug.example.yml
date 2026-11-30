@@ -1,0 +1,44 @@
+packets:
+  # --- routine traffic: keep these off unless chasing a specific bug ---
+  # Player position/state, several times a second per player.
+  PlayerStateDelta: false
+  # Authority level snapshots, once per tick.
+  NetLevelData: false
+  # Acks for the above.
+  SnapshotAck: false
+  # Friendship/affinity refresh.
+  Affinity: false
+  # Level state side channel.
+  LevelStateSideChannel: false
+  # Authority heartbeat.
+  NetLevelDataHeartbeat: false
+  # Client metrics telemetry.
+  Metrics: false
+  # Ambient critters.
+  Critters: false
+  # Music timeline sync.
+  MusicSync: false
+
+  # --- control traffic: rare, and the ones worth seeing ---
+  NetRpc: true
+  NetLevelDataElect: true
+  NetLevelDataRevoke: true
+  NetLevelDataRevokeAck: true
+  NetLevelElectionNominee: true
+  JoinGame: true
+  EnterGame: true
+  LevelUpdate: true
+  MoveGame: true
+  MoveResult: true
+  CancelMove: true
+  Disconnect: true
+  Kick: true
+  PlayerLeft: true
+  PlayerChangeLevel: true
+  NetTimePing: true
+  NetTimePong: true
+
+# Switches for streams that are not a single packet.
+channels:
+  # Every core command received from QWD (room.reserve, move.prepare, …).
+  qwdCommand: false

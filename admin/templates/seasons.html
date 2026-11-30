@@ -1,0 +1,98 @@
+{% extends 'base.html' %}
+{% macro preview_fields(action) -%}
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="config_hash" value="{{ config_hash }}">
+  <input type="hidden" name="source" value="{{ selected_source }}">
+  <input type="hidden" name="action" value="{{ action }}">
+{%- endmacro %}
+{% block title %}季节活动{% endblock %}
+{% block content %}
+<div class="page-stack">
+  <section class="page-intro" aria-labelledby="page-title">
+    <div><p class="eyebrow">SEASONS</p><h1 id="page-title">季节活动</h1><p class="page-intro__description">查看季节排期、活动集合与单条事件。</p></div>
+    <a class="button button--outline" href="#event-collections">活动集合</a>
+  </section>
+  {% if pending_restart %}<p class="flash">配置可能尚未加载；重启账号服务后，请再核对游戏接口。</p>{% endif %}
+  {% if can_manage_main %}
+  <section class="panel" aria-labelledby="schedule-title">
+    <h2 id="schedule-title">当前季节排期</h2>
+    <p class="panel__subtitle">北京时间 · 配置推算，非游戏服务实时状态。</p>
+    {% if main_seasons %}
+    <ul class="season-windows">
+      {% for item in main_seasons %}
+      <li>
+        <div class="season-windows__heading"><strong>{{ season_names.get(item.id, item.id) }}</strong><span class="status {{ 'status--positive' if item.active else 'status--neutral' }}">{{ '配置推算有效' if item.active else '配置推算未生效' }}</span></div>
+        <p class="muted-line">{{ item.owner }} · {{ '所属集合启用' if item.collection_enabled else '所属集合关闭' }}</p>
+        <p class="season-windows__time"><time>{{ item.start.strftime('%Y-%m-%d %H:%M:%S') }}</time><span>至</span><time>{{ item.end.strftime('%Y-%m-%d %H:%M:%S') }}</time></p>
+      </li>
+      {% endfor %}
+    </ul>
+    <details class="panel-disclosure">
+      <summary>调整季节排期</summary>
+      <form method="post" action="{{ url_for('season_preview') }}" class="settings-form">
+        {{ preview_fields('select') }}
+        <div class="field settings-form__note"><label for="season-selected">季节主事件</label><select id="season-selected" name="selected">{% for item in main_seasons %}<option value="{{ item.id }}">{{ season_names.get(item.id, item.id) }}（{{ item.owner }}）</option>{% endfor %}</select></div>
+        <div class="field"><label for="season-start">开始时间（北京时间）</label><input id="season-start" name="start" type="datetime-local" required></div>
+        <div class="field"><label for="season-end">结束时间（北京时间）</label><input id="season-end" name="end" type="datetime-local" required></div>
+        <p class="panel__subtitle settings-form__note">先预览差异，再确认保存；保存会备份原配置，并自动重启账号服务。客户端需重新登录以刷新排期。</p>
+        <button class="button button--primary" type="submit">预览切换</button>
+      </form>
+    </details>
+    <details class="panel-disclosure">
+      <summary>清空季节</summary>
+      <form method="post" action="{{ url_for('season_preview') }}" class="inline-fields">
+        {{ preview_fields('clear') }}
+        <div class="field"><label for="clear-season">清空季节主事件与其任务集合</label><select id="clear-season" name="selected">{% for item in main_seasons %}<option value="{{ item.id }}">{{ season_names.get(item.id, item.id) }}</option>{% endfor %}</select></div>
+        <button class="button button--outline" type="submit">预览清空</button>
+      </form>
+    </details>
+    {% else %}<p class="panel__footnote">配置中未识别到可管理的季节主事件。</p>{% endif %}
+  </section>
+  {% endif %}
+  <section id="event-collections" class="panel" aria-labelledby="collections-title">
+    <div class="panel__header collection-header">
+      <div><h2 id="collections-title">活动集合</h2><p class="panel__subtitle">展开集合查看事件详情；集合开关会影响其所有事件。</p></div>
+      <form method="get" action="{{ url_for('seasons') }}#event-collections" class="inline-fields">
+        <div class="field"><label for="event-source">配置文件</label><select id="event-source" name="source">{% for file in event_files %}<option value="{{ file }}" {% if file == selected_source %}selected{% endif %}>{{ file }}</option>{% endfor %}</select></div>
+        <button class="button button--outline" type="submit">查看</button>
+      </form>
+    </div>
+    <div class="event-groups">
+      {% for season in collections %}
+      <details class="event-group">
+        <summary class="event-group__summary">
+          <span class="service-item__name"><strong>{{ season.title }}</strong><span>{{ season.id }} · {{ season.events|length }} 个事件 · 选择规则 {{ season.select_mode }}{% if season.select_count %} / {{ season.select_count }} 个{% endif %}</span></span>
+          <span class="status {{ 'status--positive' if season.enabled else 'status--neutral' }}">{{ '配置启用' if season.enabled else '配置停用' }}</span>
+        </summary>
+        <div class="event-group__body">
+          <form method="post" action="{{ url_for('season_preview') }}" class="event-group__actions">
+            {{ preview_fields('collection') }}
+            <input type="hidden" name="collection" value="{{ season.id }}">
+            <input type="hidden" name="enabled" value="{{ 'false' if season.enabled else 'true' }}">
+            <button class="button button--outline" type="submit">预览{{ '停用' if season.enabled else '启用' }}集合</button>
+          </form>
+          {% for event in season.event_details %}
+          <article class="service-item event-row">
+            <div class="service-item__name">
+              <strong>{{ event.id }}</strong>
+              <span>{{ event.schedule_kind }}{% if event.start %}：{{ event.start.strftime('%Y-%m-%d %H:%M:%S') }} 至 {{ event.end.strftime('%Y-%m-%d %H:%M:%S') }}{% endif %}</span>
+              {% if event.enabled is not none %}<span>单条开关：{{ '启用' if event.enabled else '停用' }} · 已验证</span>{% endif %}
+              {% if event.timing %}<dl class="event-rules">{% for key, value in event.timing.items() %}<div><dt>{{ key }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>{% endif %}
+            </div>
+            {% if event.enabled is not none %}
+            <form method="post" action="{{ url_for('season_preview') }}">
+              {{ preview_fields('event') }}
+              <input type="hidden" name="collection" value="{{ season.id }}"><input type="hidden" name="selected" value="{{ event.id }}">
+              <input type="hidden" name="enabled" value="{{ 'false' if event.enabled else 'true' }}">
+              <button class="button button--outline" type="submit">预览{{ '停用' if event.enabled else '启用' }}事件</button>
+            </form>
+            {% endif %}
+          </article>
+          {% else %}<p class="panel__subtitle">暂无可展示的事件详情。</p>{% endfor %}
+        </div>
+      </details>
+      {% else %}<div class="empty-state"><strong>当前文件没有可展示的活动集合</strong></div>{% endfor %}
+    </div>
+  </section>
+</div>
+{% endblock %}

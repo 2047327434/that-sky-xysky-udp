@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% block title %}登录前公告{% endblock %}
+{% block content %}
+<div class="page-stack">
+  <section class="page-intro" aria-labelledby="page-title">
+    <div><p class="eyebrow">LOGIN ANNOUNCEMENT</p><h1 id="page-title">登录前公告</h1><p class="page-intro__description">公告会显示在客户端启动加载阶段；保存后下次请求立即生效。</p></div>
+  </section>
+  <section class="panel" aria-labelledby="motd-title">
+    <div class="panel__header"><div><p class="section-kicker">GAME STARTUP</p><h2 id="motd-title">公告内容</h2><p class="panel__subtitle">纯文本，不支持富文本或 HTML。最多 512 个字符。</p></div></div>
+    <form class="login-form" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label for="motd">游戏启动公告</label><textarea id="motd" name="motd" maxlength="512" rows="5" aria-describedby="motd-help">{{ motd }}</textarea><span id="motd-help" class="panel__subtitle">支持换行。客户端缓存刷新时间取决于游戏请求。</span></div>
+      <p class="motd-counter">当前 {{ motd|length }} / 512 字符</p>
+      <button class="button button--primary" type="submit">保存并生效</button>
+    </form>
+    <div class="panel__footnote">保存会在同目录保留配置备份。无需重启游戏账号或 UDP 服务。</div>
+  </section>
+  <section class="panel" aria-labelledby="preview-title">
+    <div class="panel__header"><div><p class="section-kicker">CLIENT PREVIEW</p><h2 id="preview-title">当前公告预览</h2></div></div>
+    <p class="motd-preview">{{ motd }}</p>
+  </section>
+</div>
+{% endblock %}

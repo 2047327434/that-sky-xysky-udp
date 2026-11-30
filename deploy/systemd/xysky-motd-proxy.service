@@ -1,0 +1,23 @@
+# Requires the account service. The account service binary is not included.
+[Unit]
+Description=XYSky HTTP reverse proxy with MOTD text filter
+After=network.target sky-xysky.service
+Requires=sky-xysky.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/xysky/motd-proxy
+Environment=UPSTREAM_HOST=127.0.0.1
+Environment=UPSTREAM_PORT=18080
+Environment=LISTEN_HOST=0.0.0.0
+Environment=LISTEN_PORT=80
+ExecStart=/usr/local/bin/node /opt/xysky/motd-proxy/proxy.js
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

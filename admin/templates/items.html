@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% block title %}装扮物品{% endblock %}
+{% block content %}
+<div class="page-stack">
+  <section class="page-intro"><div><p class="eyebrow">ITEMS</p><h1>装扮物品</h1><p>搜索服务端物品目录，向指定玩家添加解锁记录。</p></div></section>
+  <section class="panel">
+    <h2>新注册玩家初始化</h2>
+    <p>开启后，仅对开关开启期间新注册的玩家发放满级进度，并默认穿戴白鸟毕业礼；既有玩家和后续手动换装不受影响。</p>
+    <form method="post" class="inline-fields">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="new_player_bundle">
+      <label class="confirm-line"><input type="checkbox" name="enabled" value="1"{% if bundle_enabled %} checked{% endif %}><span>开启新注册玩家一键满级白鸟套</span></label>
+      <button class="button button--primary" type="submit">保存设置</button>
+    </form>
+  </section>
+  <section class="panel">
+    <form method="get" class="inline-fields" role="search">
+      <div class="field"><label for="item-search">物品名称或 ID</label><input id="item-search" name="search" type="search" value="{{ search }}" required></div>
+      <div class="field"><label for="item-player">玩家 ID</label><input id="item-player" name="user_id" value="{{ user_id }}"></div>
+      <button class="button button--primary" type="submit">搜索</button>
+    </form>
+    {% if search %}<p>最多展示前 100 条匹配结果。</p>{% endif %}
+    {% for item in items %}
+    <article class="service-item service-item--grant"><div class="service-item__name"><strong>{{ item.name }}</strong><span>{{ item.type }} · {{ item.id }}</span></div>
+      <form method="post" class="inline-fields grant-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="item" value="{{ item.name }}">
+        <div class="field"><label for="grant-player-{{ loop.index }}">接收玩家 ID</label><input id="grant-player-{{ loop.index }}" name="user_id" value="{{ user_id }}" required maxlength="128" spellcheck="false" autocapitalize="off"></div>
+        <button class="button button--outline" type="submit" aria-label="发放 {{ item.name }}">发放</button>
+      </form>
+    </article>
+    {% else %}<p>{% if search %}没有匹配的物品。{% else %}请输入关键词搜索。{% endif %}</p>{% endfor %}
+  </section>
+</div>
+{% endblock %}

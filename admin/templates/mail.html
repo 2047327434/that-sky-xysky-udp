@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% block title %}玩家邮件{% endblock %}
+{% block content %}
+<div class="page-stack">
+  <section class="page-intro"><div><p class="eyebrow">PLAYER MAIL</p><h1>玩家邮件</h1><p class="page-intro__description">向指定玩家或全服发送纯文本邮件。</p></div><a class="button button--outline" href="{{ url_for('broadcast_mail') }}">全服邮件</a></section>
+  <section class="panel">
+    <h2>发送单人邮件</h2>
+    <form class="login-form" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label for="recipient">玩家 ID</label><input id="recipient" name="recipient" maxlength="128" required></div>
+      <div class="field"><label for="subject">标题</label><input id="subject" name="subject" maxlength="120" required></div>
+      <div class="field"><label for="body">正文</label><textarea id="body" name="body" maxlength="4000" rows="6" required></textarea></div>
+      <div class="field"><label for="days">有效期（天）</label><input id="days" name="days" type="number" min="1" max="365" value="30" required></div>
+      <div><button class="button button--primary" type="submit">发送邮件</button></div>
+    </form>
+  </section>
+  <section class="panel"><h2>最近发送</h2>
+    {% for message in messages %}
+    <article class="service-item"><div class="service-item__name"><strong>{{ message.subject }}</strong><span>玩家 {{ message.to_user_id }} · {{ message.sent_at|date_time }} · {% if message.seen_at %}已读{% else %}未读{% endif %} · 到期 {{ message.expires_at|date_time }}</span></div></article>
+    {% else %}<div class="empty-state">暂无邮件</div>{% endfor %}
+  </section>
+</div>
+{% endblock %}

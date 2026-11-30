@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block title %}烛火倍率{% endblock %}
+{% block content %}
+<div class="page-stack">
+  <section class="page-intro" aria-labelledby="page-title">
+    <div><p class="eyebrow">GAME ECONOMY</p><h1 id="page-title">烛火倍率</h1><p class="page-intro__description">设置普通烛火拾取目标倍率。配置保存在服务端数据目录。</p></div>
+  </section>
+  <section class="panel" aria-labelledby="wax-yield-title">
+    <div class="panel__header"><div><p class="section-kicker">PICKUP REWARD</p><h2 id="wax-yield-title">倍率配置</h2><p class="panel__subtitle">支持 1 至 100 的整数，默认值为 5。</p></div></div>
+    <form class="settings-form" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label for="wax-multiplier">烛火倍率</label><input id="wax-multiplier" type="number" name="multiplier" min="1" max="100" step="1" value="{{ multiplier }}" required></div>
+      <button class="button button--primary" type="submit">保存倍率设置</button>
+    </form>
+  </section>
+  <section class="panel" aria-labelledby="effective-title">
+    <div class="panel__header"><div><p class="section-kicker">EFFECTIVE STATUS</p><h2 id="effective-title">生效状态</h2></div></div>
+    <p class="status status--neutral"><span class="status__dot" aria-hidden="true"></span>普通烛火拾取倍率已接入</p>
+    <p class="panel__subtitle">当前保存值为 {{ multiplier }}×。新拾取的普通烛火按此倍率结算；活动专属蜡、蜡烛与其他货币保持原值。</p>
+  </section>
+</div>
+{% endblock %}

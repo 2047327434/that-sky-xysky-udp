@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% macro value(item, fallback='—') -%}
+  {{- item if item is defined and item is not none and item != '' else fallback -}}
+{%- endmacro %}
+{% block title %}社交内容审核{% endblock %}
+{% block content %}
+<div class="page-stack">
+  <section class="page-intro"><div><p class="eyebrow">SOCIAL FEED MODERATION</p><h1>社交内容审核</h1><p class="page-intro__description">审核留言、录制烛火与其他社交内容，不删除原始审核记录。</p></div><a class="button button--outline" href="{{ url_for('reports') }}">举报与处罚</a></section>
+  <section class="panel">
+    <form class="inline-fields filter-form" method="get">
+      <div class="field"><label for="feed-state">可见状态</label><select id="feed-state" name="state"><option value="">全部内容</option><option value="normal" {% if selected_state == 'normal' %}selected{% endif %}>正常</option><option value="hidden" {% if selected_state == 'hidden' %}selected{% endif %}>已隐藏</option></select></div>
+      <div class="field"><label for="feed-author">作者 ID</label><input id="feed-author" name="author" value="{{ author }}" maxlength="128"></div>
+      <div class="field"><label for="feed-search">内容关键词</label><input id="feed-search" name="search" value="{{ search }}" maxlength="120"></div>
+      <button class="button button--primary" type="submit">筛选</button>
+    </form>
+  </section>
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">CONTENT QUEUE</p><h2>社交内容</h2><p class="panel__subtitle">最多显示最近 100 条符合筛选条件的内容。</p></div></div>
+    {% for feed in feeds %}
+    <article class="moderation-card">
+      <div class="moderation-card__heading"><div><strong>{{ value(feed.author_name, '未知作者') }}</strong><span>作者 ID {{ value(feed.author_id) }} · {{ feed.create_at|date_time }} · {{ value(feed.pool_type) }} / {{ value(feed.pool_name) }}</span></div><span class="status {% if feed.is_poisoned %}status--negative{% else %}status--positive{% endif %}"><span class="status__dot" aria-hidden="true"></span>{% if feed.is_poisoned %}已隐藏{% else %}正常{% endif %}</span></div>
+      <dl class="moderation-meta"><div><dt>地图</dt><dd>{{ value(feed.level_id) }}</dd></div><div><dt>举报</dt><dd>{{ value(feed.report_count, '0') }} / {{ value(feed.total_report_count, '0') }}</dd></div><div><dt>隐藏</dt><dd>{{ value(feed.total_hide_count, '0') }}</dd></div><div><dt>点赞</dt><dd>{{ value(feed.total_like_count, '0') }}</dd></div><div><dt>到期</dt><dd>{{ feed.expire_at|date_time }}</dd></div></dl>
+      <p class="moderation-card__message">{{ value(feed.message, '无文字内容') }}</p>
+      <form method="post" action="{{ url_for('update_social', feed_id=feed.social_feed_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if feed.is_poisoned %}<button class="button button--outline" name="action" value="restore" type="submit">恢复内容</button>{% else %}<button class="button button--outline" name="action" value="hide" type="submit">隐藏内容</button>{% endif %}</form>
+    </article>
+    {% else %}<div class="empty-state"><strong>没有匹配的社交内容</strong><span>玩家创建的社交内容会显示在这里。</span></div>{% endfor %}
+  </section>
+</div>
+{% endblock %}

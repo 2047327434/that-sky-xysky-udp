@@ -1,0 +1,13 @@
+{
+  "world_entries": [
+    ["dawn_dummy_0", "dummy"],
+    ["come", "emote"],
+    ["point", "emote"],
+    ["wave", "emote"]
+  ],
+  "level_flags": [
+    "first_loaded_Dawn",
+    "first_loaded_Home"
+  ],
+  "_note": "Example only. Generate the full preset from your own client data and review it before use."
+}

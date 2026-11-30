@@ -1,0 +1,44 @@
+{% extends 'base.html' %}
+{% block title %}登录{% endblock %}
+{% block content %}
+<div class="login-shell">
+  <div class="login-story">
+    <div class="login-story__brand">
+      <span class="brand__mark brand__mark--light" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none"><path d="M16 4.5c.9 5.3 3.1 8.4 8.5 9.5-5.4 1.1-7.6 4.2-8.5 9.5-.9-5.3-3.1-8.4-8.5-9.5C12.9 12.9 15.1 9.8 16 4.5Z" fill="currentColor"/><path d="M24.5 21.5c.3 1.9 1.1 3 3 3.4-1.9.4-2.7 1.5-3 3.4-.3-1.9-1.1-3-3-3.4 1.9-.4 2.7-1.5 3-3.4Z" fill="currentColor"/></svg>
+      </span>
+      <span>Skyline <small>管理后台</small></span>
+    </div>
+    <div class="login-story__copy">
+      <p class="eyebrow eyebrow--light">YOUR SKY, AT A GLANCE</p>
+      <p class="login-story__headline">让每一次相遇<br>都有迹可循。</p>
+      <p>在这里，查看服务状态与用户信息，让管理更清晰从容。</p>
+    </div>
+    <div class="login-story__foot"><span class="story-star" aria-hidden="true">✦</span> 为你的天空，留一盏灯</div>
+  </div>
+
+  <section class="login-panel" aria-labelledby="login-title">
+    <div class="login-panel__heading">
+      <p class="eyebrow">WELCOME BACK</p>
+      <h1 id="login-title">登录管理后台</h1>
+      <p>登录管理员账号，进入 Skyline 后台。</p>
+    </div>
+    <form class="login-form" action="{{ url_for('login') }}" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field">
+        <label for="username">用户名</label>
+        <input id="username" name="username" type="text" autocomplete="username" placeholder="请输入用户名" required>
+      </div>
+      <div class="field">
+        <label for="password">密码</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" required>
+      </div>
+      <button class="button button--primary login-submit" type="submit">
+        登录后台
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M5 12h14m-5-5 5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </form>
+    <p class="login-note"><span aria-hidden="true">✦</span> 登录后可查看管理功能</p>
+  </section>
+</div>
+{% endblock %}

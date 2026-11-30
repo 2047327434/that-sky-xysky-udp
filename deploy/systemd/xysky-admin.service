@@ -1,0 +1,21 @@
+# Provide your own TLS certificate and key at the paths below.
+# Keep the private key outside version control.
+[Unit]
+Description=XYSky read-only admin dashboard
+After=network.target sky-xysky.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/xysky-admin
+Environment=TZ=Asia/Shanghai
+ExecStart=/opt/xysky-admin/venv/bin/python -m gunicorn --bind 0.0.0.0:8443 --workers 1 --threads 4 --timeout 30 --certfile /opt/xysky-admin/tls/cert.pem --keyfile /opt/xysky-admin/tls/key.pem app:create_app()
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,19 @@
+# The account service binary is proprietary and is not included in this repository.
+# Provide your own compatible binary at ExecStart or adjust the path.
+[Unit]
+Description=XYSky HTTP/WS backend (Sky private server account layer)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/xysky
+ExecStart=/opt/xysky/xysky-linux-x64
+Restart=always
+RestartSec=3
+Environment=HOME=/root
+StandardOutput=append:/opt/xysky/xysky.log
+StandardError=append:/opt/xysky/xysky.log
+
+[Install]
+WantedBy=multi-user.target
