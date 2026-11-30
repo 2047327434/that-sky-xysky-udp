@@ -213,7 +213,7 @@ async function main() {
     }
     writeFileSync(path.join(staging, 'config.yml'), '# yaml-language-server: $schema=./config.schema.json\n# Neutral defaults; set room.public_uri and qwd.url for your deployment.\n' + stringify(configSchema.parse({})));
     writeFileSync(path.join(staging, 'debug.yml'), '# yaml-language-server: $schema=./debug.schema.json\n# All diagnostic switches are disabled by default.\n' + stringify(debugFileSchema.parse({})));
-    for (const file of ['config.schema.json', 'debug.schema.json', 'README.md', 'README_zh.md', 'LICENSE']) copy(path.join(root, file), path.join(staging, file));
+    for (const file of ['config.schema.json', 'debug.schema.json', 'README.md', 'README.en.md', 'LICENSE']) copy(path.join(root, file), path.join(staging, file));
     await copyNotices(staging, manifest);
     if (!args.includes('--bundle-only')) {
       const preparation = path.join(staging, '.sea-preparation');

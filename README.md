@@ -1,90 +1,90 @@
 # Skyline Server
 
-[中文](README_zh.md) · English
+中文 · [English](README.en.md)
 
-## Overview
+## 项目概述
 
-Skyline Server is a modular, self-hosted server stack for **Sky: Children of the Light** private servers. It is a fork of [that-sky-project/that-sky-xysky-udp](https://github.com/that-sky-project/that-sky-xysky-udp) and packages the open UDP room server together with a companion administration panel, an HTTP/MOTD proxy, optional plugins, deployment units, and operational documentation.
+Skyline Server 是面向 **Sky: Children of the Light** 私服的模块化、自托管服务端栈。本仓库 fork 自 [that-sky-project/that-sky-xysky-udp](https://github.com/that-sky-project/that-sky-xysky-udp)，并在开源 UDP 房间服务端的基础上，集成管理后台、HTTP/MOTD 代理、可选插件、部署单元与运维文档。
 
-The project is intended for operators who need a maintainable, auditable, and reproducible server deployment. It separates real-time networking, account-facing HTTP/WebSocket traffic, moderation, and operations into independent services so that each component can be deployed, monitored, and upgraded on its own schedule.
+项目面向需要可维护、可审计、可复现部署的服务端运营者。实时网络、账号 HTTP/WebSocket、内容审核与运营管理被拆分为独立服务，便于分别部署、监控与升级。
 
-> **Unofficial project.** This project is not affiliated with, endorsed by, or sponsored by thatgamecompany. Sky: Children of the Light is a trademark of thatgamecompany. Use this software only where you have the legal right to do so. No game assets, player data, credentials, or proprietary binaries are included in this repository.
+> **非官方项目。** 本项目与 thatgamecompany 无关联、未获其背书或赞助。Sky: Children of the Light 是 thatgamecompany 的商标。请仅在你拥有合法授权的场景使用。本仓库不包含游戏资源、玩家数据、凭据或闭源二进制。
 
-## Design principles
+## 设计原则
 
-- **Separation of concerns.** Real-time UDP traffic, account HTTP/WebSocket traffic, moderation, and operations are isolated services.
-- **Least privilege.** systemd units use `ProtectSystem=strict`, `ProtectHome=true`, and explicit write paths.
-- **Data minimization.** The repository excludes databases, player data, chat archives, logs, backups, TLS private keys, and downloaded game assets.
-- **Operational safety.** Configuration examples use placeholders; production secrets are supplied at deployment time and never committed.
-- **Upstream compatibility.** The UDP server remains a fork of the upstream XYSky project and preserves its AGPL-3.0 licensing obligations.
+- **职责分离。** 实时 UDP、账号 HTTP/WebSocket、内容审核与运营管理相互隔离。
+- **最小权限。** systemd 单元使用 `ProtectSystem=strict`、`ProtectHome=true`，仅放行必要写路径。
+- **数据最小化。** 仓库不包含数据库、玩家数据、聊天归档、日志、备份、TLS 私钥或下载的游戏资源。
+- **运营安全。** 示例配置使用占位符；生产密钥在部署时注入，绝不提交到仓库。
+- **上游兼容。** UDP 服务端保持对上游 XYSky 项目的 fork 关系，并遵守 AGPL-3.0 许可义务。
 
-## Architecture
+## 架构
 
-![Server architecture](docs/server-architecture.svg)
+![服务端架构](docs/server-architecture.svg)
 
-| Component | Responsibility |
+| 组件 | 职责 |
 | --- | --- |
-| `src/` | ENet/UDP real-time room server: join, level, movement, authority election, QWD integration, and game message relay. |
-| `admin/` | Flask/Gunicorn administration panel: players, moderation, reports, chat archive, mail, magic items, seasons, MOTD, wax yield, monitoring, and trends. |
-| `motd-proxy/` | HTTP/WebSocket reverse proxy: MOTD replacement, online-friend enhancement, friend-join handling, account chat forwarding, and chat archive. |
-| `plugins/` | Optional account-service plugins: chat filtering, spam scoring, connection logging, and wax multiplier. |
-| `config/` | Example configuration for the account service and cache. |
-| `deploy/` | systemd units, drop-ins, and deployment notes. |
-| `docs/` | Architecture and operational documentation. |
+| `src/` | ENet/UDP 实时房间服务：加入、关卡、移动、权威选举、QWD 集成、游戏消息中继。 |
+| `admin/` | Flask/Gunicorn 管理后台：玩家、审核、举报、聊天归档、邮件、魔法道具、季节、MOTD、烛火倍率、监控与趋势。 |
+| `motd-proxy/` | HTTP/WebSocket 反向代理：MOTD 替换、在线好友增强、好友加入处理、账号聊天转发与归档。 |
+| `plugins/` | 可选账号服务插件：聊天过滤、垃圾消息评分、连接日志、烛火倍率。 |
+| `config/` | 账号服务与缓存示例配置。 |
+| `deploy/` | systemd 单元、drop-in 与部署说明。 |
+| `docs/` | 架构与运维文档。 |
 
-### Request flow
+### 请求流程
 
-1. The game client connects to the UDP room server for real-time gameplay.
-2. Account, social, and chat requests are routed through the HTTP/WebSocket proxy to the account service.
-3. Successful account chat messages are archived by the proxy for moderation, subject to a 30-day retention policy.
-4. The administration panel reads the shared SQLite database and performs controlled writes for moderation and operations.
-5. The trends timer samples aggregate metrics and enforces retention for audit and chat archive data.
+1. 游戏客户端连接 UDP 房间服务端，进行实时游戏通信。
+2. 账号、社交与聊天请求经 HTTP/WebSocket 代理转发至账号服务。
+3. 成功的账号聊天消息由代理归档，用于内容审核，最多保留 30 天。
+4. 管理后台读取共享 SQLite 数据库，并在审核与运营操作中执行受控写入。
+5. 趋势定时器采样聚合指标，并执行审计与聊天归档的保留策略。
 
-The account service (`sky-xysky`) is a separate proprietary binary and is **not** included. Operators must provide a compatible binary and their own game data.
+账号服务 `sky-xysky` 是独立的闭源二进制，**不包含**在本仓库中。运营者需要自行提供兼容的二进制与游戏数据。
 
-## Repository layout
+## 仓库结构
 
 ```text
 .
-├── src/                     # UDP room server (fork of XYSky UDP)
-├── scripts/                 # Build, packaging, and smoke-test scripts
-├── admin/                   # Flask/Gunicorn administration panel
-├── motd-proxy/              # HTTP/WebSocket proxy and chat archive helper
-├── plugins/                 # Optional account-service plugins
-├── config/                  # Account service and cache examples
-├── deploy/                  # systemd units and deployment guide
-├── docs/                    # Architecture diagram and documentation
-├── config.example.yml       # UDP server example configuration
-├── debug.example.yml        # Packet/channel debug switches
-├── package.json             # Node.js dependencies and scripts
+├── src/                     # UDP 房间服务端（XYSky UDP fork）
+├── scripts/                 # 构建、打包与冒烟测试脚本
+├── admin/                   # Flask/Gunicorn 管理后台
+├── motd-proxy/              # HTTP/WebSocket 代理与聊天归档脚本
+├── plugins/                 # 可选账号服务插件
+├── config/                  # 账号服务与缓存示例
+├── deploy/                  # systemd 单元与部署指南
+├── docs/                    # 架构图与文档
+├── config.example.yml       # UDP 服务端示例配置
+├── debug.example.yml        # 数据包/通道调试开关
+├── package.json             # Node.js 依赖与脚本
 └── README.md
 ```
 
-## Requirements
+## 环境要求
 
-| Component | Requirement |
+| 组件 | 要求 |
 | --- | --- |
-| Operating system | Linux with systemd (recommended for production) |
-| Node.js | >= 20; Node.js 22 LTS recommended |
-| Python | >= 3.10; Python 3.12 recommended for the admin panel |
-| Database | SQLite 3 |
-| Reverse proxy | Optional, for TLS termination and hostname routing |
-| Game data | Your own compatible client data and account service binary |
+| 操作系统 | 带 systemd 的 Linux（生产环境推荐） |
+| Node.js | >= 20；推荐 Node.js 22 LTS |
+| Python | >= 3.10；管理后台推荐 Python 3.12 |
+| 数据库 | SQLite 3 |
+| 反向代理 | 可选，用于 TLS 终止与域名路由 |
+| 游戏数据 | 你自己的兼容客户端数据与账号服务二进制 |
 
-## Deployment
+## 部署方式
 
-Two deployment paths are supported:
+支持两种部署路径：
 
-- **systemd deployment (recommended for production).** Uses the provided units, drop-ins, and explicit write paths.
-- **Manual deployment (development and small installations).** Runs each service in a terminal or process supervisor.
+- **systemd 部署（生产推荐）。** 使用仓库提供的单元、drop-in 与显式写路径。
+- **手动部署（开发与小规模安装）。** 在终端或进程管理器中分别运行各服务。
 
-Container images are not published by this repository. If you containerize the stack, build and pin your own images and preserve the same filesystem and secret boundaries described below.
+本仓库不发布容器镜像。如需容器化，请自行构建并固定镜像版本，同时保持下述文件系统与密钥边界。
 
-### Option A: systemd deployment (recommended)
+### 方式 A：systemd 部署（推荐）
 
-#### 1. Prepare the host
+#### 1. 准备主机
 
-Create a dedicated service account where possible, and prepare the directory layout:
+尽可能创建独立服务账号，并准备目录结构：
 
 ```bash
 sudo useradd --system --home /opt/xysky --shell /usr/sbin/nologin skyline || true
@@ -93,11 +93,11 @@ sudo mkdir -p /opt/xysky/data/events /opt/xysky/data/server /var/lib/xysky-motd
 sudo chown -R skyline:skyline /opt/xysky /opt/xysky-admin /var/lib/xysky-motd
 ```
 
-The example units use `root` for compatibility with the existing deployment. For production, prefer a dedicated user and adjust `User=`, `Group=`, and file ownership accordingly.
+示例单元为兼容现有部署使用 `root`。生产环境建议使用独立用户，并相应调整 `User=`、`Group=` 与文件所有权。
 
-#### 2. Install runtimes
+#### 2. 安装运行时
 
-Install Node.js 20+ and Python 3.10+ from your distribution or a trusted runtime manager. Verify:
+从发行版或可信运行时管理器安装 Node.js 20+ 与 Python 3.10+，并验证：
 
 ```bash
 node --version
@@ -105,7 +105,7 @@ npm --version
 python3 --version
 ```
 
-#### 3. Deploy the source
+#### 3. 部署源码
 
 ```bash
 sudo -u skyline git clone https://github.com/YOUR_GITHUB_USERNAME/skyline-server.git /opt/xysky
@@ -114,7 +114,7 @@ cd /opt/xysky
 npm ci
 ```
 
-For the admin panel:
+管理后台：
 
 ```bash
 cd /opt/xysky-admin
@@ -122,30 +122,30 @@ sudo -u skyline python3 -m venv venv
 sudo -u skyline ./venv/bin/pip install -r /opt/xysky/admin/requirements.txt
 ```
 
-#### 4. Configure the UDP server
+#### 4. 配置 UDP 服务端
 
 ```bash
 cd /opt/xysky
 sudo -u skyline cp config.example.yml config.yml
-sudo -u skyline cp debug.example.yml debug.yml   # optional
+sudo -u skyline cp debug.example.yml debug.yml   # 可选
 ```
 
-Edit `config.yml` and set at minimum:
+至少配置以下项目：
 
-- `room.host` and `room.port`
-- `room.public_uri` (the address clients can reach)
-- `qwd.url` if using a room authority; leave empty for standalone mode
-- `metrics.enabled`, `metrics.host`, and `metrics.port` if Prometheus scraping is required
+- `room.host` 与 `room.port`
+- `room.public_uri`（客户端可访问的地址）
+- 使用房间权威时配置 `qwd.url`；独立模式留空
+- 需要 Prometheus 抓取时配置 `metrics.enabled`、`metrics.host` 与 `metrics.port`
 
-Validate the configuration:
+验证配置：
 
 ```bash
 npm test
 ```
 
-#### 5. Configure the account service
+#### 5. 配置账号服务
 
-The account service is proprietary and is not included. Provide a compatible binary at the path referenced by `deploy/systemd/sky-xysky.service`, or adjust `ExecStart`.
+账号服务为闭源二进制，不包含在仓库中。请将兼容二进制放到 `deploy/systemd/sky-xysky.service` 引用的路径，或调整 `ExecStart`。
 
 ```bash
 cd /opt/xysky
@@ -153,9 +153,9 @@ sudo -u skyline cp config/config.example.yml config/config.yml
 sudo -u skyline cp config/cache.example.yml config/cache.yml
 ```
 
-Set the database path, JWT secret, database credentials, Redis password, CDN key, MQTT password, and moderation token in `config/config.yml` and `config/cache.yml`. Generate secrets with the commands in [Generating secrets](#generating-secrets).
+在 `config/config.yml` 与 `config/cache.yml` 中设置数据库路径、JWT 密钥、数据库凭据、Redis 密码、CDN Key、MQTT 密码与审核 Token。密钥生成命令见[生成密钥](#生成密钥)。
 
-#### 6. Configure the admin panel
+#### 6. 配置管理后台
 
 ```bash
 cd /opt/xysky-admin
@@ -163,14 +163,14 @@ sudo -u skyline cp settings.example.json settings.json
 sudo -u skyline chmod 600 settings.json
 ```
 
-Generate a password hash and a Flask secret:
+生成密码哈希与 Flask 密钥：
 
 ```bash
 python3 -c "from werkzeug.security import generate_password_hash; print(generate_password_hash('change-me'))"
 python3 -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-Place the values into `settings.json`:
+写入 `settings.json`：
 
 ```json
 {
@@ -180,11 +180,11 @@ Place the values into `settings.json`:
 }
 ```
 
-Provide TLS certificates for the admin panel at the paths referenced by `deploy/systemd/xysky-admin.service`, or terminate TLS at a reverse proxy and bind Gunicorn to loopback.
+为管理后台提供 TLS 证书，路径与 `deploy/systemd/xysky-admin.service` 保持一致；或在反向代理终止 TLS，并将 Gunicorn 绑定到回环地址。
 
-#### 7. Configure the MOTD proxy
+#### 7. 配置 MOTD 代理
 
-The proxy reads its upstream and listen settings from environment variables. The provided unit uses:
+代理通过环境变量读取上游与监听配置。示例单元使用：
 
 ```ini
 Environment=UPSTREAM_HOST=127.0.0.1
@@ -193,9 +193,9 @@ Environment=LISTEN_HOST=0.0.0.0
 Environment=LISTEN_PORT=80
 ```
 
-Set `MOTD_FILE`, `ONLINE_FRIENDS_SCRIPT`, `CHAT_ARCHIVE_SCRIPT`, `DOWNLOAD_FILE`, and `WS_FIX_DOWNLOAD_FILE` as needed. The chat archive helper requires write access to the database directory; the provided drop-in allows only `/opt/xysky/data/db`.
+按需设置 `MOTD_FILE`、`ONLINE_FRIENDS_SCRIPT`、`CHAT_ARCHIVE_SCRIPT`、`DOWNLOAD_FILE` 与 `WS_FIX_DOWNLOAD_FILE`。聊天归档脚本需要对数据库目录的写权限；示例 drop-in 仅放行 `/opt/xysky/data/db`。
 
-#### 8. Install systemd units
+#### 8. 安装 systemd 单元
 
 ```bash
 sudo cp deploy/systemd/*.service /etc/systemd/system/
@@ -207,7 +207,7 @@ sudo cp deploy/systemd/xysky-motd-proxy.service.d/*.conf /etc/systemd/system/xys
 sudo systemctl daemon-reload
 ```
 
-#### 9. Start services in order
+#### 9. 按顺序启动服务
 
 ```bash
 sudo systemctl enable --now sky-xysky.service
@@ -217,7 +217,7 @@ sudo systemctl enable --now xysky-admin.service
 sudo systemctl enable --now xysky-admin-trends.timer
 ```
 
-Verify:
+验证：
 
 ```bash
 systemctl is-active sky-xysky sky-xysky-udp xysky-motd-proxy xysky-admin xysky-admin-trends.timer
@@ -225,96 +225,96 @@ systemctl status xysky-motd-proxy --no-pager
 journalctl -u xysky-motd-proxy -n 100 --no-pager
 ```
 
-#### 10. TLS and reverse proxy
+#### 10. TLS 与反向代理
 
-Terminate TLS at a trusted reverse proxy or load balancer. Recommended controls:
+在可信反向代理或负载均衡器终止 TLS。建议控制项：
 
-- Admin panel: HTTPS only, restricted to a trusted network or VPN.
-- HTTP/WebSocket proxy: TLS termination, request size limits, and rate limiting.
-- UDP server: expose only the ENet port; do not expose the database or admin port publicly.
-- Set secure cookies, HSTS, and a strict Content Security Policy at the edge.
+- 管理后台：仅 HTTPS，限制在可信网络或 VPN。
+- HTTP/WebSocket 代理：TLS 终止、请求大小限制与速率限制。
+- UDP 服务端：仅暴露 ENet 端口，不要公开数据库或管理端口。
+- 在边缘设置安全 Cookie、HSTS 与严格 Content Security Policy。
 
-#### 11. Firewall
+#### 11. 防火墙
 
-Allow only the ports required by your deployment. Typical examples:
+仅放行部署所需端口。典型示例：
 
-| Port | Protocol | Purpose |
+| 端口 | 协议 | 用途 |
 | --- | --- | --- |
-| 80 | TCP | HTTP proxy / redirect |
-| 443 | TCP | TLS termination |
-| 8443 | TCP | Admin panel (restrict to trusted networks) |
-| 19132 | UDP | UDP room server (example) |
-| 25565 | TCP | Legacy HTTP/WebSocket proxy (if used) |
-| 9100 | TCP | Prometheus metrics (loopback or trusted network only) |
+| 80 | TCP | HTTP 代理 / 重定向 |
+| 443 | TCP | TLS 终止 |
+| 8443 | TCP | 管理后台（限制可信网络） |
+| 19132 | UDP | UDP 房间服务端（示例） |
+| 25565 | TCP | 旧版 HTTP/WebSocket 代理（如使用） |
+| 9100 | TCP | Prometheus 指标（仅回环或可信网络） |
 
-### Option B: manual deployment
+### 方式 B：手动部署
 
-Use this path for development or small installations.
+适用于开发或小规模安装。
 
 ```bash
 git clone https://github.com/YOUR_GITHUB_USERNAME/skyline-server.git
 cd skyline-server
 
-# UDP server
+# UDP 服务端
 npm ci
 cp config.example.yml config.yml
 npm test
 npm start
 
-# Admin panel
+# 管理后台
 cd admin
 python3 -m venv venv
 . venv/bin/activate
 pip install -r requirements.txt
 cp settings.example.json settings.json
-# Generate PASSWORD_HASH and SECRET_KEY, then edit settings.json.
+# 生成 PASSWORD_HASH 与 SECRET_KEY，再编辑 settings.json。
 python -m gunicorn --bind 127.0.0.1:8443 --workers 1 --threads 4 app:create_app()
 
-# MOTD proxy (separate terminal)
+# MOTD 代理（另开终端）
 cd ../motd-proxy
 UPSTREAM_HOST=127.0.0.1 UPSTREAM_PORT=18080 LISTEN_PORT=8081 node proxy.js
 ```
 
-## Configuration reference
+## 配置参考
 
-| File | Purpose |
+| 文件 | 用途 |
 | --- | --- |
-| `config.example.yml` | UDP room server configuration. Copy to `config.yml`. |
-| `debug.example.yml` | Packet and channel debug switches. Copy to `debug.yml` if needed. |
-| `config/config.example.yml` | Account service configuration. Copy to `config/config.yml`. |
-| `config/cache.example.yml` | Cache and Redis configuration. Copy to `config/cache.yml`. |
-| `config/motd.example.json` | Login MOTD. Copy to your MOTD path. |
-| `config/build_version.example.json` | Maintenance mode and build version. Copy to your data path. |
-| `admin/settings.example.json` | Admin credentials and Flask secret. Copy to `settings.json`. |
-| `admin/unlock_preset.example.json` | Minimal unlock preset example. Generate your own full preset. |
-| `.env.example` | Environment variables used by the proxy and deployment. |
+| `config.example.yml` | UDP 房间服务配置，复制为 `config.yml`。 |
+| `debug.example.yml` | 数据包与通道调试开关，需要时复制为 `debug.yml`。 |
+| `config/config.example.yml` | 账号服务配置，复制为 `config/config.yml`。 |
+| `config/cache.example.yml` | 缓存与 Redis 配置，复制为 `config/cache.yml`。 |
+| `config/motd.example.json` | 登录 MOTD，复制到 MOTD 路径。 |
+| `config/build_version.example.json` | 维护模式与构建版本，复制到数据路径。 |
+| `admin/settings.example.json` | 管理员凭据与 Flask 密钥，复制为 `settings.json`。 |
+| `admin/unlock_preset.example.json` | 最小解锁预设示例；请生成自己的完整预设。 |
+| `.env.example` | 代理与部署使用的环境变量。 |
 
-### Generating secrets
+### 生成密钥
 
 ```bash
 python3 -c "from werkzeug.security import generate_password_hash; print(generate_password_hash('change-me'))"
 python3 -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-### Database initialization
+### 数据库初始化
 
-The admin panel creates its auxiliary tables on startup, including:
+管理后台启动时会创建辅助表，包括：
 
-- `player_chat_archive` for moderation-relevant account chat
-- `admin_audit_events` for administrative audit history
-- `admin_metric_samples` for aggregate trends
+- `player_chat_archive`：审核相关账号聊天
+- `admin_audit_events`：管理审计历史
+- `admin_metric_samples`：聚合趋势采样
 
-The account service owns the remaining schema. Ensure the database directory is writable by the services that need it, and back up the database before upgrades.
+其余 schema 由账号服务负责。确保需要写入的服务对数据库目录有权限，并在升级前备份数据库。
 
-### Retention
+### 保留策略
 
-- Chat archive: at most 30 days, enforced on write and by the trends timer.
-- Admin audit events: 30 days.
-- Metric samples: 90 days.
+- 聊天归档：最多 30 天，写入时与趋势定时器共同执行。
+- 管理审计事件：30 天。
+- 指标采样：90 天。
 
-## Operations
+## 运维
 
-### Service management
+### 服务管理
 
 ```bash
 systemctl status xysky-motd-proxy --no-pager
@@ -322,15 +322,15 @@ systemctl restart xysky-motd-proxy
 journalctl -u xysky-motd-proxy -f
 ```
 
-### Health checks
+### 健康检查
 
-- `systemctl is-active` for every unit.
-- Proxy logs should show a listening message and no repeated upstream failures.
-- Admin panel should return HTTP 200 over HTTPS.
-- UDP server logs should show a bound ENet endpoint.
-- Chat archive should grow only for successful account chat requests.
+- 所有单元 `systemctl is-active` 为 active。
+- 代理日志应显示监听成功，且没有持续的上游失败。
+- 管理后台通过 HTTPS 返回 HTTP 200。
+- UDP 服务端日志应显示 ENet 端点已绑定。
+- 聊天归档仅应因成功的账号聊天请求而增长。
 
-### Backup
+### 备份
 
 ```bash
 sudo systemctl stop xysky-motd-proxy xysky-admin
@@ -338,9 +338,9 @@ sudo sqlite3 /opt/xysky/data/db/sky.db ".backup '/var/backups/sky-$(date +%F).db
 sudo systemctl start xysky-admin xysky-motd-proxy
 ```
 
-Back up configuration files, TLS material, and the database together. Store backups outside the repository and restrict access.
+同时备份配置文件、TLS 材料与数据库。备份应存放在仓库之外，并限制访问权限。
 
-### Upgrade
+### 升级
 
 ```bash
 cd /opt/xysky
@@ -352,78 +352,78 @@ sudo systemctl restart sky-xysky-udp xysky-motd-proxy xysky-admin
 sudo systemctl restart xysky-admin-trends.timer
 ```
 
-Run the test suites before restarting production services.
+重启生产服务前先运行测试套件。
 
-### Rollback
+### 回滚
 
-1. Stop the affected services.
-2. Restore the previous source revision and configuration.
-3. Restore the database backup if a schema migration was applied.
-4. Run `systemctl daemon-reload` if units changed.
-5. Restart services and verify health checks.
+1. 停止受影响的服务。
+2. 恢复上一版本源码与配置。
+3. 如果执行过 schema 迁移，恢复数据库备份。
+4. 单元有变化时执行 `systemctl daemon-reload`。
+5. 重启服务并执行健康检查。
 
-## Security
+## 安全
 
-- Never commit `settings.json`, `.env`, TLS private keys, databases, logs, backups, or player data.
-- Run services with the least privilege required and keep `ProtectSystem=strict`.
-- Restrict the admin panel to a trusted network and enforce HTTPS.
-- Rotate secrets after any suspected exposure.
-- Review the AGPL-3.0 obligations before operating a modified public service.
-- Report vulnerabilities privately according to [SECURITY.md](SECURITY.md).
+- 不要提交 `settings.json`、`.env`、TLS 私钥、数据库、日志、备份或玩家数据。
+- 以最小权限运行服务，并保持 `ProtectSystem=strict`。
+- 将管理后台限制在可信网络，并强制 HTTPS。
+- 任何疑似泄露后立即轮换密钥。
+- 将修改后的版本作为公开网络服务运行前，请确认 AGPL-3.0 义务。
+- 按 [SECURITY.md](SECURITY.md) 私下报告漏洞。
 
-## Observability
+## 可观测性
 
-- Enable the optional Prometheus endpoint in `config.yml` and scrape it from a trusted network.
-- Use structured logs and centralized log retention.
-- Monitor service restarts, upstream failures, database size, chat archive growth, and admin audit events.
-- The trends timer writes aggregate samples every five minutes.
+- 在 `config.yml` 中启用可选 Prometheus 端点，并从可信网络抓取。
+- 使用结构化日志与集中式日志保留。
+- 监控服务重启、上游失败、数据库大小、聊天归档增长与管理审计事件。
+- 趋势定时器每 5 分钟写入一次聚合采样。
 
-## Troubleshooting
+## 故障排查
 
-| Symptom | Likely cause | Resolution |
+| 现象 | 可能原因 | 处理方式 |
 | --- | --- | --- |
-| `attempt to write a readonly database` | systemd sandbox does not allow the database path | Add the database directory to `ReadWritePaths` in the relevant drop-in. |
-| `EADDRINUSE` | Port conflict | Change the configured port or stop the conflicting service. |
-| Admin panel returns 503 | Database path, permissions, or schema issue | Check `journalctl -u xysky-admin`, database ownership, and migrations. |
-| Proxy returns 502 | Account service is down or unreachable | Check `sky-xysky.service` and `UPSTREAM_HOST`/`UPSTREAM_PORT`. |
-| Chat archive stays empty | Request did not reach `/account/chat/send`, or database write failed | Check proxy logs, upstream status, and database permissions. |
-| Node.js syntax or runtime error | Unsupported Node.js version | Use Node.js 20+; Node.js 22 LTS is recommended. |
+| `attempt to write a readonly database` | systemd 沙箱未放行数据库路径 | 在对应 drop-in 的 `ReadWritePaths` 中加入数据库目录。 |
+| `EADDRINUSE` | 端口冲突 | 修改配置端口或停止冲突服务。 |
+| 管理后台返回 503 | 数据库路径、权限或 schema 问题 | 检查 `journalctl -u xysky-admin`、数据库所有权与迁移。 |
+| 代理返回 502 | 账号服务未启动或不可达 | 检查 `sky-xysky.service` 与 `UPSTREAM_HOST`/`UPSTREAM_PORT`。 |
+| 聊天归档为空 | 请求未到达 `/account/chat/send`，或数据库写入失败 | 检查代理日志、上游状态与数据库权限。 |
+| Node.js 语法或运行时错误 | Node.js 版本不受支持 | 使用 Node.js 20+，推荐 Node.js 22 LTS。 |
 
-## Fork workflow
+## 创建你的 fork
 
-This repository is a sanitized snapshot. To publish it as a GitHub fork while preserving upstream history:
+本仓库是脱敏后的快照。要在保留上游历史的前提下发布为 GitHub fork：
 
-1. Fork [that-sky-project/that-sky-xysky-udp](https://github.com/that-sky-project/that-sky-xysky-udp) on GitHub.
-2. Clone your fork:
+1. 在 GitHub 上 fork [that-sky-project/that-sky-xysky-udp](https://github.com/that-sky-project/that-sky-xysky-udp)。
+2. 克隆你的 fork：
    ```bash
    git clone https://github.com/YOUR_GITHUB_USERNAME/that-sky-xysky-udp.git
    cd that-sky-xysky-udp
    ```
-3. Copy this sanitized tree over the clone without replacing `.git`:
+3. 将本仓库的脱敏内容覆盖到克隆目录，但不要替换 `.git`：
    ```bash
    tar -C /path/to/skyline-server-opensource/repo --exclude=.git -cf - . | tar -xf -
    ```
-4. Review, commit, and push:
+4. 检查、提交并推送：
    ```bash
    git add .
    git commit -m "feat: open-source Skyline server stack"
    git push origin main
    ```
 
-Do not push real credentials, player data, databases, logs, backups, TLS private keys, game assets, or the proprietary account service binary.
+不要推送真实凭据、玩家数据、数据库、日志、备份、TLS 私钥、游戏资源或闭源账号服务二进制。
 
-## Contributing
+## 贡献
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). By participating, you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
+请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。参与即表示同意 [Code of Conduct](CODE_OF_CONDUCT.md)。
 
-## License
+## 许可证
 
-This project is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+本项目使用 **GNU Affero General Public License v3.0 (AGPL-3.0)**，见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
 
-Because this is a fork of an AGPL-3.0 project, if you run a modified version as a network service, you must make the corresponding source code available to users of that service.
+由于本仓库 fork 自 AGPL-3.0 项目，如果你将修改后的版本作为网络服务运行，必须向该服务的用户提供对应源代码。
 
-## Acknowledgements
+## 致谢
 
-- Upstream: [that-sky-project/that-sky-xysky-udp](https://github.com/that-sky-project/that-sky-xysky-udp)
-- That Sky Project community
-- All contributors to the open-source Sky server ecosystem
+- 上游：[that-sky-project/that-sky-xysky-udp](https://github.com/that-sky-project/that-sky-xysky-udp)
+- That Sky Project 社区
+- 所有开源 Sky 服务端生态贡献者
