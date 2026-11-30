@@ -126,8 +126,6 @@ Skyline Server 是面向 **Sky: Children of the Light** 私服的模块化、自
 
 ### 后台预览
 
-> 以下截图使用脱敏模拟数据生成，仅用于展示界面与功能，不包含生产玩家数据。
-
 <p align="center">
   <img src="docs/screenshots/dashboard.jpg" width="32%" alt="后台概览">
   <img src="docs/screenshots/users.jpg" width="32%" alt="用户管理">
@@ -515,7 +513,7 @@ sudo systemctl restart xysky-admin-trends.timer
 
 ## 创建你的 fork
 
-本仓库是脱敏后的快照。要在保留上游历史的前提下发布为 GitHub fork：
+要在保留上游历史的前提下发布为 GitHub fork：
 
 1. 在 GitHub 上 fork [that-sky-project/that-sky-xysky-udp](https://github.com/that-sky-project/that-sky-xysky-udp)。
 2. 克隆你的 fork：
@@ -523,7 +521,7 @@ sudo systemctl restart xysky-admin-trends.timer
    git clone https://github.com/YOUR_GITHUB_USERNAME/that-sky-xysky-udp.git
    cd that-sky-xysky-udp
    ```
-3. 将本仓库的脱敏内容覆盖到克隆目录，但不要替换 `.git`：
+3. 将本仓库内容覆盖到克隆目录，但不要替换 `.git`：
    ```bash
    tar -C /path/to/skyline-server-opensource/repo --exclude=.git -cf - . | tar -xf -
    ```

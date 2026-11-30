@@ -97,8 +97,6 @@ The Flask/Gunicorn panel provides authenticated operations, CSRF protection, con
 
 ### Preview
 
-> The screenshots below use sanitized mock data. They demonstrate the interface only and do not contain production player data.
-
 <p align="center">
   <img src="docs/screenshots/dashboard.jpg" width="32%" alt="Dashboard">
   <img src="docs/screenshots/users.jpg" width="32%" alt="User management">
@@ -468,7 +466,7 @@ Run the test suites before restarting production services.
 
 ## Fork workflow
 
-This repository is a sanitized snapshot. To publish it as a GitHub fork while preserving upstream history:
+To publish it as a GitHub fork while preserving upstream history:
 
 1. Fork [that-sky-project/that-sky-xysky-udp](https://github.com/that-sky-project/that-sky-xysky-udp) on GitHub.
 2. Clone your fork:
@@ -476,7 +474,7 @@ This repository is a sanitized snapshot. To publish it as a GitHub fork while pr
    git clone https://github.com/YOUR_GITHUB_USERNAME/that-sky-xysky-udp.git
    cd that-sky-xysky-udp
    ```
-3. Copy this sanitized tree over the clone without replacing `.git`:
+3. Copy this repository over the clone without replacing `.git`:
    ```bash
    tar -C /path/to/skyline-server-opensource/repo --exclude=.git -cf - . | tar -xf -
    ```
