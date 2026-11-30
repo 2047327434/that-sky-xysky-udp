@@ -1,16 +1,55 @@
 # Dependencies
 node_modules/
-dist/
-.sea-build-*/
+admin/venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Local configuration and secrets
+settings.json
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+tls/
+data/ssl/
+config/config.yml
+config/cache.yml
+config/motd.json
+config/build_version.json
+admin/unlock_preset.json
+config.example.local.yml
+
+# Runtime data and player data
+data/
+player_data/
+*.db
+*.sqlite3
+*.sqlite3-*
+*.db-journal
+*.db-wal
+*.db-shm
 
 # Logs
 *.log
-npm-debug.log*
+*.log.*
+logs/
 
-# OS / editor
+# Backups and deployment artifacts
+backups/
+*.backup.*
+*.bak
+*.zip
+*.tar.gz
+*.apk
+dist/
+build/
+downloads/
+
+# Editor and OS files
 .DS_Store
 Thumbs.db
-
-# Keep local capture fixtures ignored; retain all regression tests.
-test/*
-!test/*.test.js
+.idea/
+.vscode/
+*.swp

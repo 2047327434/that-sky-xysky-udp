@@ -75,12 +75,9 @@ export function createNetRpcRouter () {
 
   // Gift: the record flags byte is 0x00 on every captured gift packet — the
   // offer/accept/complete/cancel distinction lives inside the BODY at
-  // body[2]. On accept the SERVER decides who receives the gift: inject the
-  // accepting player's own uuid over whatever the client wrote
-  // (anti-forgery). Capture-verified: the signed receiver uuid sits at body
-  // offset 11 (7/7 official accepts v4-valid there, 0/7 at 10 and 12) — in
-  // no-slot framing the same bytes are rpcData[18..34], the offset the
-  // reference server patches.
+  // body[2]. Offer records are relayed byte-for-byte. On accept the server
+  // writes the accepting player's UUID into the signed receiver field at
+  // body[11..27], preventing the sender from forging the recipient.
   router.register(GIFT_CLASS_HASH, 0x00, (record, { source, logger }) => {
     if (record.body[2] !== GiftTypeFlag.Accept) return null
     const uuid = source?.uuid?.bytes
@@ -89,10 +86,7 @@ export function createNetRpcRouter () {
       return null
     }
     const patched = patchGiftReceiverUuidInBody(record.body, uuid)
-    logger?.debug(
-      { playerId: source.id, uuid: source.uuid.toString(), bodyLen: record.body.length },
-      'gift replace ok (capture-format router)'
-    )
+    logger?.debug({ playerId: source.id, bodyLen: record.body.length }, 'gift accept receiver identity patched')
     return patched
   })
 

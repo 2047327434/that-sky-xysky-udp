@@ -35,7 +35,7 @@ export class MoveGamePacket {
 
     writer.writeUInt32(packet.u32Field ?? 0);
     writer.writeUInt8(packet.u08Field ?? 0);
-  
+
     writer.writeUInt32(packet.u32Field2 ?? 0xFFFFFFFF);
     writer.writeBool(packet.isSplit);
 

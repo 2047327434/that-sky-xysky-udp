@@ -1,0 +1,15 @@
+Skyline Server
+==============
+
+This repository is a fork of the XYSky UDP server:
+
+  https://github.com/that-sky-project/that-sky-xysky-udp
+
+Upstream license: GNU Affero General Public License v3.0 (AGPL-3.0).
+
+This fork adds a companion admin panel, MOTD/HTTP proxy, plugins, deployment
+examples, and documentation. The proprietary account service binary
+(`xysky-linux-x64`) and game data files are not included in this repository.
+
+Sky: Children of the Light is a trademark of thatgamecompany. This project is
+not affiliated with, endorsed by, or sponsored by thatgamecompany.

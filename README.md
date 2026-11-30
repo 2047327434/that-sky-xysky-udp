@@ -1,273 +1,429 @@
-# XYSKY UDP
+# Skyline Server
 
-English | [中文](README_zh.md)
+[中文](README_zh.md) · English
 
-> [!IMPORTANT]
-> **Sky client version compatibility** — 0.35.1 refers to the Sky client, not the server package or Node version.
->
-> This branch targets the **0.35.1 `PlayerState` layout**. The field layout changes between
-> Sky releases, and even builds of the same release do not always write the same field set:
-> some clients emit the extra 8-byte field at `state+0x52B8`, some omit it. The node
-> therefore identifies each player's layout at runtime and only accepts a variant that
-> consumes the record exactly, so both 0.35.1 build variants are supported out of the box.
->
-> **`room.player_state_decode`** (in `config.yml`) selects how deep the node parses:
->
-> - `full` *(default)* — every field of the record: position, move, body frames, queued
->   pose, outfit, world quests, tail. Needed only if you want to inspect complete state.
-> - `basic` — stops after `stateKind`, `position` and the `move` block (velocity). That is
->   all cross-room migration uses, it is roughly 20× cheaper, and it never touches the
->   records below the move block — the ones that change most between client builds. The
->   first frame of each player is still decoded in full to detect the layout, and later
->   frames take the cheap path.
->
-> If a record cannot be matched to a known layout, the node keeps the player in the room and
-> still reports its position (the first 12 bytes are fixed across all known revisions),
-> logs one full sample per failing signature instead of one line per frame, and continues.
->
-> **Mixing client versions is not supported.** Players on different Sky client versions
-> cannot share a room; only players on the same version can see each other. For a client
-> whose `PlayerState` revision differs, set `room.player_state_decode: basic`: it stops
-> reading fields below the move block, so only the fixed header and the move block have to
-> match.
+## Overview
 
-**XYSKY UDP** is a multiplayer room server implementing the network protocol used by
-*Sky: Children of the Light* (client 0.35.1). It is written in Node.js, uses
-[ENet](https://www.npmjs.com/package/sky-enet) for reliable UDP game traffic, and optionally
-exposes a separate Prometheus HTTP metrics listener (disabled by default).
+Skyline Server is a modular, self-hosted server stack for **Sky: Children of the Light** private servers. It is a fork of [that-sky-project/that-sky-xysky-udp](https://github.com/that-sky-project/that-sky-xysky-udp) and packages the open UDP room server together with a companion administration panel, an HTTP/MOTD proxy, optional plugins, deployment units, and operational documentation.
 
-One process hosts **one room** with up to **8 joined players**. It can run completely
-standalone, or register itself with a **QWD** room manager so that many nodes form a
-dynamically allocated, auto-balancing fleet.
+The project is intended for operators who need a maintainable, auditable, and reproducible server deployment. It separates real-time networking, account-facing HTTP/WebSocket traffic, moderation, and operations into independent services so that each component can be deployed, monitored, and upgraded on its own schedule.
 
-> This is an independent community research / server implementation project. It is not
-> affiliated with or endorsed by thatgamecompany. You are responsible for ensuring your use
-> of client assets, network services, and deployment complies with applicable terms and law.
+> **Unofficial project.** This project is not affiliated with, endorsed by, or sponsored by thatgamecompany. Sky: Children of the Light is a trademark of thatgamecompany. Use this software only where you have the legal right to do so. No game assets, player data, credentials, or proprietary binaries are included in this repository.
 
-## Deployment modes
+## Design principles
 
-XYSKY UDP supports two modes, selected purely by whether `qwd.url` is set in `config.yml`.
+- **Separation of concerns.** Real-time UDP traffic, account HTTP/WebSocket traffic, moderation, and operations are isolated services.
+- **Least privilege.** systemd units use `ProtectSystem=strict`, `ProtectHome=true`, and explicit write paths.
+- **Data minimization.** The repository excludes databases, player data, chat archives, logs, backups, TLS private keys, and downloaded game assets.
+- **Operational safety.** Configuration examples use placeholders; production secrets are supplied at deployment time and never committed.
+- **Upstream compatibility.** The UDP server remains a fork of the upstream XYSky project and preserves its AGPL-3.0 licensing obligations.
 
-### Standalone (default)
+## Architecture
 
-`qwd.url` is empty. The node does **not** connect to or register with any manager and simply
-serves a single 8-player room at its public UDP address.
+![Server architecture](docs/server-architecture.svg)
+
+| Component | Responsibility |
+| --- | --- |
+| `src/` | ENet/UDP real-time room server: join, level, movement, authority election, QWD integration, and game message relay. |
+| `admin/` | Flask/Gunicorn administration panel: players, moderation, reports, chat archive, mail, magic items, seasons, MOTD, wax yield, monitoring, and trends. |
+| `motd-proxy/` | HTTP/WebSocket reverse proxy: MOTD replacement, online-friend enhancement, friend-join handling, account chat forwarding, and chat archive. |
+| `plugins/` | Optional account-service plugins: chat filtering, spam scoring, connection logging, and wax multiplier. |
+| `config/` | Example configuration for the account service and cache. |
+| `deploy/` | systemd units, drop-ins, and deployment notes. |
+| `docs/` | Architecture and operational documentation. |
+
+### Request flow
+
+1. The game client connects to the UDP room server for real-time gameplay.
+2. Account, social, and chat requests are routed through the HTTP/WebSocket proxy to the account service.
+3. Successful account chat messages are archived by the proxy for moderation, subject to a 30-day retention policy.
+4. The administration panel reads the shared SQLite database and performs controlled writes for moderation and operations.
+5. The trends timer samples aggregate metrics and enforces retention for audit and chat archive data.
+
+The account service (`sky-xysky`) is a separate proprietary binary and is **not** included. Operators must provide a compatible binary and their own game data.
+
+## Repository layout
 
 ```text
-XYSky (HTTP/WS backend)  ──direct UDP──▶  XYSKY UDP Node  ──▶  up to 8 players
+.
+├── src/                     # UDP room server (fork of XYSky UDP)
+├── scripts/                 # Build, packaging, and smoke-test scripts
+├── admin/                   # Flask/Gunicorn administration panel
+├── motd-proxy/              # HTTP/WebSocket proxy and chat archive helper
+├── plugins/                 # Optional account-service plugins
+├── config/                  # Account service and cache examples
+├── deploy/                  # systemd units and deployment guide
+├── docs/                    # Architecture diagram and documentation
+├── config.example.yml       # UDP server example configuration
+├── debug.example.yml        # Packet/channel debug switches
+├── package.json             # Node.js dependencies and scripts
+└── README.md
 ```
-
-In XYSky's own config, point `udp.uri` straight at this node's public UDP `IP:Port`.
-
-### QWD-managed
-
-`qwd.url` points at a QWD (Room Authority / Room Manager) WebSocket endpoint. On startup the
-node connects over WebSocket and registers its `public_uri`. QWD then allocates rooms and
-coordinates cross-room moves across all registered nodes.
-
-```text
-XYSky ──HTTP(S) /allocate──▶ QWD ──WebSocket──▶ XYSKY UDP Node ──public_uri──▶ Sky client
-```
-
-In this mode XYSky's `udp.uri` is the QWD **HTTP(S) `/allocate`** address, while the node's
-`qwd.url` is the QWD **WebSocket** address — two different endpoints. See the companion
-manager project ([README](https://github.com/that-sky-project/that-sky-xysky-udp-room-authority/blob/main/README.md)).
 
 ## Requirements
 
-- Node.js 20 or newer
-- npm
-- A C/C++ build toolchain for the native `sky-enet` module (on Windows: Visual Studio Build
-  Tools / Desktop C++ workload; on Linux: `build-essential` + Python 3)
-- An available UDP port reachable by clients
-
-## Executable releases with GitHub Actions
-
-`.github/workflows/build.yml` builds only **Windows amd64** (`windows-2022`) and
-**Linux amd64** (`ubuntu-22.04`) with pinned Node **22.23.5**. Trigger **Build executables**
-manually or by pushing a `v*` tag. Archives are uploaded as Actions artifacts for 30 days;
-no GitHub Release is created automatically.
-
-Outputs: `xysky-udp-<version>-windows-amd64.zip` and
-`xysky-udp-<version>-linux-amd64.tar.gz`, plus SHA256 files. Extract and run
-`xysky-udp.exe` / `./xysky-udp`; the target machine does not need Node installed.
-This is a **Node SEA executable with required sidecar resources**, not a zero-sidecar
-single file. Keep the resource directory (native ENet addon and Pino workers) alongside
-it. Configuration remains editable. Release configuration uses neutral standalone/
-loopback defaults with metrics disabled, not the repository's private deployment address.
-Linux requires glibc (built on Ubuntu 22.04), not Alpine/musl. Windows executables are unsigned.
-
-```bash
-./xysky-udp --host 0.0.0.0 --port 7777 --public-uri 203.0.113.10:5413
-# Windows: .\xysky-udp.exe --host 0.0.0.0 --port 7777 --public-uri 203.0.113.10:5413
-```
-
-Local builds require **Node 22** (use **22.23.5** to match CI), Python 3 and a C/C++
-toolchain. Windows SEA builds also require Windows SDK `signtool.exe`; the builder
-finds it automatically, or accepts its path through `SIGNTOOL`:
-
-```bash
-npm ci --ignore-scripts
-node node_modules/node-gyp/bin/node-gyp.js rebuild --directory=node_modules/sky-enet
-npm run schema
-npm run build:executable
-npm run package:executable
-```
-
-esbuild/Pino's plugin bundle the application; postject injects SEA. Native resources
-are built on the target platform. Archives are extracted again and their executable
-is tested for help/version, ENet, metrics and JSON/pretty logging. Builds refuse to
-overwrite a same-named output directory; preserve or move previous outputs first.
-
-## Install and run
-
-```bash
-npm install
-npm start
-```
-
-With the checked-in deployment `config.yml` the node listens on:
-
-```text
-ENet UDP: 0.0.0.0:19133
-```
-
-TCP and UDP may share the same port number. Development mode with auto-reload: `npm run dev`.
-
-### Command-line options
-
-Any flag passed on the command line overrides the same value in `config.yml`; flags you
-omit keep the file value (or the built-in default).
-
-```bash
-node src/main.js \
-  --config /etc/xysky/config.yml \
-  --host 0.0.0.0 \
-  --port 7777 \
-  --public-uri 203.0.113.10:5413 \
-  --qwd-url wss://your-qwd-host
-```
-
-| Flag | Meaning |
+| Component | Requirement |
 | --- | --- |
-| `--config <PATH>` | YAML path (default: `./config.yml`); debug.yml is adjacent |
-| `--host <HOST>` | ENet UDP bind hostname/IP |
-| `--port <PORT>` | ENet UDP port, 1-65535 |
-| `--public-uri <URI>` | Advertised `host:port` or `udp://host:port` |
-| `--qwd-url <URL>` | `ws://` / `wss://` manager URL; `--qwd-url=` runs standalone |
-| `--log-level <LEVEL>` | fatal / error / warn / info / debug / trace / silent |
-| `--pretty`, `--no-pretty` | Enable human-readable logs / structured JSON |
-| `--max-peers <COUNT>` | ENet connection slots, 1-4095 |
-| `--channels <COUNT>` | ENet channels, 1-255 |
-| `--tick-rate <HZ>` | Synchronization ticks/sec, 1-1000 |
-| `--max-packet-bytes <BYTES>` | Accepted client packet bytes, 1-33554432 |
-| `--bad-packet-limit <COUNT>` | Malformed-packet limit, 1-1000000 |
-| `--move-timeout-ms <MS>` | Stuck-MOVING timeout, 1-2147483647 ms |
-| `--player-state-decode <MODE>` | full / basic |
-| `--metrics`, `--no-metrics` | Enable / disable Prometheus HTTP listener |
-| `--metrics-host <HOST>` | Prometheus HTTP bind hostname/IP |
-| `--metrics-port <PORT>` | Prometheus TCP port, 1-65535 |
-| `-h`, `--help` | Generated help; exits normally without starting services |
-| `-v`, `--version` | Package version; exits normally without starting services |
+| Operating system | Linux with systemd (recommended for production) |
+| Node.js | >= 20; Node.js 22 LTS recommended |
+| Python | >= 3.10; Python 3.12 recommended for the admin panel |
+| Database | SQLite 3 |
+| Reverse proxy | Optional, for TLS termination and hostname routing |
+| Game data | Your own compatible client data and account service binary |
 
-Commander handles help, version, unknown flags, missing values and rejected positional
-arguments. Both `--port=7777` and `--port 7777` work. String fields (including numeric-looking
-hostnames and config paths) remain strings; numeric values go through the shared schema.
-Omitted boolean flags do not override the YAML file.
+## Deployment
 
-## Configuration
+Two deployment paths are supported:
 
-Explicit CLI overrides take precedence over YAML values, which take precedence over
-schema defaults. No application environment-variable overrides are read. Without
-`--config`, the main file is `./config.yml` relative to the current working directory;
-a missing file is an error. Relative paths are resolved to an absolute source path.
-`debug.yml` is optional and is loaded beside the selected configuration file.
+- **systemd deployment (recommended for production).** Uses the provided units, drop-ins, and explicit write paths.
+- **Manual deployment (development and small installations).** Runs each service in a terminal or process supervisor.
 
-`src/config/schema.js` exports the reusable **Zod v4** `configSchema` and
-`debugFileSchema`. Unknown configuration keys, null/empty YAML documents and quoted
-numbers/booleans fail validation; `{}` requests all defaults. YAML errors include the
-source path and line/column; schema errors include field paths. Unknown debug switch
-names warn and are ignored, but switch values must be booleans and top-level keys are strict.
+Container images are not published by this repository. If you containerize the stack, build and pin your own images and preserve the same filesystem and secret boundaries described below.
 
-Run `npm run schema` after schema changes to regenerate `config.schema.json` and
-`debug.schema.json`. YAML editors can use `# yaml-language-server: $schema=./config.schema.json`
-or `# yaml-language-server: $schema=./debug.schema.json`. Defaults, bounds and descriptions
-come from the source schema; complex URL constraints remain authoritative at runtime.
+### Option A: systemd deployment (recommended)
 
-The configuration reference below lists **schema defaults**, not deployment values.
-The checked-in deployment uses port **19133**, channels **1**, and public address
-**192.168.11.4:19133** instead. Pretty logs are enabled by default in both cases.
-No configuration field stores the mutable runtime room identity.
+#### 1. Prepare the host
 
-| YAML key | Default | CLI / validation |
-| --- | --- | --- |
-| `logging.level` | `info` | `--log-level`: fatal/error/warn/info/debug/trace/silent |
-| `logging.pretty` | `true` | `--pretty` / `--no-pretty` |
-| `room.host` | `0.0.0.0` | `--host`: bind hostname/IP |
-| `room.port` | `19132` | `--port`: integer 1–65535 |
-| `room.public_uri` | `127.0.0.1:19132` | `--public-uri`: client-reachable UDP endpoint |
-| `room.max_peers` | `64` | `--max-peers`: integer 1–4095; joined players remain capped at 8 |
-| `room.channels` | `2` | `--channels`: integer 1–255 |
-| `room.tick_rate` | `10` | `--tick-rate`: integer 1–1000 |
-| `room.max_packet_bytes` | `16384` | `--max-packet-bytes`: integer 1–33554432 |
-| `room.bad_packet_limit` | `8` | `--bad-packet-limit`: integer 1–1000000 |
-| `room.move_timeout_ms` | `20000` | `--move-timeout-ms`: integer 1–2147483647 |
-| `room.player_state_decode` | `full` | `--player-state-decode`: full/basic |
-| `qwd.url` | `""` | `--qwd-url`: empty, ws:// or wss:// |
-| `metrics.enabled` | `false` | `--metrics` / `--no-metrics` |
-| `metrics.host` | `127.0.0.1` | `--metrics-host`: HTTP bind hostname/IP |
-| `metrics.port` | `9100` | `--metrics-port`: integer 1–65535 |
+Create a dedicated service account where possible, and prepare the directory layout:
 
-### `room.public_uri`
-
-The bind endpoint and advertised endpoint are independent: `--port` never rewrites
-`public_uri`. Public endpoints accept `host:port`, `udp://host:port` and bracketed IPv6,
-but reject credentials, paths, queries and fragments. Advertise an endpoint clients can
-reach, not `0.0.0.0`. QWD URLs accept ws:// or wss://, reject credentials/fragments, and
-allow paths/queries. Use `--qwd-url=` to override a configured manager and run standalone.
-
-### Enabling / disabling QWD
-
-- **Standalone:** leave `qwd.url: ""`. No manager connection or room registration occurs.
-- **QWD-managed:** set `qwd.url: "wss://your-qwd-host"`. The node connects on startup, retries
-  automatically on disconnect, and registers its `public_uri`.
-
-### Prometheus and application lifecycle
-
-Prometheus is disabled by default. Enable `metrics: { enabled: true, host: 127.0.0.1,
-port: 9100 }`, or use `--metrics --metrics-host 127.0.0.1 --metrics-port 9100`.
-Only `GET /metrics` is served with the registry's Prometheus content type; other
-requests return 404. There is no separate HTTP status API and no authentication, so use
-a trusted scraping network. The registry is isolated per application.
-
-`main.js` loads configuration and logging, then `runtime/composition.js` explicitly
-constructs services. `RoomServer` coordinates a single-use lifecycle; room identity,
-telemetry, reservations and migration rosters have separate owners. ENet listens before
-QWD registration. `reconnecting-websocket` owns backoff/reconnect and a public `ws`
-adapter handles native send callbacks and heartbeat. `processLifecycle.js` stops
-registered resources in reverse order, reports cleanup failures and flushes logging;
-a 10-second deadline or second signal forces exit. Async commands are drained
-before state cleanup, and the native listen loop ends before host destruction.
-
-Packet handlers, codecs and feature services remain separate from main-program lifecycle
-wiring. Only ordinary room allocation, migration and game synchronization are constructed.
-Use `npm test`, `npm run check` and `npm run schema` for verification.
-
-
-
-## Connection state machine
-
-```mermaid
-stateDiagram-v2
-    [*] --> CONNECTED
-    CONNECTED --> PENDING: ENet connect
-    PENDING --> ACTIVE: JoinGame / EnterGame
-    ACTIVE --> MOVING: MoveGame
-    MOVING --> ACTIVE: CancelMove or failed result
-    ACTIVE --> CLOSED: disconnect
-    MOVING --> CLOSED: move disconnect
+```bash
+sudo useradd --system --home /opt/xysky --shell /usr/sbin/nologin skyline || true
+sudo mkdir -p /opt/xysky /opt/xysky-admin /opt/xysky/data/db
+sudo mkdir -p /opt/xysky/data/events /opt/xysky/data/server /var/lib/xysky-motd
+sudo chown -R skyline:skyline /opt/xysky /opt/xysky-admin /var/lib/xysky-motd
 ```
+
+The example units use `root` for compatibility with the existing deployment. For production, prefer a dedicated user and adjust `User=`, `Group=`, and file ownership accordingly.
+
+#### 2. Install runtimes
+
+Install Node.js 20+ and Python 3.10+ from your distribution or a trusted runtime manager. Verify:
+
+```bash
+node --version
+npm --version
+python3 --version
+```
+
+#### 3. Deploy the source
+
+```bash
+sudo -u skyline git clone https://github.com/YOUR_GITHUB_USERNAME/skyline-server.git /opt/xysky
+cd /opt/xysky
+
+npm ci
+```
+
+For the admin panel:
+
+```bash
+cd /opt/xysky-admin
+sudo -u skyline python3 -m venv venv
+sudo -u skyline ./venv/bin/pip install -r /opt/xysky/admin/requirements.txt
+```
+
+#### 4. Configure the UDP server
+
+```bash
+cd /opt/xysky
+sudo -u skyline cp config.example.yml config.yml
+sudo -u skyline cp debug.example.yml debug.yml   # optional
+```
+
+Edit `config.yml` and set at minimum:
+
+- `room.host` and `room.port`
+- `room.public_uri` (the address clients can reach)
+- `qwd.url` if using a room authority; leave empty for standalone mode
+- `metrics.enabled`, `metrics.host`, and `metrics.port` if Prometheus scraping is required
+
+Validate the configuration:
+
+```bash
+npm test
+```
+
+#### 5. Configure the account service
+
+The account service is proprietary and is not included. Provide a compatible binary at the path referenced by `deploy/systemd/sky-xysky.service`, or adjust `ExecStart`.
+
+```bash
+cd /opt/xysky
+sudo -u skyline cp config/config.example.yml config/config.yml
+sudo -u skyline cp config/cache.example.yml config/cache.yml
+```
+
+Set the database path, JWT secret, database credentials, Redis password, CDN key, MQTT password, and moderation token in `config/config.yml` and `config/cache.yml`. Generate secrets with the commands in [Generating secrets](#generating-secrets).
+
+#### 6. Configure the admin panel
+
+```bash
+cd /opt/xysky-admin
+sudo -u skyline cp settings.example.json settings.json
+sudo -u skyline chmod 600 settings.json
+```
+
+Generate a password hash and a Flask secret:
+
+```bash
+python3 -c "from werkzeug.security import generate_password_hash; print(generate_password_hash('change-me'))"
+python3 -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Place the values into `settings.json`:
+
+```json
+{
+  "ADMIN_USER": "admin",
+  "PASSWORD_HASH": "REPLACE_WITH_WERKZEUG_PASSWORD_HASH",
+  "SECRET_KEY": "REPLACE_WITH_RANDOM_SECRET"
+}
+```
+
+Provide TLS certificates for the admin panel at the paths referenced by `deploy/systemd/xysky-admin.service`, or terminate TLS at a reverse proxy and bind Gunicorn to loopback.
+
+#### 7. Configure the MOTD proxy
+
+The proxy reads its upstream and listen settings from environment variables. The provided unit uses:
+
+```ini
+Environment=UPSTREAM_HOST=127.0.0.1
+Environment=UPSTREAM_PORT=18080
+Environment=LISTEN_HOST=0.0.0.0
+Environment=LISTEN_PORT=80
+```
+
+Set `MOTD_FILE`, `ONLINE_FRIENDS_SCRIPT`, `CHAT_ARCHIVE_SCRIPT`, `DOWNLOAD_FILE`, and `WS_FIX_DOWNLOAD_FILE` as needed. The chat archive helper requires write access to the database directory; the provided drop-in allows only `/opt/xysky/data/db`.
+
+#### 8. Install systemd units
+
+```bash
+sudo cp deploy/systemd/*.service /etc/systemd/system/
+sudo cp deploy/systemd/*.timer /etc/systemd/system/
+sudo mkdir -p /etc/systemd/system/xysky-admin.service.d
+sudo cp deploy/systemd/xysky-admin.service.d/*.conf /etc/systemd/system/xysky-admin.service.d/
+sudo mkdir -p /etc/systemd/system/xysky-motd-proxy.service.d
+sudo cp deploy/systemd/xysky-motd-proxy.service.d/*.conf /etc/systemd/system/xysky-motd-proxy.service.d/
+sudo systemctl daemon-reload
+```
+
+#### 9. Start services in order
+
+```bash
+sudo systemctl enable --now sky-xysky.service
+sudo systemctl enable --now sky-xysky-udp.service
+sudo systemctl enable --now xysky-motd-proxy.service
+sudo systemctl enable --now xysky-admin.service
+sudo systemctl enable --now xysky-admin-trends.timer
+```
+
+Verify:
+
+```bash
+systemctl is-active sky-xysky sky-xysky-udp xysky-motd-proxy xysky-admin xysky-admin-trends.timer
+systemctl status xysky-motd-proxy --no-pager
+journalctl -u xysky-motd-proxy -n 100 --no-pager
+```
+
+#### 10. TLS and reverse proxy
+
+Terminate TLS at a trusted reverse proxy or load balancer. Recommended controls:
+
+- Admin panel: HTTPS only, restricted to a trusted network or VPN.
+- HTTP/WebSocket proxy: TLS termination, request size limits, and rate limiting.
+- UDP server: expose only the ENet port; do not expose the database or admin port publicly.
+- Set secure cookies, HSTS, and a strict Content Security Policy at the edge.
+
+#### 11. Firewall
+
+Allow only the ports required by your deployment. Typical examples:
+
+| Port | Protocol | Purpose |
+| --- | --- | --- |
+| 80 | TCP | HTTP proxy / redirect |
+| 443 | TCP | TLS termination |
+| 8443 | TCP | Admin panel (restrict to trusted networks) |
+| 19132 | UDP | UDP room server (example) |
+| 25565 | TCP | Legacy HTTP/WebSocket proxy (if used) |
+| 9100 | TCP | Prometheus metrics (loopback or trusted network only) |
+
+### Option B: manual deployment
+
+Use this path for development or small installations.
+
+```bash
+git clone https://github.com/YOUR_GITHUB_USERNAME/skyline-server.git
+cd skyline-server
+
+# UDP server
+npm ci
+cp config.example.yml config.yml
+npm test
+npm start
+
+# Admin panel
+cd admin
+python3 -m venv venv
+. venv/bin/activate
+pip install -r requirements.txt
+cp settings.example.json settings.json
+# Generate PASSWORD_HASH and SECRET_KEY, then edit settings.json.
+python -m gunicorn --bind 127.0.0.1:8443 --workers 1 --threads 4 app:create_app()
+
+# MOTD proxy (separate terminal)
+cd ../motd-proxy
+UPSTREAM_HOST=127.0.0.1 UPSTREAM_PORT=18080 LISTEN_PORT=8081 node proxy.js
+```
+
+## Configuration reference
+
+| File | Purpose |
+| --- | --- |
+| `config.example.yml` | UDP room server configuration. Copy to `config.yml`. |
+| `debug.example.yml` | Packet and channel debug switches. Copy to `debug.yml` if needed. |
+| `config/config.example.yml` | Account service configuration. Copy to `config/config.yml`. |
+| `config/cache.example.yml` | Cache and Redis configuration. Copy to `config/cache.yml`. |
+| `config/motd.example.json` | Login MOTD. Copy to your MOTD path. |
+| `config/build_version.example.json` | Maintenance mode and build version. Copy to your data path. |
+| `admin/settings.example.json` | Admin credentials and Flask secret. Copy to `settings.json`. |
+| `admin/unlock_preset.example.json` | Minimal unlock preset example. Generate your own full preset. |
+| `.env.example` | Environment variables used by the proxy and deployment. |
+
+### Generating secrets
+
+```bash
+python3 -c "from werkzeug.security import generate_password_hash; print(generate_password_hash('change-me'))"
+python3 -c "import secrets; print(secrets.token_hex(32))"
+```
+
+### Database initialization
+
+The admin panel creates its auxiliary tables on startup, including:
+
+- `player_chat_archive` for moderation-relevant account chat
+- `admin_audit_events` for administrative audit history
+- `admin_metric_samples` for aggregate trends
+
+The account service owns the remaining schema. Ensure the database directory is writable by the services that need it, and back up the database before upgrades.
+
+### Retention
+
+- Chat archive: at most 30 days, enforced on write and by the trends timer.
+- Admin audit events: 30 days.
+- Metric samples: 90 days.
+
+## Operations
+
+### Service management
+
+```bash
+systemctl status xysky-motd-proxy --no-pager
+systemctl restart xysky-motd-proxy
+journalctl -u xysky-motd-proxy -f
+```
+
+### Health checks
+
+- `systemctl is-active` for every unit.
+- Proxy logs should show a listening message and no repeated upstream failures.
+- Admin panel should return HTTP 200 over HTTPS.
+- UDP server logs should show a bound ENet endpoint.
+- Chat archive should grow only for successful account chat requests.
+
+### Backup
+
+```bash
+sudo systemctl stop xysky-motd-proxy xysky-admin
+sudo sqlite3 /opt/xysky/data/db/sky.db ".backup '/var/backups/sky-$(date +%F).db'"
+sudo systemctl start xysky-admin xysky-motd-proxy
+```
+
+Back up configuration files, TLS material, and the database together. Store backups outside the repository and restrict access.
+
+### Upgrade
+
+```bash
+cd /opt/xysky
+sudo -u skyline git pull --ff-only
+sudo -u skyline npm ci
+cd /opt/xysky-admin
+sudo -u skyline ./venv/bin/pip install -r /opt/xysky/admin/requirements.txt
+sudo systemctl restart sky-xysky-udp xysky-motd-proxy xysky-admin
+sudo systemctl restart xysky-admin-trends.timer
+```
+
+Run the test suites before restarting production services.
+
+### Rollback
+
+1. Stop the affected services.
+2. Restore the previous source revision and configuration.
+3. Restore the database backup if a schema migration was applied.
+4. Run `systemctl daemon-reload` if units changed.
+5. Restart services and verify health checks.
+
+## Security
+
+- Never commit `settings.json`, `.env`, TLS private keys, databases, logs, backups, or player data.
+- Run services with the least privilege required and keep `ProtectSystem=strict`.
+- Restrict the admin panel to a trusted network and enforce HTTPS.
+- Rotate secrets after any suspected exposure.
+- Review the AGPL-3.0 obligations before operating a modified public service.
+- Report vulnerabilities privately according to [SECURITY.md](SECURITY.md).
+
+## Observability
+
+- Enable the optional Prometheus endpoint in `config.yml` and scrape it from a trusted network.
+- Use structured logs and centralized log retention.
+- Monitor service restarts, upstream failures, database size, chat archive growth, and admin audit events.
+- The trends timer writes aggregate samples every five minutes.
+
+## Troubleshooting
+
+| Symptom | Likely cause | Resolution |
+| --- | --- | --- |
+| `attempt to write a readonly database` | systemd sandbox does not allow the database path | Add the database directory to `ReadWritePaths` in the relevant drop-in. |
+| `EADDRINUSE` | Port conflict | Change the configured port or stop the conflicting service. |
+| Admin panel returns 503 | Database path, permissions, or schema issue | Check `journalctl -u xysky-admin`, database ownership, and migrations. |
+| Proxy returns 502 | Account service is down or unreachable | Check `sky-xysky.service` and `UPSTREAM_HOST`/`UPSTREAM_PORT`. |
+| Chat archive stays empty | Request did not reach `/account/chat/send`, or database write failed | Check proxy logs, upstream status, and database permissions. |
+| Node.js syntax or runtime error | Unsupported Node.js version | Use Node.js 20+; Node.js 22 LTS is recommended. |
+
+## Fork workflow
+
+This repository is a sanitized snapshot. To publish it as a GitHub fork while preserving upstream history:
+
+1. Fork [that-sky-project/that-sky-xysky-udp](https://github.com/that-sky-project/that-sky-xysky-udp) on GitHub.
+2. Clone your fork:
+   ```bash
+   git clone https://github.com/YOUR_GITHUB_USERNAME/that-sky-xysky-udp.git
+   cd that-sky-xysky-udp
+   ```
+3. Copy this sanitized tree over the clone without replacing `.git`:
+   ```bash
+   tar -C /path/to/skyline-server-opensource/repo --exclude=.git -cf - . | tar -xf -
+   ```
+4. Review, commit, and push:
+   ```bash
+   git add .
+   git commit -m "feat: open-source Skyline server stack"
+   git push origin main
+   ```
+
+Do not push real credentials, player data, databases, logs, backups, TLS private keys, game assets, or the proprietary account service binary.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). By participating, you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
-[GNU Affero General Public License v3.0](LICENSE).
+This project is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+Because this is a fork of an AGPL-3.0 project, if you run a modified version as a network service, you must make the corresponding source code available to users of that service.
+
+## Acknowledgements
+
+- Upstream: [that-sky-project/that-sky-xysky-udp](https://github.com/that-sky-project/that-sky-xysky-udp)
+- That Sky Project community
+- All contributors to the open-source Sky server ecosystem

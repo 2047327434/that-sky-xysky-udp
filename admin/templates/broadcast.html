@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% block title %}全服邮件{% endblock %}
+{% block content %}
+<div class="page-stack">
+  <div><a class="back-link" href="{{ url_for('mail') }}">← 返回玩家邮件</a></div>
+  <section class="page-intro" aria-labelledby="broadcast-title">
+    <div><p class="eyebrow">BROADCAST MAIL</p><h1 id="broadcast-title">全服邮件</h1><p class="page-intro__description">按名单逐人投递纯文本邮件；之后注册的玩家不会收到该批邮件。</p></div>
+  </section>
+  <section class="panel" aria-labelledby="compose-title">
+    {% if preview %}
+    <h2 id="compose-title">确认发送内容</h2>
+    <p class="panel__subtitle">预览有效期为 15 分钟。若收件名单变化，需重新预览。</p>
+    <dl class="detail-list">
+      <div><dt>收件人</dt><dd>全部 {{ count }} 位现有玩家</dd></div>
+      <div><dt>有效期</dt><dd>{{ days }} 天</dd></div>
+      <div><dt>标题</dt><dd>{{ subject }}</dd></div>
+    </dl>
+    <form class="settings-form" method="post" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="preview" value="{{ preview }}">
+      <input type="hidden" name="subject" value="{{ subject }}">
+      <div class="field settings-form__note"><label for="preview-body">正文</label><textarea id="preview-body" name="body" rows="6" readonly>{{ body }}</textarea></div>
+      <input type="hidden" name="days" value="{{ days }}">
+      <button class="button button--outline" type="submit" name="action" value="edit">返回编辑</button>
+      <button class="button button--primary" type="submit" name="action" value="send">确认发送给 {{ count }} 位玩家</button>
+    </form>
+    {% else %}
+    <h2 id="compose-title">撰写邮件</h2>
+    <p class="panel__subtitle">当前共 {{ count }} 位玩家。预览不会发送邮件。</p>
+    <form class="login-form" method="post" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label for="subject">标题</label><input id="subject" name="subject" value="{{ subject }}" maxlength="120" required></div>
+      <div class="field"><label for="body">正文</label><textarea id="body" name="body" maxlength="4000" rows="6" required>{{ body }}</textarea></div>
+      <div class="field"><label for="days">有效期（天）</label><input id="days" name="days" type="number" min="1" max="365" value="{{ days }}" required></div>
+      {% if count %}<div><button class="button button--primary" type="submit" name="action" value="preview">预览全服邮件</button></div>{% else %}<p class="panel__footnote">当前没有可投递的玩家。</p>{% endif %}
+    </form>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

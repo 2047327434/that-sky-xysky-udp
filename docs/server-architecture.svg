@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1040" viewBox="0 0 1600 1040" role="img" aria-labelledby="title desc">
+  <title id="title">SkyLine 服务端架构图</title>
+  <desc id="desc">不包含 IP、密码、Token 或其他凭据的 SkyLine 服务端架构图。</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1728"/><stop offset="1" stop-color="#13283d"/>
+    </linearGradient>
+    <linearGradient id="client" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#214b67"/><stop offset="1" stop-color="#286b78"/></linearGradient>
+    <linearGradient id="service" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#183c5b"/><stop offset="1" stop-color="#245a73"/></linearGradient>
+    <linearGradient id="data" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#4e3b69"/><stop offset="1" stop-color="#6a4773"/></linearGradient>
+    <linearGradient id="ops" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#3b4b3c"/><stop offset="1" stop-color="#4b6950"/></linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000" flood-opacity=".28"/></filter>
+    <marker id="arrow-blue" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#78c7e8"/></marker>
+    <marker id="arrow-green" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#a8d59e"/></marker>
+    <marker id="arrow-purple" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#d3a6e8"/></marker>
+    <style>
+      .title{font:700 30px -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;fill:#eef7ff}
+      .subtitle{font:400 15px -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;fill:#9fb6c8}
+      .section{font:700 14px -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;fill:#a9c7d8;letter-spacing:2px}
+      .box-title{font:700 19px -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;fill:#fff}
+      .box-sub{font:600 13px -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;fill:#b8d4e2}
+      .item{font:400 14px -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;fill:#e3eff6}
+      .small{font:400 12px -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;fill:#a9c1cf}
+      .edge-label{font:600 12px -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;fill:#c6e9f7}
+      .note{font:400 13px -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;fill:#c8d8df}
+    </style>
+  </defs>
+
+  <rect width="1600" height="1040" fill="url(#bg)"/>
+  <path d="M0 120H1600" stroke="#28445b" stroke-width="1"/>
+  <text x="64" y="62" class="title">SkyLine 服务端架构</text>
+  <text x="64" y="91" class="subtitle">逻辑组件与数据流 · 已隐藏 IP、密码、Token、密钥及其他敏感配置</text>
+  <text x="1536" y="72" text-anchor="end" class="small">ARCHITECTURE OVERVIEW</text>
+
+  <text x="64" y="154" class="section">CLIENTS &amp; OPERATIONS</text>
+  <rect x="64" y="178" width="300" height="142" rx="18" fill="url(#client)" stroke="#4c91ad" filter="url(#shadow)"/>
+  <text x="88" y="214" class="box-title">Sky 客户端</text>
+  <text x="88" y="238" class="box-sub">玩家游戏客户端</text>
+  <text x="88" y="266" class="item">HTTP / WebSocket：账号与社交</text>
+  <text x="88" y="290" class="item">ENet / UDP：实时房间与状态同步</text>
+
+  <rect x="64" y="352" width="300" height="128" rx="18" fill="url(#ops)" stroke="#85b981" filter="url(#shadow)"/>
+  <text x="88" y="388" class="box-title">管理员浏览器</text>
+  <text x="88" y="412" class="box-sub">审核、玩家管理、监控</text>
+  <text x="88" y="440" class="item">HTTPS 管理后台</text>
+  <text x="88" y="464" class="item">登录保护 + CSRF 防护</text>
+
+  <rect x="64" y="512" width="300" height="128" rx="18" fill="#27344a" stroke="#71869d" filter="url(#shadow)"/>
+  <text x="88" y="548" class="box-title">systemd / 运行环境</text>
+  <text x="88" y="572" class="box-sub">服务生命周期与沙箱</text>
+  <text x="88" y="600" class="item">账号、代理、UDP、后台、定时器</text>
+  <text x="88" y="624" class="item">ProtectSystem + 最小写权限</text>
+
+  <text x="456" y="154" class="section">RUNTIME SERVICES</text>
+  <rect x="456" y="178" width="470" height="234" rx="18" fill="url(#service)" stroke="#54a0c2" filter="url(#shadow)"/>
+  <text x="484" y="216" class="box-title">xysky-motd-proxy</text>
+  <text x="484" y="240" class="box-sub">HTTP / WebSocket 反向代理</text>
+  <text x="484" y="274" class="item">MOTD 替换与客户端下载入口</text>
+  <text x="484" y="300" class="item">好友在线列表增强、好友加入诊断</text>
+  <text x="484" y="326" class="item">账号聊天请求透明转发</text>
+  <text x="484" y="352" class="item">成功聊天 → archive-chat.py → 独立归档表</text>
+  <text x="484" y="384" class="small">不保存会话 Token；仅保存审核所需字段</text>
+
+  <rect x="456" y="456" width="470" height="254" rx="18" fill="url(#service)" stroke="#54a0c2" filter="url(#shadow)"/>
+  <text x="484" y="494" class="box-title">sky-xysky</text>
+  <text x="484" y="518" class="box-sub">账号 / HTTP / WebSocket 服务</text>
+  <text x="484" y="552" class="item">登录、玩家资料、货币、邮件</text>
+  <text x="484" y="578" class="item">好友关系、好友加入、社交动态</text>
+  <text x="484" y="604" class="item">报告、内容审核、任务与活动配置</text>
+  <text x="484" y="630" class="item">资源目录、客户端配置与数据迁移</text>
+  <text x="484" y="670" class="small">内部 HTTP 服务；由代理对外承接部分请求</text>
+
+  <rect x="1000" y="178" width="536" height="302" rx="18" fill="url(#service)" stroke="#54a0c2" filter="url(#shadow)"/>
+  <text x="1028" y="216" class="box-title">sky-xysky-udp</text>
+  <text x="1028" y="240" class="box-sub">ENet / UDP 实时房间服务</text>
+  <text x="1028" y="274" class="item">PacketCodec + PacketDispatcher</text>
+  <text x="1028" y="300" class="item">Join / Level / Move / Time 同步</text>
+  <text x="1028" y="326" class="item">GameMsg：玩家状态、关卡状态、音乐中继</text>
+  <text x="1028" y="352" class="item">RoomDirectory + LevelStateStore</text>
+  <text x="1028" y="378" class="item">Authority election + room tick</text>
+  <text x="1028" y="404" class="item">QWD：移动、房间迁移、遥测</text>
+  <text x="1028" y="444" class="small">本期玩家账号聊天归档不经过此服务</text>
+
+  <rect x="1000" y="524" width="536" height="186" rx="18" fill="url(#ops)" stroke="#85b981" filter="url(#shadow)"/>
+  <text x="1028" y="562" class="box-title">xysky-admin</text>
+  <text x="1028" y="586" class="box-sub">Flask / Gunicorn 管理后台</text>
+  <text x="1028" y="620" class="item">玩家消息：统计、时间线、按玩家筛选</text>
+  <text x="1028" y="646" class="item">举报审核：被举报玩家近期消息上下文</text>
+  <text x="1028" y="672" class="item">玩家资料、奖励、活动、服务监控与趋势</text>
+
+  <text x="64" y="744" class="section">DATA &amp; SCHEDULED JOBS</text>
+  <rect x="64" y="770" width="660" height="194" rx="18" fill="url(#data)" stroke="#b985c9" filter="url(#shadow)"/>
+  <text x="92" y="808" class="box-title">SQLite：sky.db</text>
+  <text x="92" y="832" class="box-sub">共享业务数据库</text>
+  <text x="92" y="864" class="item">users / sessions / friendships / social_feeds / player_reports</text>
+  <text x="92" y="890" class="item">messages（系统邮件）/ 既有 chat_messages（原有服务数据）</text>
+  <text x="92" y="916" class="item">player_chat_archive（玩家账号聊天审核归档，最多 30 天）</text>
+  <text x="92" y="942" class="item">admin_audit_events / admin_metric_samples</text>
+
+  <rect x="760" y="770" width="380" height="194" rx="18" fill="#344963" stroke="#718dab" filter="url(#shadow)"/>
+  <text x="788" y="808" class="box-title">趋势采样定时器</text>
+  <text x="788" y="832" class="box-sub">xysky-admin-trends.timer</text>
+  <text x="788" y="866" class="item">每 5 分钟执行一次</text>
+  <text x="788" y="892" class="item">写入聚合在线 / 经济指标</text>
+  <text x="788" y="918" class="item">清理 30 天外审计与聊天归档</text>
+  <text x="788" y="944" class="small">审计日志不含玩家正文</text>
+
+  <rect x="1176" y="770" width="360" height="194" rx="18" fill="#344963" stroke="#718dab" filter="url(#shadow)"/>
+  <text x="1204" y="808" class="box-title">共享文件与备份</text>
+  <text x="1204" y="832" class="box-sub">运行配置与可回滚资产</text>
+  <text x="1204" y="866" class="item">服务配置、活动目录</text>
+  <text x="1204" y="892" class="item">MOTD、下载文件、日志</text>
+  <text x="1204" y="918" class="item">数据库与部署备份</text>
+  <text x="1204" y="944" class="small">敏感配置不展开</text>
+
+  <!-- edges -->
+  <path d="M364 248 C402 248 418 248 456 248" fill="none" stroke="#78c7e8" stroke-width="3" marker-end="url(#arrow-blue)"/>
+  <text x="382" y="232" class="edge-label">HTTP / WS</text>
+  <path d="M364 278 C430 330 470 370 540 456" fill="none" stroke="#78c7e8" stroke-width="2.5" marker-end="url(#arrow-blue)"/>
+  <text x="386" y="354" class="edge-label">实时请求代理</text>
+  <path d="M364 300 C590 420 820 340 1000 270" fill="none" stroke="#78c7e8" stroke-width="3" marker-end="url(#arrow-blue)"/>
+  <text x="670" y="344" class="edge-label">ENet / UDP</text>
+
+  <path d="M364 416 C410 416 420 416 456 416" fill="none" stroke="#a8d59e" stroke-width="3" marker-end="url(#arrow-green)"/>
+  <text x="382" y="400" class="edge-label">HTTPS</text>
+  <path d="M364 450 C520 520 760 600 1000 600" fill="none" stroke="#a8d59e" stroke-width="2.5" marker-end="url(#arrow-green)"/>
+  <text x="676" y="585" class="edge-label">后台查询 / 管理</text>
+
+  <path d="M690 412 L690 456" fill="none" stroke="#78c7e8" stroke-width="2.5" marker-end="url(#arrow-blue)"/>
+  <text x="704" y="440" class="edge-label">内部 HTTP</text>
+  <path d="M926 296 L1000 296" fill="none" stroke="#78c7e8" stroke-width="2.5" marker-end="url(#arrow-blue)"/>
+  <text x="934" y="280" class="edge-label">QWD / 房间协作</text>
+
+  <path d="M690 412 C690 720 470 720 390 770" fill="none" stroke="#d3a6e8" stroke-width="2.5" marker-end="url(#arrow-purple)"/>
+  <text x="510" y="738" class="edge-label">chat archive subprocess</text>
+  <path d="M690 710 C690 740 470 760 470 770" fill="none" stroke="#a8d59e" stroke-width="2.5" marker-end="url(#arrow-green)"/>
+  <text x="704" y="748" class="edge-label">业务读写</text>
+  <path d="M1000 650 C900 720 700 760 650 770" fill="none" stroke="#a8d59e" stroke-width="2.5" marker-end="url(#arrow-green)"/>
+  <text x="844" y="724" class="edge-label">查询 / 受控写入</text>
+  <path d="M950 770 L950 710" fill="none" stroke="#d3a6e8" stroke-width="2.5" marker-end="url(#arrow-purple)"/>
+  <text x="966" y="748" class="edge-label">定时写入 / 清理</text>
+  <path d="M1140 866 L1176 866" fill="none" stroke="#a9c7d8" stroke-width="2" marker-end="url(#arrow-blue)"/>
+  <text x="1144" y="850" class="edge-label">配置 / 备份</text>
+  <path d="M214 640 L214 770" fill="none" stroke="#a9c7d8" stroke-width="2" marker-end="url(#arrow-blue)"/>
+  <text x="230" y="710" class="edge-label">systemd 管理</text>
+
+  <rect x="64" y="992" width="1472" height="28" rx="8" fill="#16283b" stroke="#2d475b"/>
+  <circle cx="88" cy="1006" r="5" fill="#78c7e8"/><text x="102" y="1011" class="small">网络 / 服务调用</text>
+  <circle cx="260" cy="1006" r="5" fill="#a8d59e"/><text x="274" y="1011" class="small">后台 / 受控数据操作</text>
+  <circle cx="478" cy="1006" r="5" fill="#d3a6e8"/><text x="492" y="1011" class="small">归档 / 定时数据流</text>
+  <text x="1530" y="1011" text-anchor="end" class="small">逻辑架构，不表示网络拓扑或凭据配置</text>
+</svg>

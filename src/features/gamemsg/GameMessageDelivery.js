@@ -28,9 +28,17 @@ export class GameMessageDelivery {
   }
 
   relay(source, sourceSession, payload) {
+    return this.relayToLevel(source, sourceSession, payload, false);
+  }
+
+  relayIncludingSource(source, sourceSession, payload) {
+    return this.relayToLevel(source, sourceSession, payload, true);
+  }
+
+  relayToLevel(source, sourceSession, payload, includeSource) {
     let forwarded = 0;
     for (const target of this.activeInLevel(source.levelId)) {
-      if (target === source || target.session === sourceSession) continue;
+      if (!includeSource && (target === source || target.session === sourceSession)) continue;
       this.send(target, payload);
       forwarded++;
     }

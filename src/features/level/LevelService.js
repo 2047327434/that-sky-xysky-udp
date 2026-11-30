@@ -22,7 +22,9 @@ export class LevelService {
       const advance = (incomingGeneration - player.lvSeq + 256) & 0xff;
       // Half-range u8 serial arithmetic: 255 -> 0 is new, 0 -> 255 is stale.
       // Equal generation may initialize a joined level, never change its identity.
-      if (advance >= 128 || (advance === 0 && oldLevelId !== payload.levelId)) return false;
+      if (advance >= 128 || (advance === 0 && oldLevelId !== payload.levelId)) {
+        return false;
+      }
     }
     const oldGeneration = player.lvSeq;
     const wasReady = player.levelReady;

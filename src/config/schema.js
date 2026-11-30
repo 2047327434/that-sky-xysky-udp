@@ -57,6 +57,11 @@ export const roomSchema = z.strictObject({
 
 export const qwdSchema = z.strictObject({ url: qwdUrl }).describe('Optional QWD room-manager connection.');
 
+export const clockSchema = z.strictObject({
+  client_clock_offset_seconds: z.number().int().min(-43200).max(43200).default(0)
+    .describe('Offset in seconds applied only to the Unix clock sent to clients in NetTimePong. Does not alter the host clock or daily reset schedules.')
+}).describe('Client-visible network clock settings.');
+
 export const metricsSchema = z.strictObject({
   enabled: z.boolean().default(false).describe('Enable the separate Prometheus HTTP listener. Disabled by default: no metrics listener is opened.'),
   host: host.default('127.0.0.1').describe('Metrics HTTP bind hostname or IP address. Loopback is the safe default; use a trusted network for remote scraping.'),
@@ -68,6 +73,7 @@ export const configSchema = z.strictObject({
   logging: loggingSchema.prefault({}),
   room: roomSchema.prefault({}),
   qwd: qwdSchema.prefault({}),
+  clock: clockSchema.prefault({}),
   metrics: metricsSchema.prefault({})
 }).describe('XYSKY UDP configuration. All sections are optional and defaulted. Unknown keys and null values are errors; numbers and booleans must be native YAML values. CLI overrides are merged before validation.');
 
@@ -88,5 +94,6 @@ export const configOverridesSchema = z.strictObject({
   logging: partialSection(loggingSchema).optional(),
   room: partialSection(roomSchema).optional(),
   qwd: partialSection(qwdSchema).optional(),
+  clock: partialSection(clockSchema).optional(),
   metrics: partialSection(metricsSchema).optional()
 }).describe('Partial configuration overrides in the same snake_case shape as config.yml.');

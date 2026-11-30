@@ -12,12 +12,12 @@ logging:
 room:
   # ENet UDP bind hostname/IP; default: 0.0.0.0. Independent of public_uri.
   host: 0.0.0.0
-  # 1-65535; schema default: 19132. This deployment intentionally uses 19133.
-  port: 19133
+  # 1-65535; schema default: 19132.
+  port: 19132
   # Advertised endpoint: host:port or udp://host:port; bracket IPv6, e.g. [::1]:19132.
   # No credentials, path, query or fragment. Default: 127.0.0.1:19132.
-  # Preserve this deployment address; behind NAT set it to an address clients can reach.
-  public_uri: 192.168.11.4:19133
+  # Replace this with the public address clients can reach, or keep loopback for local testing.
+  public_uri: 127.0.0.1:19132
   # ENet slots: 1-4095, default 64; joined players are still limited to 8.
   max_peers: 64
   # ENet channel count: 1-255, default 2. This deployment intentionally uses 1.
@@ -34,6 +34,11 @@ room:
   # full (default): decode complete PlayerState; basic: stateKind, position, velocity.
   # First frame per player is always full to detect the client layout.
   player_state_decode: full
+
+clock:
+  # Applied only to the network clock sent to clients; host time and daily reset schedules remain unchanged.
+  # Keep the client-visible network time on the Unix epoch; local reset time is configured separately.
+  client_clock_offset_seconds: 0
 
 qwd:
   # Empty (default) = standalone: no manager connection or registration.

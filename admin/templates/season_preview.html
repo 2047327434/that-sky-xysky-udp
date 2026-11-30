@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+{% block title %}季节修改预览{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>季节配置修改预览</h1>
+  <p class="panel__subtitle">配置文件：{{ params.source }}。保存会备份原配置，不会自动重启服务。</p>
+  <pre class="log-content">{{ diff or '没有变化' }}</pre>
+  <form method="post" action="{{ url_for('season_save') }}" class="inline-fields">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="config_hash" value="{{ config_hash }}">
+    {% for key, value in params.items() %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+    <button class="button button--primary" type="submit">确认保存</button><a class="button button--outline" href="{{ url_for('seasons', source=params.source) }}">取消</a>
+  </form>
+</section>
+{% endblock %}

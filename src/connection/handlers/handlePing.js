@@ -2,8 +2,8 @@ import { PacketIds } from '../../protocol/PacketIds.js';
 
 const DEFAULT_SCALAR = 0;
 
-export function handlePing(session, payload, { broadcaster, clock }) {
-  const now = clock();
+export function handlePing(session, payload, { broadcaster, clock, clientClockOffsetSeconds = 0 }) {
+  const now = clock() + clientClockOffsetSeconds;
   broadcaster.send(session, {
     id: PacketIds.NetTimePong,
     payload: {

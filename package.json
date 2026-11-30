@@ -1,8 +1,25 @@
 {
   "name": "xysky-udp",
   "version": "2.0.1",
+  "description": "Lightweight ENet/UDP room server for Sky: Children of the Light private servers (fork of that-sky-xysky-udp).",
+  "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/YOUR_GITHUB_USERNAME/skyline-server.git"
+  },
+  "homepage": "https://github.com/YOUR_GITHUB_USERNAME/skyline-server",
+  "bugs": {
+    "url": "https://github.com/YOUR_GITHUB_USERNAME/skyline-server/issues"
+  },
+  "keywords": [
+    "sky-children-of-the-light",
+    "private-server",
+    "enet",
+    "udp",
+    "game-server"
+  ],
   "scripts": {
     "start": "node src/main.js",
     "dev": "node --watch src/main.js",

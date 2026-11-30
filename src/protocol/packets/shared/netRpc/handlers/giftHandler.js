@@ -8,7 +8,7 @@
 //   * official packetdump_20260913131425: 7 accept records (flag=1), the
 //     16-byte uuid is v4-valid ONLY at body[11..27] (0/7 at offsets 10/12);
 //   * live session logs: the accept C2S carries the accepting player's own
-//     uuid at body[11..27] (fe2ab94d-f211-451f-94ba-32ad9562597d);
+//     uuid at body[11..27] (redacted example UUID);
 //   * the annotated 36-byte capture: [0..2] slots, [2] type_flag,
 //     [3..7] ability_id u32 LE, [7..11] item_count u32 LE, [11..27]
 //     signed_receiver_uuid, [27..31] extra, [31..36] trailing;
@@ -51,7 +51,8 @@ export function decodeGiftBody (body) {
  * Returns a new Buffer; the original wire is never mutated.
  */
 export function patchGiftReceiverUuidInBody (body, uuidBytes) {
-  if (!Buffer.isBuffer(body) || body.length < RECEIVER_UUID_BODY_OFFSET + RECEIVER_UUID_LENGTH) {
+  if (!Buffer.isBuffer(body) || body.length < RECEIVER_UUID_BODY_OFFSET + RECEIVER_UUID_LENGTH ||
+    !Buffer.isBuffer(uuidBytes) || uuidBytes.length !== RECEIVER_UUID_LENGTH) {
     return null
   }
   const patched = Buffer.from(body)

@@ -82,7 +82,9 @@ export function createRoomApplication ({ config, logger, metrics, onFatalError }
   })
   const dispatcher = new PacketDispatcher({ context: Object.freeze({
     joinService, levelService, gameMessageService, moveService,
-    broadcaster, logger, clock: () => Date.now() / 1000, transport,
+    broadcaster, logger, clock: () => Date.now() / 1000,
+    clientClockOffsetSeconds: config.clock.clientClockOffsetSeconds,
+    transport,
     finalizeSession: playerLifecycle.finalizeSession
   }) })
   registerAllHandlers(dispatcher)

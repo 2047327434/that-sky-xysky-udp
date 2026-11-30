@@ -1,0 +1,18 @@
+# Adjust the Node.js path to your installation (Node.js 20+ required).
+[Unit]
+Description=XYSKY UDP room server (Sky multiplayer realtime layer)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/xysky/xysky-udp
+ExecStart=/opt/node-v22.23.5-linux-x64/bin/node src/main.js
+Restart=always
+RestartSec=3
+Environment=PATH=/opt/node-v22.23.5-linux-x64/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+StandardOutput=append:/opt/xysky/xysky-udp/udp.log
+StandardError=append:/opt/xysky/xysky-udp/udp.log
+
+[Install]
+WantedBy=multi-user.target

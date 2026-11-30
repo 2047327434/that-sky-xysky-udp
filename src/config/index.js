@@ -94,6 +94,7 @@ export function loadConfig(configFile = path.resolve(process.cwd(), 'config.yml'
       playerStateDecode: parsed.room.player_state_decode
     },
     qwd: parsed.qwd,
+    clock: { clientClockOffsetSeconds: parsed.clock.client_clock_offset_seconds },
     metrics: parsed.metrics,
     debug: { packets, channels, warnings }
   };

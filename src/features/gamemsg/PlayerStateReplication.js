@@ -35,11 +35,24 @@ export class PlayerStateReplication {
     }
     source.playerDelta.rawState = decoded.data;
     try {
-      source.playerDelta.decodedState = this.decode(source, decoded.data);
-      if (source.playerDelta.decodedState.complete) {
-        source.lastStateLayout = source.playerDelta.decodedState.layout;
-        if (source.playerDelta.decodedState.boundWidened?.length) {
-          this.logger.debug?.({ playerId: source.id, widened: source.playerDelta.decodedState.boundWidened },
+      const state = this.decode(source, decoded.data);
+      source.playerDelta.decodedState = state;
+      const candleState = state.fields?.candleState;
+      if (Array.isArray(candleState)) {
+        const current = candleState.map(Boolean);
+        const previous = source.lastCandleState;
+        if (previous && previous.join('') !== current.join('')) {
+          this.logger.info?.({ playerId: source.id, from: previous, to: current,
+            candlePlayerId: state.fields.candlePlayerId, candleCharge: state.fields.candleCharge,
+            snapshotSave: payload.snapshot?.sequence, snapshotBase: payload.snapshot?.base },
+          'PlayerState candle state changed at receive');
+        }
+        source.lastCandleState = current;
+      }
+      if (state.complete) {
+        source.lastStateLayout = state.layout;
+        if (state.boundWidened?.length) {
+          this.logger.debug?.({ playerId: source.id, widened: state.boundWidened },
             'player state decoded with within-width bound widening');
         }
       }
@@ -93,7 +106,9 @@ export class PlayerStateReplication {
   }
 
   serializedState(player) {
-    let raw = player.playerDelta.rawState;
+    const rawState = player.playerDelta.rawState;
+    if (rawState?.length) return rawState;
+    let raw = rawState;
     const decoded = player.playerDelta.decodedState;
     if (decoded && !decoded.minimal && !decoded.partial) {
       const cached = this.encodedStates.get(player);
@@ -146,6 +161,7 @@ export class PlayerStateReplication {
       };
       for (const { player, bytes } of entries) {
         if (player === target) continue;
+        if (player.levelId !== target.levelId) continue;
         if (batchBytes + bytes.length > SNAPSHOT_MAX_DATA_BYTES) flush();
         batch.push(bytes); batchBytes += bytes.length;
       }

@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block title %}在线与经济趋势{% endblock %}
+{% block content %}
+<div class="page-stack trends-page" data-trends-endpoint="{{ url_for('trends_data') }}">
+  <section class="page-intro"><div><p class="eyebrow">HISTORY</p><h1>在线与经济趋势</h1><p class="page-intro__description">每 5 分钟保存一次全服聚合快照；不记录玩家身份。数据从采样任务启用后开始累积。</p></div></section>
+  <section class="panel">
+    <div class="inline-fields"><label class="field" for="trend-range">时间范围<select id="trend-range"><option value="24h">最近 24 小时</option><option value="7d">最近 7 天</option><option value="30d">最近 30 天</option></select></label><span id="trend-status" class="panel__subtitle" role="status">等待趋势数据</span></div>
+  </section>
+  <section class="trend-grid" aria-label="在线与经济曲线">
+    <article class="panel trend-card"><h2>有效在线人数</h2><p class="panel__subtitle">is_online=1、joinable=1，最近 120 秒有活动</p><strong id="trend-latest-online">—</strong><svg id="trend-online" viewBox="0 0 800 220" role="img" aria-label="有效在线人数趋势图"></svg></article>
+    <article class="panel trend-card"><h2>蜡烛总量</h2><p class="panel__subtitle">全服账户余额总和</p><strong id="trend-latest-candles">—</strong><svg id="trend-candles" viewBox="0 0 800 220" role="img" aria-label="全服蜡烛总量趋势图"></svg></article>
+    <article class="panel trend-card"><h2>普通烛光总量</h2><p class="panel__subtitle">currency.wax 全服总和</p><strong id="trend-latest-wax">—</strong><svg id="trend-wax" viewBox="0 0 800 220" role="img" aria-label="全服普通烛光趋势图"></svg></article>
+    <article class="panel trend-card"><h2>季节蜡烛总量</h2><p class="panel__subtitle">全服账户余额总和</p><strong id="trend-latest-season">—</strong><svg id="trend-season" viewBox="0 0 800 220" role="img" aria-label="全服季节蜡烛趋势图"></svg></article>
+    <article class="panel trend-card"><h2>升华蜡烛总量</h2><p class="panel__subtitle">全服账户余额总和</p><strong id="trend-latest-prestige">—</strong><svg id="trend-prestige" viewBox="0 0 800 220" role="img" aria-label="全服升华蜡烛趋势图"></svg></article>
+  </section>
+  <section class="panel"><div class="panel__header"><div><p class="section-kicker">LATEST SAMPLES</p><h2>最近采样</h2></div></div><div class="monitor-table-wrap"><table class="monitor-table"><thead><tr><th>采样时间</th><th>在线</th><th>蜡烛</th><th>烛光</th><th>季节蜡烛</th><th>升华蜡烛</th></tr></thead><tbody id="trend-rows"><tr><td colspan="6" class="monitor-empty">暂无采样数据</td></tr></tbody></table></div></section>
+</div>
+<script src="{{ url_for('static', filename='trends.js', v='20261129-trends') }}" defer></script>
+{% endblock %}

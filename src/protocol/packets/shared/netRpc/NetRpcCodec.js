@@ -82,6 +82,20 @@ export const GIFT_CLASS_HASH = 0x20d9b9b3
  * First-record summary for logging (RpcTap). Returns the leading record's
  * routing fields, or null when the buffer doesn't parse as records.
  */
+/**
+ * Convert a client NetRpc chain into the slot-prefixed form expected by
+ * receiving clients. Inbound chains do not carry slots; each downstream
+ * record must identify the source player independently.
+ */
+export function encodeRelayedNetRpc (rpcData, sourcePlayer) {
+  const parsed = decodeNetRpcRecords(rpcData)
+  if (!parsed || !Number.isInteger(sourcePlayer) || sourcePlayer < 0 || sourcePlayer > 0xff) return rpcData
+  return Buffer.concat(parsed.records.map(record => Buffer.concat([
+    Buffer.from([sourcePlayer]),
+    rpcData.subarray(record.recordStart + (parsed.framing === 'slot' ? 1 : 0), record.bodyStart + record.bodyLen)
+  ])))
+}
+
 export function decodeNetRpcHeader (rpcData) {
   const parsed = decodeNetRpcRecords(rpcData)
   if (!parsed || parsed.records.length === 0) return null
