@@ -1,6 +1,6 @@
 {
   "name": "xysky-udp",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Lightweight ENet/UDP room server for Sky: Children of the Light private servers (fork of that-sky-xysky-udp).",
   "license": "AGPL-3.0-only",
   "private": true,

@@ -2,6 +2,24 @@
 
 All notable changes to this project are documented here.
 
+## [2.0.2] - 2026-12-01
+
+### Fixed
+
+- Restored upstream `PlayerStateReplication` behavior so PlayerState snapshots are not filtered by `levelId` during friend teleport and cross-level transitions.
+- Verified friend teleport reaches the target level for both players after the UDP room restart.
+
+### Changed
+
+- Kept `/account/join_friend_game` on the raw HTTP passthrough path so the proxy does not rewrite the teleport response body or transport headers.
+- Retained the fork's XYSky RPC compatibility changes in `GameMessageDelivery`, `RpcRelay`, `NetRpcCodec`, `NetRpcRouter`, and `giftHandler`.
+
+### Verification
+
+- UDP service active after deployment with zero service restarts.
+- HTTP proxy active after deployment with zero service restarts.
+- The final test showed both players at the same target level.
+
 ## [Unreleased]
 
 ### Added
