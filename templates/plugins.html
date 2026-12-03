@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% block title %}官方插件{% endblock %}
+{% block content %}
+<div class="page-stack plugins-page">
+  <section class="page-intro">
+    <div><p class="eyebrow">OFFICIAL PLUGINS</p><h1>官方插件</h1><p class="page-intro__description">统一管理 XYSky v1.1.5 官方插件。标题显示实时文件状态，展开卡片查看能力、日志和操作。</p></div>
+    <form method="post" action="{{ url_for('plugins_reload') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button--outline" type="submit">重新加载插件</button></form>
+  </section>
+  <section class="panel plugin-summary">
+    <div><span class="section-kicker">PLUGIN HOST</span><strong>账号服务</strong><span class="panel__subtitle">{{ '运行中，可加载插件' if service_active else '服务异常，插件不可用' }}</span></div>
+    <span class="status {{ 'status--positive' if service_active else 'status--negative' }}"><span class="status__dot"></span>{{ '服务正常' if service_active else '服务异常' }}</span>
+  </section>
+  <section class="plugin-list" aria-label="官方插件列表">
+    {% for plugin in plugins %}
+    <details class="plugin-card" {% if plugin.loaded or (plugin.name == 'wax-yield' and plugin.enabled) %}open{% endif %}>
+      <summary class="plugin-card__summary">
+        <span class="plugin-card__identity"><strong>{{ plugin.label }}</strong><code>{{ plugin.name }}</code></span>
+        <span class="plugin-card__state"><span class="status {{ 'status--positive' if plugin.loaded else 'status--neutral' if plugin.enabled else 'status--negative' }}"><span class="status__dot"></span>{{ '已加载' if plugin.loaded else '已启用' if plugin.enabled else '已停用' }}</span><span class="plugin-card__chevron" aria-hidden="true">⌄</span></span>
+      </summary>
+      <div class="plugin-card__body">
+        <div class="plugin-card__intro"><div><p class="section-kicker">{{ plugin.name }} · v{{ plugin.version }}</p><p>{{ plugin.description }}</p></div><span class="plugin-file">{{ plugin.name }}.js{{ '' if plugin.enabled else '.0' }}</span></div>
+        <div class="plugin-card__columns">
+          <section><h3>官方能力</h3><ul class="plugin-capabilities">{% for capability in plugin.capabilities %}<li>{{ capability }}</li>{% endfor %}</ul></section>
+          <section><h3>管理操作</h3><div class="plugin-actions"><form method="post" action="{{ url_for('plugins_toggle', name=plugin.name) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="enabled" value="{{ '0' if plugin.enabled else '1' }}"><button class="button {{ 'button--outline' if plugin.enabled else 'button--primary' }}" type="submit">{{ '停用并重载' if plugin.enabled else '启用并重载' }}</button></form>{% for label, endpoint in plugin.links %}<a class="button button--outline" href="{{ url_for(endpoint) }}">{{ label }}</a>{% endfor %}{% if plugin.name == 'wax-yield' and plugin.multiplier is not none %}<span class="plugin-value">当前倍率 {{ plugin.multiplier }}×</span>{% endif %}</div></section>
+        </div>
+        <section class="plugin-log"><h3>最近加载日志</h3>{% for line in plugin.log_lines %}<code>{{ line }}</code>{% else %}<span class="panel__subtitle">暂未找到该插件的加载日志。</span>{% endfor %}</section>
+      </div>
+    </details>
+    {% else %}<div class="empty-state"><strong>没有找到官方插件文件</strong></div>{% endfor %}
+  </section>
+</div>
+{% endblock %}

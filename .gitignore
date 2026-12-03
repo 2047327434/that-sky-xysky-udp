@@ -1,0 +1,45 @@
+# Runtime configuration and credentials
+.env
+.env.*
+!.env.example
+settings.json
+config/settings.json
+config/*.local.json
+state/
+tls/
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+
+# Data, logs, backups and local databases
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+*.log
+*.backup
+*.backup.*
+backups/
+exports/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node
+node_modules/
+npm-debug.log*
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,76 @@
+{% extends 'base.html' %}
+{% block title %}统一发放{% endblock %}
+{% block content %}
+<div class="page-stack">
+  <section class="page-intro"><div><a class="back-link" href="{{ url_for('economy') }}">← 返回货币与奖励</a><h1>统一发放</h1><p class="page-intro__description">通过官方 currency / consumable Repository 为玩家增加货币与魔法。可选择只补发新注册玩家，或对全员发放。操作不可自动撤销，执行前请核对清单。</p></div></section>
+
+  <section class="panel bulk-warning"><strong>执行前须知</strong><span>本次为“增加”发放，不会覆盖玩家现有余额；发放记录会写入后台状态文件，用于判断“新注册”范围。</span></section>
+
+  {% if job %}
+  <section class="panel bulk-progress">
+    <div class="panel__header"><div><p class="section-kicker">IN PROGRESS</p><h2>分批执行中 · {{ '仅新注册' if job.mode == 'new' else '全员' }}</h2><p class="panel__subtitle">每批最多 {{ batch_users }} 位玩家，批次之间释放事件循环，避免拖垮服务器。</p></div></div>
+    <dl class="module-cards">
+      <article class="module-card"><span>已完成玩家</span><strong>{{ job.index }} / {{ job.userIds|length }}</strong><small>剩余 {{ job.userIds|length - job.index }}</small></article>
+      <article class="module-card"><span>当前阶段</span><strong>{{ '货币' if job.phase == 'currency' else '魔法' }}</strong><small>每点击一次推进一步</small></article>
+      <article class="module-card"><span>货币写入</span><strong>{{ job.operations_currency }}</strong><small>累计次数</small></article>
+      <article class="module-card"><span>魔法写入</span><strong>{{ job.operations_spells }}</strong><small>累计次数</small></article>
+    </dl>
+    <div class="bulk-actions">
+      <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="continue"><button class="button button--primary" type="submit">继续下一批（{{ batch_users }} 人）</button></form>
+      <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="cancel"><button class="button" type="submit">取消任务</button></form>
+    </div>
+    {% if step_error %}<p class="module-note">{{ step_error }}</p>{% endif %}
+  </section>
+  {% else %}
+  <form method="post" class="page-stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <section class="panel">
+      <div class="panel__header"><div><p class="section-kicker">TARGET</p><h2>发放对象</h2><p class="panel__subtitle">“新注册”指当前玩家中尚未出现在发放记录里的账号。</p></div></div>
+      {% if users_error %}<p class="module-note">读取玩家列表失败：{{ users_error }}</p>{% endif %}
+      <div class="bulk-target">
+        <label class="bulk-target__option"><input type="radio" name="mode" value="new" checked><span><b>仅补发新注册玩家</b><small>未发放 {{ new_count }} 人</small></span></label>
+        <label class="bulk-target__option"><input type="radio" name="mode" value="all"><span><b>全员补发</b><small>当前共 {{ total_count }} 人</small></span></label>
+      </div>
+      <p class="module-note">发放记录：已记录 {{ ledger_count }} 人，最近一次 {{ last_run_text }}{% if last_mode %}（{{ '新注册' if last_mode == 'new' else '全员' }}）{% endif %}</p>
+    </section>
+
+    <section class="panel">
+      <div class="panel__header"><div><p class="section-kicker">CURRENCY</p><h2>货币清单（{{ currencies|length }}）</h2><p class="panel__subtitle">勾选需要发放的货币类型，默认全选。</p></div><div class="field bulk-amount"><label for="amount-currency">每人数量</label><input id="amount-currency" type="number" name="amount_currency" min="1" max="1000000" value="9999" required></div></div>
+      <div class="bulk-checklist">
+        {% for item in currencies %}
+        <label class="bulk-item"><input type="checkbox" name="fields" value="{{ item.field }}" checked><span><b>{{ item.name }}</b><small>{{ item.field }}</small></span></label>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel__header"><div><p class="section-kicker">SPELLS</p><h2>魔法清单（{{ spells|length }}）</h2><p class="panel__subtitle">官方 consumable_defs 中 category=spell 的条目，默认全选。</p></div><div class="field bulk-amount"><label for="amount-spell">每人数量</label><input id="amount-spell" type="number" name="amount_spell" min="1" max="1000" value="99" required></div></div>
+      <div class="bulk-checklist bulk-checklist--spells">
+        {% for item in spells %}
+        <label class="bulk-item"><input type="checkbox" name="spells" value="{{ item.id }}" checked><span><b>{{ item.name }}</b><small>{{ item.id }}</small></span></label>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="panel bulk-confirm">
+      <div class="field"><label for="bulk-confirm">确认文字</label><input id="bulk-confirm" name="confirm" placeholder="新注册填“补发新玩家”，全员填“全服发放”" autocomplete="off" required></div>
+      <button class="button button--primary" type="submit">开始发放</button>
+    </section>
+  </form>
+  {% endif %}
+
+  {% if result %}
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">RESULT</p><h2>发放结果</h2></div></div>
+    <dl class="module-cards">
+      <article class="module-card"><span>发放范围</span><strong>{{ '仅新注册' if result.mode == 'new' else '全员' }}</strong><small>覆盖 {{ result.users }} 人</small></article>
+      <article class="module-card"><span>货币类型</span><strong>{{ result.currency_fields }}</strong><small>每种 +{{ result.amount_currency }}</small></article>
+      <article class="module-card"><span>货币写入次数</span><strong>{{ result.currency_ops }}</strong><small>官方 Repository</small></article>
+      <article class="module-card"><span>魔法种类</span><strong>{{ result.spells }}</strong><small>每种 +{{ result.amount_spell }}</small></article>
+      <article class="module-card"><span>魔法写入次数</span><strong>{{ result.spell_ops }}</strong><small>官方 Repository</small></article>
+    </dl>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,24 @@
+[Unit]
+Description=Skyline Admin Console
+Documentation=https://github.com/that-sky-project/that-sky-xysky-udp
+After=network-online.target xysky.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=skyline
+Group=skyline
+WorkingDirectory=/opt/skyline-admin
+EnvironmentFile=-/etc/skyline-admin/admin.env
+Environment=TZ=Asia/Shanghai
+ExecStart=/opt/skyline-admin/.venv/bin/gunicorn --bind 127.0.0.1:8443 --workers 1 --threads 4 --timeout 30 --access-logfile - --error-logfile - app:create_app()
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/xysky/data/db /opt/xysky/data/events /opt/xysky/data/server /opt/xysky/plugins /opt/skyline-admin/state
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,349 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const secretFile = process.env.ADMIN_BRIDGE_SECRET_FILE || '/opt/xysky/data/server/admin_bridge.json';
+const files = new Set(['motd.json', 'build_version.json', 'shop.json', 'generic_shops.json', 'currency_defs.json', 'event_currency_defs.json', 'quest_defs.json', 'buff_defs.json', 'consumable_defs.json', 'relationship_abilities.json', 'pickup_definitions.json', 'pickup_emitters.generated.json', 'pickup_emitter_overrides.json', 'reward_rotation_defs.json', 'vote_groups.json', 'wax_yield.json']);
+const writes = new Set(['username', 'currency', 'unlock', 'consumable', 'buff', 'outfit-save', 'userdata-save', 'friend-operation', 'social-comments', 'message-send', 'message-broadcast', 'message-update', 'message-delete', 'infraction-create', 'infraction-revoke', 'quest-update', 'daily-config', 'daily-refresh', 'event-write', 'event-reload', 'static-write', 'ws-send', 'ws-broadcast', 'height-set', 'grant-currency-all', 'grant-spells-all']);
+
+function string(value, name, max = 256, optional = false) {
+  if (optional && (value === undefined || value === null || value === '')) return '';
+  if (typeof value !== 'string' || !value.trim() || value.length > max) throw new Error(`${name} 格式无效`);
+  return value.trim();
+}
+function number(value, min = Number.MIN_SAFE_INTEGER, max = Number.MAX_SAFE_INTEGER) {
+  const result = Number(value);
+  if (!Number.isFinite(result) || result < min || result > max) throw new Error('数值超出允许范围');
+  return result;
+}
+
+function integer(value, name, min = 0, max = Number.MAX_SAFE_INTEGER) {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) throw new Error(`${name} 必须是 ${min} 至 ${max} 的整数`);
+  return value;
+}
+function object(value, name) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${name} 必须是对象`);
+  return value;
+}
+function list(value, name) {
+  if (!Array.isArray(value) || value.length > 200) throw new Error(`${name} 必须是数组（最多 200 项）`);
+  return value;
+}
+function boolean(value, name) {
+  if (typeof value !== 'boolean') throw new Error(`${name} 必须是布尔值`);
+  return value;
+}
+function authorize(req) {
+  try {
+    const expected = JSON.parse(fs.readFileSync(secretFile, 'utf8')).secret;
+    const received = req.headers['x-admin-bridge-secret'];
+    if (typeof expected !== 'string' || expected.length < 32 || typeof received !== 'string') return false;
+    const a = Buffer.from(expected); const b = Buffer.from(received);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  } catch { return false; }
+}
+function publicUser(row) {
+  if (!row) return null;
+  const keys = ['user_id', 'username', 'created_at', 'last_login', 'login_type', 'device_name', 'client_version', 'client_changelist', 'user_group', 'badge', 'tos_version', 'steam_name'];
+  return Object.fromEntries(keys.filter(key => row[key] !== undefined).map(key => [key, row[key]]));
+}
+function availableMemoryMb() {
+  try {
+    const match = /MemAvailable:\s+(\d+)/.exec(fs.readFileSync('/proc/meminfo', 'utf8'));
+    return match ? Math.floor(Number(match[1]) / 1024) : null;
+  } catch { return null; }
+}
+function batchWindow(b, total) {
+  const raw = Math.max(0, Math.trunc(number(b.offset ?? 0, 0, 1000000)));
+  const limit = Math.trunc(number(b.limit ?? total, 1, 50));
+  const offset = Math.min(total, raw);
+  return { offset, limit, end: Math.min(total, offset + limit) };
+}
+function pagination(b) { return { limit: integer(b.limit ?? 50, 'limit', 1, 200), offset: integer(b.offset ?? 0, 'offset', 0, 1000000) }; }
+
+module.exports = {
+  name: 'admin-bridge', version: '2.0.0',
+  init(api) {
+    const db = api.db;
+    const uid = b => string(b.userId, '玩家 ID', 128);
+    async function userExists(id) {
+      if (!await db.userRepository.getUser(id)) throw new Error('玩家不存在');
+      return id;
+    }
+    async function sendMessage(b, to, messageId) {
+      const subject = string(b.subject, '标题', 120);
+      const content = string(b.body, '正文', 4000);
+      const now = Math.floor(Date.now() / 1000);
+      const expiry = integer(b.expiresAt ?? now + 30 * 86400, '过期时间', now + 1);
+      const attachments = b.attachments === undefined ? [] : list(b.attachments, '附件');
+      const properties = b.properties === undefined ? {} : object(b.properties, '消息属性');
+      if (await db.messageRepository.getMessage(messageId, to)) return false;
+      await db.messageRepository.adminInsertMessage(messageId, to, 'system', subject, content, 'update', now, expiry, JSON.stringify(attachments), JSON.stringify(properties));
+      return true;
+    }
+    const handlers = {
+      health: async () => ({ version: '2.0.0', repositories: Object.keys(db), staticFiles: [...files], events: ['onPlayerChat', 'onPlayerConnect', 'onPlayerDisconnect'] }),
+      'users-all': async () => {
+        const rows = await db.userRepository.getAllWithCurrency(['candles']);
+        return { total: rows.length, rows: rows.map(row => publicUser(row)) };
+      },
+      'users-search': async b => {
+        const p = pagination(b);
+        const search = string(b.search, '关键词', 120, true).toLowerCase();
+        const rows = await db.userRepository.getAllWithCurrency(['candles', 'hearts', 'wax', 'season_candle', 'prestige']);
+        const filtered = rows.filter(row => !search || String(row.user_id || '').toLowerCase().includes(search) || String(row.username || '').toLowerCase().includes(search));
+        filtered.sort((a, z) => Number(z.last_login || 0) - Number(a.last_login || 0));
+        return { total: filtered.length, rows: filtered.slice(p.offset, p.offset + p.limit).map(row => ({ ...publicUser(row), candles: row.candles, hearts: row.hearts, wax: row.wax, season_candle: row.season_candle, prestige: row.prestige })), ...p };
+      },
+      user: async b => {
+        const id = await userExists(uid(b));
+        return { user: publicUser(await db.userRepository.getUser(id)), group: await db.userRepository.getUserGroup(id), currency: await db.currencyRepository.getCurrency(id), status: await db.playerStatusRepository.getPlayerStatus(id) };
+      },
+      username: async b => { const id = await userExists(uid(b)); await db.userRepository.updateUsername(id, string(b.username, '用户名', 100)); return publicUser(await db.userRepository.getUser(id)); },
+      online: async () => {
+        const ids = api.ws.getOnlineUserIds();
+        const users = ids.length ? await db.userRepository.getUsersByIds(ids) : [];
+        const rows = await Promise.all(users.map(async row => ({ ...publicUser(row), status: await db.playerStatusRepository.getPlayerStatus(row.user_id) })));
+        return { count: ids.length, rows, source: '官方 WebSocket 在线连接，不等同 UDP 房间人数' };
+      },
+      'currency-read': async b => db.currencyRepository.getCurrency(await userExists(uid(b))),
+      currency: async b => {
+        const id = await userExists(uid(b)); const field = string(b.field, '货币字段', 64); const op = string(b.operation, '操作', 20);
+        const n = integer(b.amount, '数量', 0, 2147483647);
+        if (op === 'add') return db.currencyRepository.addCurrency(id, field, n);
+        if (op === 'set') return db.currencyRepository.setCurrency(id, field, n);
+        if (op === 'deduct') { if (!await db.currencyRepository.deductCurrency(id, field, n)) throw new Error('余额不足，未扣减'); return db.currencyRepository.getCurrency(id); }
+        throw new Error('不支持的货币操作');
+      },
+      inventory: async b => { const id = await userExists(uid(b)); const p = pagination(b); return { unlocks: await db.itemUnlockRepository.getItemUnlocksPaginated(id, p.limit, p.offset), consumables: await db.consumableRepository.getConsumablesPaginated(id, p.limit, p.offset), ...p }; },
+      unlock: async b => {
+        const id = await userExists(uid(b)); const item = string(b.unlockId, '物品 ID');
+        if (b.operation === 'add') await db.itemUnlockRepository.ensureItemUnlock(id, item, string(b.unlockType || 'outfit', '类型', 64), 'admin', 1);
+        else if (b.operation === 'delete') await db.itemUnlockRepository.deleteItemUnlock(id, item);
+        else throw new Error('无效物品操作');
+        return { unlockId: item, result: await db.itemUnlockRepository.getItemUnlock(id, item) };
+      },
+      consumable: async b => {
+        const id = await userExists(uid(b)); const item = integer(b.consumableId, '消耗品 ID', 0, 4294967295); const n = integer(b.amount, '数量', 0, 2147483647);
+        if (b.operation === 'add') await db.consumableRepository.addConsumable(id, item, n);
+        else if (b.operation === 'set') await db.consumableRepository.setConsumable(id, item, n);
+        else if (b.operation === 'remove') { const current = await db.consumableRepository.getConsumable(id, item); if (!current || current.quantity < n) throw new Error('消耗品数量不足'); await db.consumableRepository.removeConsumable(id, item, n); }
+        else throw new Error('无效消耗品操作');
+        return db.consumableRepository.getConsumable(id, item);
+      },
+      'height-read': async b => {
+        const id = await userExists(uid(b));
+        try {
+          const outfit = await db.playerDataRepository.getOutfit(id);
+          const raw = outfit && (outfit.outfit_data ?? outfit.outfitData ?? null);
+          const data = typeof raw === 'string' ? JSON.parse(raw) : raw;
+          if (data && typeof data === 'object') return { height: data.height ?? null, path: 'official' };
+        } catch (error) { api.logger.warn('official outfit read failed: ' + error.message); }
+        const { DatabaseSync } = require('node:sqlite');
+        const database = new DatabaseSync('/opt/xysky/data/db/sky.db');
+        try {
+          const row = database.prepare('SELECT outfit_data FROM outfits WHERE user_id = ?').get(id);
+          if (!row) throw new Error('玩家没有外观记录');
+          const data = JSON.parse(row.outfit_data);
+          return { height: data.height ?? null, path: 'database' };
+        } finally { database.close(); }
+      },
+      'height-set': async b => {
+        const id = await userExists(uid(b));
+        const raw = Number(b.height);
+        if (!Number.isFinite(raw) || raw < -3 || raw > 3) throw new Error('身高超出允许范围');
+        const value = Math.round(raw * 1000) / 1000;
+        try {
+          const outfit = await db.playerDataRepository.getOutfit(id);
+          const raw = outfit && (outfit.outfit_data ?? outfit.outfitData ?? null);
+          const data = typeof raw === 'string' ? JSON.parse(raw) : raw;
+          if (data && typeof data === 'object') {
+            data.height = value;
+            await db.playerDataRepository.upsertOutfit(id, data);
+            return { height: value, path: 'official' };
+          }
+        } catch (error) { api.logger.warn('official outfit write failed: ' + error.message); }
+        const { DatabaseSync } = require('node:sqlite');
+        const database = new DatabaseSync('/opt/xysky/data/db/sky.db');
+        try {
+          database.exec('PRAGMA busy_timeout=3000');
+          const row = database.prepare('SELECT outfit_data FROM outfits WHERE user_id = ?').get(id);
+          if (!row) throw new Error('玩家没有外观记录，请先让玩家登录生成外观');
+          const data = JSON.parse(row.outfit_data);
+          data.height = value;
+          database.prepare('UPDATE outfits SET outfit_data = ?, updated_at = unixepoch() WHERE user_id = ?').run(JSON.stringify(data), id);
+          return { height: value, path: 'database' };
+        } finally { database.close(); }
+      },
+      'player-data': async b => { const id = await userExists(uid(b)); return { buffs: await db.buffRepository.getActiveBuffsWithGiver(id), userdata: await db.playerDataRepository.getUserdata(id), outfit: await db.playerDataRepository.getOutfit(id), checkpoints: await db.playerDataRepository.getCheckpoints(id) }; },
+      buff: async b => {
+        const id = await userExists(uid(b)); const item = integer(b.buffId, 'Buff ID', 0, 4294967295); const giver = string(b.giverUserId || id, '来源玩家', 128);
+        if (b.operation === 'delete') await db.buffRepository.removePlayerBuff(id, item, giver);
+        else if (b.operation === 'add') await db.buffRepository.upsertPlayerBuff(id, item, giver, integer(b.activeUntil, '生效至'), integer(b.cooldownUntil ?? 0, '冷却至'));
+        else throw new Error('无效 Buff 操作');
+        return db.buffRepository.getActiveBuffsWithGiver(id);
+      },
+      'outfit-save': async b => { const id = await userExists(uid(b)); await db.playerDataRepository.upsertOutfit(id, object(b.outfit, '外观')); return db.playerDataRepository.getOutfit(id); },
+      'userdata-save': async b => { const id = await userExists(uid(b)); const time = integer(b.time, '存档时间', 1); const version = integer(b.version, '存档版本'); const current = await db.playerDataRepository.getUserdata(id); if (current && Number(current.time) >= time) throw new Error('时间不比当前存档新，未覆盖'); const result = await db.playerDataRepository.saveUserdataIfNewer(id, time, version, b.data); return { result: result ?? null, userdata: await db.playerDataRepository.getUserdata(id) }; },
+      friends: async b => db.friendshipRepository.getFriends(await userExists(uid(b))),
+      'friend-operation': async b => {
+        const id = await userExists(uid(b)); const friend = await userExists(string(b.friendId, '好友 ID', 128));
+        if (id === friend) throw new Error('不能操作自己的好友关系');
+        switch (b.operation) {
+          case 'add': await db.friendshipRepository.createFriendshipBidirectional(id, friend, string(b.nickname, '备注', 100, true), string(b.friendNickname, '对方备注', 100, true)); break;
+          case 'delete': await db.friendshipRepository.softDeleteFriendBidirectional(id, friend); break;
+          case 'restore': await db.friendshipRepository.restoreFriendBidirectional(id, friend); break;
+          case 'rename': await db.friendshipRepository.setFriendName(id, friend, string(b.nickname, '备注', 100)); break;
+          case 'block': await db.friendshipRepository.setFriendBlocked(id, friend, boolean(b.blocked, '拉黑')); break;
+          case 'level': await db.friendshipRepository.setRelationshipLevel(id, friend, integer(b.level, '等级', 0, 100)); break;
+          case 'abilities': await db.friendshipRepository.setAbilities(id, friend, list(b.abilities, '能力').map(n => integer(n, '能力', 0, 10000))); break;
+          default: throw new Error('未知好友操作');
+        }
+        return db.friendshipRepository.getFriendship(id, friend);
+      },
+      'chat-messages': async b => {
+        const id = await userExists(uid(b)); const end = integer(b.toMs ?? Date.now(), '结束毫秒'); const start = integer(b.fromMs ?? end - 86400000, '起始毫秒', 0, end);
+        if (end - start > 31 * 86400000) throw new Error('每次最多查询 31 天');
+        const rows = await db.chatRepository.getRecordableMessages(id, start, end);
+        const p = pagination(b); return { total: rows.length, rows: rows.slice(p.offset, p.offset + p.limit), ...p, source: '官方 chatRepository：仅有效且可录制的聊天；不是代理抓包记录' };
+      },
+      reports: async b => { const p = pagination(b); const filters = b.filters === undefined ? {} : object(b.filters, '筛选'); return { player: await db.reportRepository.listPlayerReports(filters, p), social: await db.reportRepository.listSocialFeedReports(filters, p), playerStats: await db.reportRepository.getPlayerReportStats(), socialStats: await db.reportRepository.getSocialFeedReportStats(), ...p }; },
+      infractions: async b => { const rows = b.userId ? await db.infractionRepository.getActiveInfractions(await userExists(uid(b))) : await db.infractionRepository.getAllInfractions(); const p = pagination(b); return { total: rows.length, rows: rows.slice(p.offset, p.offset + p.limit), ...p }; },
+      'infraction-create': async b => { const id = await userExists(uid(b)); await db.infractionRepository.createInfraction(id, string(b.infractionType, '类型', 64), string(b.reason, '原因', 500), Math.floor(Date.now() / 1000), integer(b.expiresAt ?? 0, '到期秒'), b.extra === undefined ? {} : object(b.extra, '附加配置')); return db.infractionRepository.getActiveInfractions(id); },
+      'infraction-revoke': async b => { const id = integer(b.id, '违规记录 ID', 1); if (!await db.infractionRepository.getInfractionById(id)) throw new Error('违规记录不存在'); await db.infractionRepository.revokeInfraction(id); return db.infractionRepository.getInfractionById(id); },
+      'social-feeds': async b => {
+        if (b.feedIds) return db.socialFeedRepository.getFeedsByIds(list(b.feedIds, '动态 ID').map(id => string(id, '动态 ID', 160)));
+        const type = string(b.poolType, '池类型', 100); const name = string(b.poolName, '池名称', 128); const limit = pagination(b).limit;
+        return b.userId ? db.socialFeedRepository.getUserFeeds(await userExists(uid(b)), type, name, Date.now()) : db.socialFeedRepository.getCuratedFeeds(type, name, Date.now(), limit);
+      },
+      'social-comments': async b => { const id = string(b.socialFeedId, '动态 ID', 160); await db.socialFeedRepository.updateFeedCommentsEnabled(id, boolean(b.enabled, '评论开关')); return db.socialFeedRepository.getFeedsByIds([id]); },
+      quests: async b => db.questRepository.getPlayerQuests(await userExists(uid(b)), pagination(b).limit),
+      'quest-update': async b => {
+        const id = await userExists(uid(b)); const quest = string(b.questId, '任务 ID', 128); const current = await db.questRepository.getQuest(quest, id); if (!current) throw new Error('任务不存在');
+        if (b.progress !== undefined) await db.questRepository.updateQuestProgressFull(quest, id, integer(b.progress, '进度'), string(b.status, '状态', 64), object(b.userData ?? {}, '任务数据'));
+        else await db.questRepository.updateQuestState(quest, id, string(b.status, '状态', 64), object(b.userData ?? {}, '任务数据'));
+        return db.questRepository.getQuest(quest, id);
+      },
+      daily: async () => ({ config: await api.dailyQuest.getConfig(), schedule: await api.dailyQuest.getSchedule(), dates: await api.dailyQuest.getBeijingDateStrings() }),
+      'daily-config': async b => { await api.dailyQuest.setConfig(object(b.config, '每日配置')); return api.dailyQuest.getConfig(); },
+      'daily-refresh': async () => { await api.dailyQuest.refreshDailyQuestConfig(); await api.dailyQuest.materializeLineup(); return api.dailyQuest.getSchedule(); },
+      event: async () => ({ meta: await api.eventEngine.meta(), schedule: await api.eventEngine.getSchedule(Date.now()), doc: await api.eventEngine.readDoc() }),
+      'event-preview': async b => ({ validation: await api.eventEngine.validateDoc(object(b.doc, '活动文档')), preview: await api.eventEngine.previewDoc(b.doc, integer(b.at ?? Date.now(), '预览毫秒')) }),
+      'event-write': async b => { const doc = object(b.doc, '活动文档'); const validation = await api.eventEngine.validateDoc(doc); if (validation === false || validation?.valid === false || validation?.ok === false || (validation?.errors?.length)) throw new Error('活动文档未通过校验'); await api.eventEngine.writeDoc(doc); await api.eventEngine.reload(); return { validation: validation ?? null, meta: await api.eventEngine.meta() }; },
+      'event-reload': async () => { await api.eventEngine.reload(); return api.eventEngine.meta(); },
+      'static-read': async b => { const filename = string(b.filename, '文件', 128); if (!files.has(filename)) throw new Error('文件不在白名单'); return { filename, data: await api.staticData.loadDataFile(filename) }; },
+      'static-write': async b => {
+        const filename = string(b.filename, '文件', 128); if (!files.has(filename)) throw new Error('文件不在白名单'); if (b.data === undefined || b.data === null || typeof b.data !== 'object') throw new Error('文件数据必须为 JSON 对象或数组');
+        if (filename === 'wax_yield.json') integer(b.data.multiplier, '倍率', 1, 100);
+        const previous = await api.staticData.loadDataFile(filename);
+        const fingerprint = crypto.createHash('sha256').update(JSON.stringify(previous)).digest('hex');
+        if (b.revision !== fingerprint) throw new Error('数据已改变，请重新读取后保存');
+        const backupDir = path.join(path.dirname(secretFile), '.admin-backups'); fs.mkdirSync(backupDir, { recursive: true, mode: 0o700 });
+        fs.writeFileSync(path.join(backupDir, `${Date.now()}-${crypto.randomUUID()}-${filename}`), JSON.stringify(previous), { mode: 0o600, flag: 'wx' });
+        await api.staticData.writeDataFile(filename, b.data); return { filename, saved: true };
+      },
+      messages: async b => { const id = await userExists(uid(b)); const p = pagination(b); return { rows: await db.messageRepository.getAllMessages(id, p.limit, p.offset), unread: await db.messageRepository.getUnreadMessageCount(id), ...p }; },
+      'messages-status': async b => ({ rows: await db.messageRepository.getMessagesWithStatus(await userExists(uid(b)), undefined, pagination(b).limit) }),
+      'message-send': async b => { const id = await userExists(string(b.toUserId, '收件玩家', 128)); const request = string(b.requestId, '请求 ID', 128); return { messageId: request, delivered: await sendMessage(b, id, request) }; },
+      'message-broadcast': async b => {
+        const request = string(b.requestId, '请求 ID', 128); string(b.subject, '标题', 120); string(b.body, '正文', 4000);
+        const users = await db.userRepository.getAllWithCurrency(['candles']); let delivered = 0; let skipped = 0;
+        for (const user of users) {
+          const messageId = crypto.createHash('sha256').update(`${request}:${user.user_id}`).digest('hex').slice(0, 32);
+          const uuid = `${messageId.slice(0, 8)}-${messageId.slice(8, 12)}-${messageId.slice(12, 16)}-${messageId.slice(16, 20)}-${messageId.slice(20)}`;
+          if (await sendMessage(b, user.user_id, uuid)) delivered++; else skipped++;
+        }
+        return { total: users.length, delivered, skipped, requestId: request };
+      },
+      'message-update': async b => { const id = string(b.messageId, '消息 ID', 128); await db.messageRepository.adminUpdateMessage(id, string(b.subject, '标题', 120), string(b.body, '正文', 4000), 'update', integer(b.expiresAt, '过期秒'), JSON.stringify(b.attachments ?? []), JSON.stringify(b.properties ?? {})); return { messageId: id, saved: true }; },
+      'message-delete': async b => { const id = string(b.messageId, '消息 ID', 128); await db.messageRepository.adminDeleteGlobalMessageStatus(id); await db.messageRepository.adminDeleteMessage(id); return { messageId: id, deleted: true }; },
+      'grant-currency-users': async b => {
+        const memory = availableMemoryMb();
+        if (memory !== null && memory < 150) throw new Error(`可用内存仅 ${memory}MB，已停止批量发放`);
+        const userIds = list(b.userIds, '玩家列表').slice(0, 50).map(id => string(id, '玩家 ID', 64));
+        const fields = list(b.fields, '货币字段').slice(0, 100).map(field => string(field, '货币字段', 64));
+        const amount = integer(b.amount, '数量', 1, 1000000);
+        let operations = 0; const failures = [];
+        for (const userId of userIds) for (const field of fields) {
+          try { await db.currencyRepository.addCurrency(userId, field, amount); operations += 1; }
+          catch (error) { if (failures.length < 20) failures.push(`${userId.slice(0, 8)}/${field}:${error.message}`); }
+        }
+        return { users: userIds.length, fields: fields.length, amount, operations, failures, mode: 'add' };
+      },
+      'grant-spells-users': async b => {
+        const memory = availableMemoryMb();
+        if (memory !== null && memory < 150) throw new Error(`可用内存仅 ${memory}MB，已停止批量发放`);
+        const userIds = list(b.userIds, '玩家列表').slice(0, 50).map(id => string(id, '玩家 ID', 64));
+        const ids = list(b.spellIds, '魔法 ID').slice(0, 200).map(id => integer(id, '魔法 ID', 0, 4294967295));
+        const amount = integer(b.amount, '数量', 1, 1000);
+        let operations = 0; const failures = [];
+        for (const userId of userIds) for (const spellId of ids) {
+          try { await db.consumableRepository.addConsumable(userId, spellId, amount); operations += 1; }
+          catch (error) { if (failures.length < 20) failures.push(`${userId.slice(0, 8)}/${spellId}:${error.message}`); }
+        }
+        return { users: userIds.length, spells: ids.length, amount, operations, failures, mode: 'add' };
+      },
+      'catalog-currency': async () => {
+        const defs = api.staticData.getCurrencyDefs();
+        const rows = defs && Array.isArray(defs.currencies) ? defs.currencies : [];
+        return rows.filter(row => row && typeof row.dbField === 'string' && row.dbField).map(row => ({ field: row.dbField, name: row.name || row.dbField }));
+      },
+      'catalog-spells': async () => {
+        const defs = api.staticData.getConsumableDefs();
+        const rows = Array.isArray(defs) ? defs : (defs && defs.get_consumable_defs) || [];
+        return rows.filter(row => row && row.category === 'spell' && Number.isSafeInteger(row.id)).map(row => ({ id: row.id, name: row.name || String(row.id) }));
+      },
+      'grant-currency-all': async b => {
+        const memory = availableMemoryMb();
+        if (memory !== null && memory < 180) throw new Error(`可用内存仅 ${memory}MB，已停止批量发放`);
+        const currency = await handlers['catalog-currency']();
+        const fields = Array.isArray(b.fields) && b.fields.length ? b.fields.map(field => string(field, '货币字段', 64)) : currency.map(row => row.field);
+        const amount = integer(b.amount, '数量', 1, 1000000);
+        const users = await db.userRepository.getAllWithCurrency(['candles']);
+        const { offset, end } = batchWindow(b, users.length);
+        let operations = 0; const failures = [];
+        for (const user of users.slice(offset, end)) for (const field of fields) {
+          try { await db.currencyRepository.addCurrency(user.user_id, field, amount); operations += 1; }
+          catch (error) { if (failures.length < 20) failures.push(`${field}:${error.message}`); }
+        }
+        return { totalUsers: users.length, offset, processed: end - offset, nextOffset: end, done: end >= users.length, fields: fields.length, amount, operations, failures, mode: 'add' };
+      },
+      'grant-spells-all': async b => {
+        const memory = availableMemoryMb();
+        if (memory !== null && memory < 180) throw new Error(`可用内存仅 ${memory}MB，已停止批量发放`);
+        const spells = await handlers['catalog-spells']();
+        const ids = Array.isArray(b.spellIds) && b.spellIds.length ? b.spellIds.map(id => integer(id, '魔法 ID', 0, 4294967295)) : spells.map(row => row.id);
+        const amount = integer(b.amount, '数量', 1, 1000);
+        const users = await db.userRepository.getAllWithCurrency(['candles']);
+        const { offset, end } = batchWindow(b, users.length);
+        let operations = 0; const failures = [];
+        for (const user of users.slice(offset, end)) for (const spellId of ids) {
+          try { await db.consumableRepository.addConsumable(user.user_id, spellId, amount); operations += 1; }
+          catch (error) { if (failures.length < 20) failures.push(`${spellId}:${error.message}`); }
+        }
+        return { totalUsers: users.length, offset, processed: end - offset, nextOffset: end, done: end >= users.length, spells: ids.length, amount, operations, failures, mode: 'add' };
+      },
+      'ws-send': async b => { const id = await userExists(uid(b)); const sent = api.ws.sendToUser(id, object(b.message, '通知')); if (!sent) throw new Error('玩家不在线或发送失败'); return { delivered: true, userId: id }; },
+      'ws-broadcast': async b => { const ids = api.ws.getOnlineUserIds(); if (!ids.length) throw new Error('没有在线玩家，未发送'); const sent = api.ws.broadcast(object(b.message, '通知'), string(b.excludeUserId, '排除玩家', 128, true) || undefined); return { delivered: sent, online: ids.length }; },
+    };
+    api.route('POST /plugin/admin-bridge/:action', async (req, res) => {
+      if (!authorize(req)) return res.status(401).json({ ok: false, error: 'unauthorized' });
+      const action = req.params.action;
+      if (!Object.hasOwn(handlers, action)) return res.status(404).json({ ok: false, error: 'unknown_action' });
+      try {
+        const b = object(req.body, '请求体');
+        const data = await handlers[action](b);
+        api.logger.info(`admin action=${action} actor=${String(req.headers['x-admin-actor'] || 'admin').replace(/[^\w.@-]/g, '').slice(0, 64)} result=ok`);
+        if (writes.has(action)) api.logger.info(`audit action=${action} target=${String(b.userId || b.toUserId || b.socialFeedId || b.filename || '').replace(/[^\w.-]/g, '').slice(0,128)}`);
+        const response = { ok: true, data: data ?? null };
+        if (action === 'static-read') response.data.revision = crypto.createHash('sha256').update(JSON.stringify(response.data.data)).digest('hex');
+        return res.json(response);
+      } catch (error) {
+        api.logger.warn(`admin action=${action} failed=${error.message}`);
+        return res.status(400).json({ ok: false, error: error.message || 'operation_failed' });
+      }
+    });
+    api.logger.info('SkyLine admin-bridge v2.0.0 enabled; official APIs only');
+  },
+};

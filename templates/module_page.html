@@ -1,0 +1,91 @@
+{% extends 'base.html' %}
+{% block title %}{{ module_title }}{% endblock %}
+{% block content %}
+<div class="page-stack module-page">
+  <section class="page-intro">
+    <div>
+      {% if back %}<a class="back-link" href="{{ back }}">← 返回</a>{% endif %}
+      <h1>{{ module_title }}</h1>
+      <p class="page-intro__description">{{ module_intro }}</p>
+      {% if links %}<div class="module-links">{% for link in links %}<a class="button button--outline" href="{{ link.url }}">{{ link.label }}</a>{% endfor %}</div>{% endif %}
+    </div>
+  </section>
+
+  {% if tabs %}
+  <nav class="module-tabs" aria-label="目录分类">{% for tab in tabs %}<a class="{{ 'is-active' if tab.active else '' }}" href="{{ tab.url }}">{{ tab.label }}</a>{% endfor %}</nav>
+  {% endif %}
+
+  {% if cards %}
+  <section class="module-cards">
+    {% for card in cards %}
+    <article class="module-card"><span>{{ card.label }}</span><strong>{{ card.value }}</strong>{% if card.hint %}<small>{{ card.hint }}</small>{% endif %}</article>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if query %}
+  <section class="panel module-toolbar">
+    <form method="get" action="{{ query.action }}" class="module-query">
+      {% for item in query.fields %}
+      {% if item.type == 'hidden' %}
+      <input type="hidden" name="{{ item.name }}" value="{{ item.value }}">
+      {% else %}
+      <div class="field"><label for="q-{{ item.name }}">{{ item.label }}</label><input id="q-{{ item.name }}" name="{{ item.name }}" type="{{ item.type|default('text') }}" value="{{ item.value }}"></div>
+      {% endif %}
+      {% endfor %}
+      <button class="button button--primary" type="submit">查询</button>
+    </form>
+  </section>
+  {% endif %}
+
+  {% if form %}
+  <section class="panel module-toolbar">
+    <form method="post" action="{{ form.action }}" class="module-query">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label for="module-form-field">{{ form.label }}</label><input id="module-form-field" type="number" min="1" max="100" name="{{ form.name }}" value="{{ form.value }}" required></div>
+      <button class="button button--primary" type="submit">保存</button>
+    </form>
+  </section>
+  {% endif %}
+
+  {% for extra in tables %}{% if extra %}
+  <section class="panel">
+    <div class="monitor-table-wrap"><table class="monitor-table"><thead><tr>{% for header in extra.headers %}<th scope="col">{{ header }}</th>{% endfor %}</tr></thead><tbody>
+      {% for row in extra.rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="{{ extra.headers|length }}" class="monitor-empty">没有数据</td></tr>{% endfor %}
+    </tbody></table></div>
+  </section>
+  {% endif %}{% endfor %}
+
+  {% if table %}
+  <section class="panel">
+    <div class="monitor-table-wrap"><table class="monitor-table"><thead><tr>{% for header in table.headers %}<th scope="col">{{ header }}</th>{% endfor %}</tr></thead><tbody>
+      {% for row in table.rows %}{% set row_index = loop.index0 %}<tr>{% for cell in row %}<td>{% if loop.first and table.links %}<a class="text-link" href="{{ table.links[row_index] }}">{{ cell }}</a>{% else %}{{ cell }}{% endif %}</td>{% endfor %}</tr>{% else %}<tr><td colspan="{{ table.headers|length }}" class="monitor-empty">没有数据</td></tr>{% endfor %}
+    </tbody></table></div>
+  </section>
+  {% endif %}
+
+  {% if items %}
+  <section class="panel">
+    <div class="module-items">
+      {% for item in items %}
+      <article class="module-item"><div><strong>{{ item.title }}</strong><small>{{ item.meta }}</small></div>{% if item.badge %}<span class="status status--neutral">{{ item.badge }}</span>{% endif %}</article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% if next_page and next_page.pages > 1 %}
+  <nav class="module-pager" aria-label="分页">
+    <span>第 {{ next_page.page }} / {{ next_page.pages }} 页</span>
+    <div>
+      {% if next_page.prev %}<a class="button button--outline" href="{{ next_page.prev }}">上一页</a>{% endif %}
+      {% if next_page.next %}<a class="button button--outline" href="{{ next_page.next }}">下一页</a>{% endif %}
+    </div>
+  </nav>
+  {% endif %}
+
+  {% include '_ops_panel.html' %}
+
+  {% if note %}<p class="module-note">{{ note }}</p>{% endif %}
+</div>
+{% endblock %}

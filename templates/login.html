@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+{% block title %}登录{% endblock %}
+{% block content %}
+<div class="login-shell">
+  <section class="login-story" aria-label="产品介绍">
+    <div class="login-story__brand"><span class="brand__mark">S</span><span>Skyline<small>ADMIN CONSOLE</small></span></div>
+    <div class="login-story__copy"><p class="eyebrow eyebrow--light">WELCOME TO YOUR SKY</p><h1 class="login-story__headline">清晰管理，<br>从容运营。</h1><p>统一查看玩家、服务、活动和官方 XYSky API 状态。</p></div>
+    <div class="login-story__foot"><span class="story-star">✦</span> 为你的天空，留一盏灯</div>
+  </section>
+  <section class="login-panel" aria-labelledby="login-title">
+    <div class="login-panel__heading"><p class="eyebrow">ADMIN ACCESS</p><h1 id="login-title">欢迎回来</h1><p>登录 Skyline 管理控制台。</p></div>
+    <form class="login-form" action="{{ url_for('login') }}" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label for="username">管理员账号</label><input id="username" name="username" type="text" autocomplete="username" placeholder="输入管理员账号" required></div>
+      <div class="field"><label for="password">登录密码</label><input id="password" name="password" type="password" autocomplete="current-password" placeholder="输入登录密码" required></div>
+      <button class="button button--primary login-submit" type="submit">进入控制台 <span aria-hidden="true">→</span></button>
+    </form>
+    <p class="login-note">✦ 官方 API 优先 · 安全审计记录</p>
+  </section>
+</div>
+{% endblock %}

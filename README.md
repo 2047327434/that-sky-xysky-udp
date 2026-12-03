@@ -1,0 +1,710 @@
+# Skyline Admin Console
+
+面向 XYSky 兼容服务端的独立运营后台与官方 API 桥接层。
+
+Skyline Admin Console 将玩家运营、活动排期、社交审核、消息通知、服务监控和官方插件能力整合到一个可审计的 Web 界面中。管理后台不直接暴露 XYSky 账号服务，而是通过本机 `admin-bridge` 插件调用官方 Repository、staticData、dailyQuest、eventEngine 和 WebSocket API。
+
+- 当前版本：`2.0.0`
+- 管理后台：Flask 3 + Gunicorn
+- 桥接插件：`admin-bridge` v2.0.0
+- 许可：AGPL-3.0
+- 上游项目：[that-sky-project/that-sky-xysky-udp](https://github.com/that-sky-project/that-sky-xysky-udp)
+
+> **免责声明**
+>
+> 本项目是独立的私服运营工具，与 thatgamecompany 无关联、未获其背书或赞助。Sky: Children of the Light 是 thatgamecompany 的商标。
+>
+> 请仅在拥有合法授权的环境中部署和使用。运营者需自行确保服务部署、数据处理、内容审核和玩家管理符合所在地法律法规及游戏服务条款。
+>
+> 本项目使用 AGPL-3.0。将修改后的版本作为网络服务运行时，需要向该服务的用户提供对应源代码。
+
+---
+
+## 目录
+
+- [项目定位](#项目定位)
+- [功能概览](#功能概览)
+- [系统架构](#系统架构)
+- [仓库结构](#仓库结构)
+- [环境条件](#环境条件)
+- [本地开发](#本地开发)
+- [生产部署](#生产部署)
+  - [1. 创建运行用户与目录](#1-创建运行用户与目录)
+  - [2. 安装管理后台](#2-安装管理后台)
+  - [3. 配置管理员认证](#3-配置管理员认证)
+  - [4. 配置桥接密钥](#4-配置桥接密钥)
+  - [5. 安装 admin-bridge 插件](#5-安装-admin-bridge-插件)
+  - [6. 配置环境变量](#6-配置环境变量)
+  - [7. 启动 systemd 服务](#7-启动-systemd-服务)
+  - [8. 配置 HTTPS 反向代理](#8-配置-https-反向代理)
+  - [9. 验证部署](#9-验证部署)
+- [配置参考](#配置参考)
+- [Admin Bridge API](#admin-bridge-api)
+- [安全模型](#安全模型)
+- [运维手册](#运维手册)
+- [故障排查](#故障排查)
+- [升级与回滚](#升级与回滚)
+- [上游项目与致谢](#上游项目与致谢)
+- [贡献](#贡献)
+- [许可证](#许可证)
+
+---
+
+## 项目定位
+
+XYSky 账号服务提供玩家数据、任务、活动、聊天、消息和 WebSocket 等核心能力，但其官方接口面向游戏客户端，不适合直接作为运营后台使用。Skyline Admin Console 在这些能力之上提供面向运营人员的界面和受控调用层：
+
+- **运营界面**：玩家检索、资料、身高体型、货币、物品、Buff、任务、季节、社交、举报、消息和监控。
+- **官方能力优先**：玩家数据、货币、任务、消息、社交与活动写入通过 `admin-bridge` 调用官方 API。
+- **独立部署**：管理后台与账号服务分离，通过本机回环地址和共享密钥通信。
+- **可审计**：敏感写入动作记录操作者和目标；静态文件写入带 revision 指纹校验。
+- **可回退**：季节配置先预览、再备份、原子写入；热重载失败时回退重启账号服务。
+- **数据最小化**：仓库不包含玩家数据、数据库、日志、TLS 私钥、游戏资源或生产凭据。
+
+### 适用场景
+
+- 自托管 XYSky 兼容服务端的日常运营
+- 私服管理后台的二次开发与品牌定制
+- 预发布环境的功能验证和运营演练
+- 需要将官方插件能力封装为受控 HTTP 动作的内部系统
+
+### 不在范围内
+
+- 不包含 XYSky 账号服务二进制
+- 不包含游戏客户端、游戏资源或数据库内容
+- 不提供游戏协议逆向、破解或绕过授权的能力
+- 不替代账号服务自身的认证、封禁和协议校验
+
+---
+
+## 功能概览
+
+### 总览与实时状态
+
+- 用户总数、有效在线、QWD 房间、官方桥接状态
+- CPU、内存、Swap、磁盘、网络和运行时长
+- 最近玩家、快速入口和服务状态
+- 10 秒轮询，失败时保留上次值并显示连接异常
+
+### 玩家中心
+
+- 玩家搜索、资料、在线状态
+- 身高/体型档位编辑，保留外观 JSON 其他字段
+- 货币、物品、消耗品、Buff 与存档
+- 外观、光翼、会话和设备管理
+- 好友关系、登录限制与处罚记录
+
+### 任务与活动
+
+- 每日任务配置与进度
+- 季节排期看板：进行中、即将开始、已排期、未排期
+- 季节时间窗、任务集合和商店事件联动
+- 保存前 YAML diff 预览
+- 热重载校验，失败自动重启账号服务
+- 活动日程、活动预览和静态数据
+
+### 社交与审核
+
+- 好友关系
+- 社交动态与评论开关
+- 官方聊天记录查询
+- 玩家举报与社交动态举报
+- 违规记录、限制与解除
+
+### 消息与通知
+
+- 单人消息、全服邮件、投递状态
+- 消息模板和过期时间
+- 单人 WebSocket 通知与全服广播
+- MOTD 公告读写
+
+### 平台运维
+
+- 服务监控与错误统计
+- 趋势报表
+- 插件启用、停用与重载
+- 维护模式、构建版本与烛火倍率
+- 审计日志与操作记录
+
+### 官方桥接
+
+- 动作式 HTTP API
+- 共享密钥认证与常量时间比较
+- 玩家、货币、任务、活动、消息、社交、静态数据和 WebSocket 动作
+- 批量动作分批执行，带内存保护和失败明细
+- 写入动作审计日志
+
+---
+
+## 系统架构
+
+```mermaid
+flowchart LR
+    U[运营人员浏览器] --> N[Nginx / TLS]
+    N --> A[Flask Admin Console]
+    A --> S[(只读 SQLite 查询)]
+    A --> C[OfficialClient]
+    C -->|POST + X-Admin-Bridge-Secret| B[admin-bridge 插件]
+    B --> R[XYSky Repository]
+    B --> D[staticData / dailyQuest]
+    B --> E[eventEngine]
+    B --> W[WebSocket API]
+    A -->|预览 / 备份 / 原子写入| F[season.yaml]
+    A -->|event-reload| B
+```
+
+| 层 | 职责 |
+| --- | --- |
+| 浏览器 | 管理员登录、页面操作、轮询状态 |
+| Nginx | TLS 终止、反向代理、安全响应头 |
+| Flask Admin | 会话、CSRF、页面渲染、业务编排、监控采样 |
+| OfficialClient | 本机桥接调用，读取共享密钥 |
+| admin-bridge | 官方 API 适配、参数校验、审计日志 |
+| XYSky | 玩家、任务、活动、消息、聊天、WebSocket 等核心能力 |
+
+更完整的信任边界和失败处理见 [docs/architecture.md](docs/architecture.md)。
+
+---
+
+## 仓库结构
+
+```text
+skyline-admin-console/
+├── app.py                       # Flask 应用、路由、监控和业务编排
+├── official_client.py           # 本机 admin-bridge 客户端
+├── season_editor.py             # 季节配置解析、预览和安全写入
+├── templates/                   # Jinja 页面
+├── static/                      # CSS 与浏览器脚本
+├── plugins/
+│   └── admin-bridge.js          # XYSky 插件，动作式官方 API 桥接
+├── config/
+│   └── settings.example.json    # 管理员认证配置样例
+├── deploy/
+│   ├── xysky-admin.service      # systemd 单元
+│   └── nginx.conf.example       # TLS 反向代理样例
+├── docs/
+│   ├── architecture.md          # 架构与信任边界
+│   └── api.md                   # 桥接 API 参考
+├── scripts/
+│   ├── bootstrap_settings.py    # 生成密码哈希和会话密钥
+│   ├── init_bridge_secret.py    # 生成桥接共享密钥
+│   └── check.sh                 # 语法检查
+├── .env.example
+├── requirements.txt
+├── CHANGELOG.md
+├── SECURITY.md
+├── CONTRIBUTING.md
+├── NOTICE
+└── LICENSE
+```
+
+---
+
+## 环境条件
+
+| 组件 | 版本 |
+| --- | --- |
+| Python | 3.12 |
+| Flask | 3.1.3 |
+| Gunicorn | 27.0.1 |
+| python-dotenv | 1.2.4 |
+| Node.js | 22（插件运行环境） |
+| SQLite | 3 |
+| XYSky 账号服务 | 支持插件 API 和 `eventEngine` 的 1.1.x 版本 |
+
+生产环境还需要：
+
+- 可写入的 XYSky 数据库、活动目录、静态数据目录和插件目录
+- 可读取的玩家数据、物品目录和本地化文件
+- `admin-bridge` 所需的共享密钥文件
+- TLS 证书，或由反向代理提供 HTTPS
+
+---
+
+## 本地开发
+
+本地开发用于界面调试、模板修改和桥接联调。管理后台启动时会检查数据库中的后台审计表，因此需要一份 XYSky SQLite 数据库。不要把生产数据库副本提交到版本库。
+
+### 1. 创建虚拟环境
+
+```bash
+git clone <repository-url> skyline-admin-console
+cd skyline-admin-console
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+```
+
+### 2. 生成管理员配置
+
+```bash
+python scripts/bootstrap_settings.py --output config/settings.json
+```
+
+脚本会交互式读取密码，生成 scrypt 哈希和随机会话密钥，并以 `600` 权限写入配置文件。
+
+### 3. 配置本地环境变量
+
+```bash
+cp .env.example .env
+```
+
+修改 `.env`：
+
+```dotenv
+XYSKY_ADMIN_CONFIG=config/settings.json
+SESSION_COOKIE_SECURE=false
+XYSKY_DATABASE=/path/to/your/sky.db
+XYSKY_ITEM_CATALOG=/path/to/all_items.json
+XYSKY_CONSUMABLE_DEFS=/path/to/consumable_defs.json
+XYSKY_BUFF_DEFS=/path/to/buff_defs.json
+XYSKY_CURRENCY_DEFS=/path/to/currency_defs.json
+XYSKY_QUEST_DEFS=/path/to/quest_defs.json
+XYSKY_LOCALIZABLE_STRINGS=/path/to/Localizable.strings
+XYSKY_MAP_DEFS=/path/to/map_defs.json
+XYSKY_COLLECT_DEFS=/path/to/CollectibleDefs.json
+XYSKY_UNLOCK_PRESET=/path/to/unlock_preset.json
+XYSKY_SEASON_FILE=/path/to/events/season.yaml
+XYSKY_EVENT_DIR=/path/to/events
+XYSKY_SEASON_RELOAD_STATE=/path/to/skyline-admin-state/season_reload.json
+XYSKY_MOTD_FILE=/path/to/server/motd.json
+XYSKY_PLUGIN_DIR=/path/to/plugins
+XYSKY_WAX_YIELD_FILE=/path/to/server/wax_yield.json
+XYSKY_BUILD_VERSION_FILE=/path/to/server/build_version.json
+XYSKY_LOG_DIR=/path/to/logs
+ADMIN_BRIDGE_SECRET_FILE=/path/to/server/admin_bridge.json
+ADMIN_BRIDGE_HOST=127.0.0.1
+ADMIN_BRIDGE_PORT=18080
+```
+
+### 4. 启动管理后台
+
+```bash
+flask --app app run --host 127.0.0.1 --port 8443
+```
+
+打开 `http://127.0.0.1:8443/admin/login`。
+
+如果只调试页面，桥接调用会返回“官方接口不可用”；玩家、道具和日志页面仍需要对应数据文件才能完整展示。
+
+### 5. 联调桥接插件
+
+生成桥接密钥：
+
+```bash
+python scripts/init_bridge_secret.py --output /path/to/server/admin_bridge.json
+```
+
+把 `plugins/admin-bridge.js` 安装到 XYSky 插件目录，设置 `ADMIN_BRIDGE_SECRET_FILE`，重启账号服务，然后在 `.env` 中使用同一路径和端口。
+
+---
+
+## 生产部署
+
+以下示例以 `/opt/skyline-admin` 作为管理后台目录，`/opt/xysky` 作为 XYSky 根目录。实际路径可通过环境变量调整。
+
+### 1. 创建运行用户与目录
+
+```bash
+sudo useradd --system --home /opt/skyline-admin --shell /usr/sbin/nologin skyline
+sudo install -d -m 750 -o skyline -g skyline /opt/skyline-admin
+sudo install -d -m 750 -o skyline -g skyline /opt/skyline-admin/state
+sudo install -d -m 750 -o root -g skyline /etc/skyline-admin
+```
+
+账号服务用户需要能够读取桥接密钥；管理后台用户需要能够读取同一密钥，并写入数据库、活动目录、静态数据目录和插件目录。可以通过同一运行用户、共享组或 ACL 实现最小权限。
+
+### 2. 安装管理后台
+
+```bash
+sudo -u skyline git clone <repository-url> /opt/skyline-admin
+cd /opt/skyline-admin
+sudo -u skyline python3 -m venv .venv
+sudo -u skyline .venv/bin/pip install --upgrade pip
+sudo -u skyline .venv/bin/pip install -r requirements.txt
+```
+
+### 3. 配置管理员认证
+
+```bash
+sudo /opt/skyline-admin/.venv/bin/python /opt/skyline-admin/scripts/bootstrap_settings.py --output /etc/skyline-admin/settings.json
+sudo chown root:skyline /etc/skyline-admin/settings.json
+sudo chmod 640 /etc/skyline-admin/settings.json
+```
+
+生产环境保持 `SESSION_COOKIE_SECURE=true`。管理后台通过 HTTPS 访问。
+
+### 4. 配置桥接密钥
+
+```bash
+sudo install -d -m 700 -o root -g skyline /opt/xysky/data/server
+sudo /opt/skyline-admin/.venv/bin/python /opt/skyline-admin/scripts/init_bridge_secret.py --output /opt/xysky/data/server/admin_bridge.json
+sudo chown root:skyline /opt/xysky/data/server/admin_bridge.json
+sudo chmod 640 /opt/xysky/data/server/admin_bridge.json
+```
+
+账号服务用户必须能读取该文件。不要把密钥写入代码、环境变量示例或日志。
+
+### 5. 安装 admin-bridge 插件
+
+```bash
+sudo install -m 640 -o root -g skyline plugins/admin-bridge.js /opt/xysky/plugins/admin-bridge.js
+sudo systemctl restart sky-xysky
+```
+
+确认插件加载：
+
+```bash
+journalctl -u sky-xysky -n 100 --no-pager | grep admin-bridge
+sudo -u skyline /opt/skyline-admin/.venv/bin/python - <<'PY'
+from official_client import OfficialClient
+print(OfficialClient('/opt/xysky/data/server/admin_bridge.json').call('health'))
+PY
+```
+
+如果账号服务 HTTP 端口不是 `18080`，同步调整 `ADMIN_BRIDGE_PORT`。
+
+### 6. 配置环境变量
+
+```bash
+sudo cp .env.example /etc/skyline-admin/admin.env
+sudo chown root:skyline /etc/skyline-admin/admin.env
+sudo chmod 640 /etc/skyline-admin/admin.env
+```
+
+至少确认：
+
+```dotenv
+XYSKY_ADMIN_CONFIG=/etc/skyline-admin/settings.json
+ADMIN_BRIDGE_SECRET_FILE=/opt/xysky/data/server/admin_bridge.json
+ADMIN_BRIDGE_HOST=127.0.0.1
+ADMIN_BRIDGE_PORT=18080
+SESSION_COOKIE_SECURE=true
+```
+
+### 7. 启动 systemd 服务
+
+```bash
+sudo cp deploy/xysky-admin.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now xysky-admin
+sudo systemctl status xysky-admin --no-pager
+```
+
+检查日志：
+
+```bash
+journalctl -u xysky-admin -f
+```
+
+### 8. 配置 HTTPS 反向代理
+
+参考 [deploy/nginx.conf.example](deploy/nginx.conf.example)，替换域名和证书路径：
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name admin.example.com;
+    ssl_certificate     /etc/letsencrypt/live/admin.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/admin.example.com/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:8443;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+```bash
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+不要把 Gunicorn 的 `8443` 或桥接的 `18080` 直接暴露到公网。
+
+Gunicorn 保持 `--workers 1`。批量发放和预览状态保存在进程内，多 worker 会导致会话状态不一致。
+
+### 9. 验证部署
+
+```bash
+curl -I http://127.0.0.1:8443/admin/login
+curl -I https://admin.example.com/admin/login
+```
+
+预期：
+
+- `/admin/login` 返回 `200`
+- 登录后 `/admin/` 返回 `200`
+- 总览页 KPI 和服务状态可刷新
+- `/admin/plugins` 能看到 `admin-bridge` 和当前插件列表
+- `/admin/tasks/seasons` 能读取季节配置并生成预览
+- 桥接写入动作在账号服务日志中有 `audit action=...` 记录
+
+---
+
+## 配置参考
+
+### 环境变量
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `XYSKY_ADMIN_CONFIG` | `/opt/xysky-admin/settings.json` | 管理员认证配置路径 |
+| `XYSKY_DATABASE` | `/opt/xysky/data/db/sky.db` | XYSky SQLite 数据库 |
+| `XYSKY_ITEM_CATALOG` | `/opt/xysky/data/clients/all_items.json` | 物品目录 |
+| `XYSKY_CONSUMABLE_DEFS` | `/opt/xysky/data/server/consumable_defs.json` | 消耗品定义 |
+| `XYSKY_BUFF_DEFS` | `/opt/xysky/data/server/buff_defs.json` | Buff 定义 |
+| `XYSKY_CURRENCY_DEFS` | `/opt/xysky/data/server/currency_defs.json` | 货币定义 |
+| `XYSKY_QUEST_DEFS` | `/opt/xysky/data/server/quest_defs.json` | 任务定义 |
+| `XYSKY_LOCALIZABLE_STRINGS` | `/opt/xysky/data/clients/lang/163/zh_cn/Localizable.strings` | 本地化字符串 |
+| `XYSKY_MAP_DEFS` | `/opt/xysky/data/server/map_defs.json` | 地图定义 |
+| `XYSKY_COLLECT_DEFS` | `/opt/xysky/data/clients/CollectibleDefs.json` | 收集品定义 |
+| `XYSKY_UNLOCK_PRESET` | `/opt/xysky-admin/unlock_preset.json` | 解锁预设 |
+| `XYSKY_SEASON_FILE` | `/opt/xysky/data/events/season.yaml` | 季节配置文件 |
+| `XYSKY_EVENT_DIR` | `/opt/xysky/data/events` | 事件配置目录 |
+| `XYSKY_SEASON_RELOAD_STATE` | `/opt/xysky-admin/state/season_reload.json` | 热重载标记 |
+| `XYSKY_MOTD_FILE` | `/opt/xysky/data/server/motd.json` | MOTD 数据 |
+| `XYSKY_PLUGIN_DIR` | `/opt/xysky/plugins` | 插件目录 |
+| `XYSKY_WAX_YIELD_FILE` | `/opt/xysky/data/server/wax_yield.json` | 烛火倍率配置 |
+| `XYSKY_BUILD_VERSION_FILE` | `/opt/xysky/data/server/build_version.json` | 构建版本与维护模式 |
+| `XYSKY_LOG_DIR` | `/opt/xysky` | 服务日志根目录 |
+| `ADMIN_BRIDGE_SECRET_FILE` | `/opt/xysky/data/server/admin_bridge.json` | 桥接共享密钥 |
+| `ADMIN_BRIDGE_HOST` | `127.0.0.1` | 桥接主机 |
+| `ADMIN_BRIDGE_PORT` | `18080` | 桥接端口 |
+| `SESSION_COOKIE_SECURE` | `true` | 是否只通过 HTTPS 发送会话 Cookie |
+| `SESSION_LIFETIME_SECONDS` | `3600` | 管理员会话有效期 |
+
+### settings.json
+
+```json
+{
+  "ADMIN_USER": "admin",
+  "PASSWORD_HASH": "scrypt:...",
+  "SECRET_KEY": "64-character-random-hex"
+}
+```
+
+`PASSWORD_HASH` 和 `SECRET_KEY` 应由 `scripts/bootstrap_settings.py` 生成，不要手工复用示例值。`SESSION_COOKIE_SECURE` 由环境变量控制，默认 `true`；仅本地 HTTP 调试时设为 `false`。
+
+---
+
+## Admin Bridge API
+
+桥接端点为：
+
+```text
+POST http://127.0.0.1:18080/plugin/admin-bridge/<action>
+```
+
+请求需要：
+
+```http
+Content-Type: application/json
+X-Admin-Bridge-Secret: <shared secret>
+X-Admin-Actor: <operator name>
+```
+
+示例：
+
+```bash
+curl -sS \
+  -H "Content-Type: application/json" \
+  -H "X-Admin-Bridge-Secret: $ADMIN_BRIDGE_SECRET" \
+  -d '{"query":"player","limit":20,"offset":0}' \
+  http://127.0.0.1:18080/plugin/admin-bridge/users-search
+```
+
+完整动作、响应结构和批量限制见 [docs/api.md](docs/api.md)。
+
+关键约束：
+
+- 桥接只监听回环地址。
+- 共享密钥至少 32 个字符。
+- 未认证返回 `401`，未知动作返回 `404`。
+- 写入动作记录审计日志。
+- 静态数据写入必须携带 revision 指纹。
+- 消息发送使用 `requestId` 幂等。
+- 批量发放单批最多 50 个玩家。
+
+---
+
+## 安全模型
+
+| 层面 | 措施 |
+| --- | --- |
+| 传输 | HTTPS 反向代理，Gunicorn 仅监听回环地址 |
+| 认证 | 单管理员账号，scrypt 密码哈希，Secure/HttpOnly/SameSite Cookie |
+| CSRF | 所有状态变更表单携带 CSRF token |
+| 浏览器 | CSP、`X-Frame-Options`、`X-Content-Type-Options`、`Referrer-Policy` |
+| 桥接 | 独立共享密钥、常量时间比较、仅回环 |
+| 数据写入 | 参数校验、指纹校验、备份、原子替换、审计 |
+| 系统 | 非 root 用户、systemd 沙箱、最小可写路径 |
+| 仓库 | 不包含凭据、数据库、日志、TLS 私钥、玩家数据或游戏资源 |
+
+部署时还应：
+
+- 限制管理后台来源 IP 或接入 VPN
+- 为 `/etc/skyline-admin` 和密钥文件设置最小权限
+- 定期轮换管理员密码和桥接密钥
+- 监控桥接 `401`、插件加载失败和异常写入
+- 对数据库、活动配置和审计记录做加密备份
+
+更多内容见 [SECURITY.md](SECURITY.md)。
+
+---
+
+## 运维手册
+
+### 备份
+
+至少备份：
+
+- XYSky SQLite 数据库及 WAL/SHM
+- `season.yaml` 和活动目录
+- `/etc/skyline-admin/settings.json`
+- 桥接密钥文件
+- 审计表和消息表
+
+备份文件应加密，并与运行环境分离存放。
+
+### 季节排期
+
+1. 打开 `/admin/tasks/seasons`。
+2. 选择季节、开始时间、结束时间和快捷时长。
+3. 查看预览差异和目标任务集合。
+4. 确认保存。
+5. 后台依次执行备份、原子写入、热重载和文档校验。
+6. 热重载校验失败时自动重启账号服务。
+
+保存后客户端通常需要重新登录以刷新季节状态。
+
+### 审计
+
+敏感写入会出现在：
+
+- XYSky 服务日志：`[Plugin:admin-bridge] audit action=...`
+- 管理后台数据库中的管理员审计表
+- 系统日志：`journalctl -u xysky-admin`
+
+### 健康检查
+
+```bash
+systemctl is-active xysky-admin sky-xysky
+curl -I http://127.0.0.1:8443/admin/login
+journalctl -u xysky-admin -n 100 --no-pager
+```
+
+---
+
+## 故障排查
+
+### 页面提示“官方接口不可用”
+
+检查：
+
+```bash
+systemctl is-active sky-xysky
+ls -l /opt/xysky/plugins/admin-bridge.js
+ls -l /opt/xysky/data/server/admin_bridge.json
+journalctl -u sky-xysky -n 100 --no-pager | grep admin-bridge
+```
+
+确认 `ADMIN_BRIDGE_SECRET_FILE`、`ADMIN_BRIDGE_PORT` 与账号服务一致。
+
+### 桥接返回 401
+
+- 密钥文件不存在或格式不是 `{"secret":"..."}`
+- 管理后台与插件读取了不同的密钥文件
+- 密钥长度不足 32 个字符
+
+### 季节预览提示配置已变化
+
+配置文件在预览和保存之间被其他进程修改。刷新页面，重新预览后再保存。
+
+### 季节保存后提示热重载失败
+
+后台会自动回退重启账号服务。检查：
+
+```bash
+journalctl -u sky-xysky -n 100 --no-pager
+journalctl -u xysky-admin -n 100 --no-pager
+```
+
+确认 `season.yaml` 可解析、任务集合存在且账号服务有权限读取。
+
+### 监控页不刷新
+
+- 检查 CSP 是否包含 `connect-src 'self'`
+- 检查 `/admin/api/monitor` 是否返回 `200`
+- 检查浏览器控制台和反向代理超时
+
+### 登录后立即退出
+
+本地 HTTP 环境下 `SESSION_COOKIE_SECURE=true` 会导致浏览器不发送 Cookie。仅本地开发时设置：
+
+```dotenv
+SESSION_COOKIE_SECURE=false
+```
+
+生产环境保持 `true`。
+
+---
+
+## 升级与回滚
+
+升级前：
+
+```bash
+sudo systemctl stop xysky-admin
+sudo cp -a /opt/skyline-admin /opt/skyline-admin.backup.$(date +%Y%m%d-%H%M%S)
+sudo cp -a /opt/xysky/data/events /opt/xysky/backups/events.$(date +%Y%m%d-%H%M%S)
+sudo -u skyline .venv/bin/pip install -r requirements.txt
+sudo systemctl start xysky-admin
+```
+
+回滚时恢复代码目录、依赖环境和配置备份。若升级涉及数据库结构或活动格式，先在预发布环境验证。
+
+---
+
+## 上游项目与致谢
+
+### XYSky UDP
+
+[that-sky-project/that-sky-xysky-udp](https://github.com/that-sky-project/that-sky-xysky-udp) 是面向 Sky 私服的开源 UDP 实时房间服务端，提供加入、关卡、移动、权威选举、QWD 集成和游戏消息中继等能力。
+
+Skyline Admin Console 的管理后台和桥接插件面向 XYSky 账号服务插件 API 设计，不修改上游二进制。上游 UDP 项目与本项目均遵循 AGPL-3.0。
+
+### 依赖项目
+
+- [Flask](https://flask.palletsprojects.com/)
+- [Gunicorn](https://gunicorn.org/)
+- [Node.js](https://nodejs.org/)
+- [SQLite](https://www.sqlite.org/)
+
+### 商标
+
+Sky: Children of the Light 是 thatgamecompany 的商标。本项目与 thatgamecompany 无关联。
+
+---
+
+## 贡献
+
+提交前运行：
+
+```bash
+./scripts/check.sh
+```
+
+不要提交凭据、生产地址、玩家数据、日志、数据库、TLS 私钥或备份。详细约定见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+安全问题的报告方式见 [SECURITY.md](SECURITY.md)。
+
+---
+
+## 许可证
+
+本项目使用 GNU Affero General Public License v3.0。完整文本见 [LICENSE](LICENSE)，上游归属见 [NOTICE](NOTICE)。
+
+如果你的服务基于修改后的本项目对外提供网络服务，需要按照 AGPL-3.0 向该服务的用户提供对应源代码。

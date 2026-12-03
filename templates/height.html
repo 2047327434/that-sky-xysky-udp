@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+{% block title %}身高体型{% endblock %}
+{% block content %}
+<div class="page-stack">
+  <section class="page-intro">
+    <div><p class="eyebrow">PLAYER HEIGHT</p><h1>身高体型</h1><p class="page-intro__description">直接选择号数即可，不需要填写数值。官方常规范围 -2.00 至 +2.00，每 0.1 为一档；特殊外观可能超出，因此列表保留 -3 至 +3。</p></div>
+  </section>
+
+  <section class="panel">
+    <form method="get" action="{{ url_for('player_height') }}" class="module-query">
+      <div class="field"><label for="height-player">玩家 ID</label><input id="height-player" name="player" value="{{ player }}" placeholder="输入玩家 ID"></div>
+      <button class="button button--primary" type="submit">查询身高</button>
+      {% if player %}<a class="button button--outline" href="{{ url_for('player_profile', user_id=player) }}">查看玩家资料</a>{% endif %}
+    </form>
+    {% if error %}<p class="module-note">{{ error }}</p>{% endif %}
+  </section>
+
+  {% if player and current_height is not none %}
+  <section class="module-cards">
+    <article class="module-card"><span>当前身高</span><strong>{{ '%.2f'|format(current_height) }}</strong><small>读取来源：{{ source }}</small></article>
+    <article class="module-card"><span>当前号数</span><strong>{{ current_label }}</strong><small>按 0.1 档位换算</small></article>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">HEIGHT PRESET</p><h2>选择身高号数</h2><p class="panel__subtitle">选中后提交，保存到官方玩家外观数据；其他外观字段保持不变。</p></div></div>
+    <form method="post" action="{{ url_for('player_height_save') }}" class="settings-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="player" value="{{ player }}">
+      <div class="field"><label for="height-preset">身高号数</label>
+        <select id="height-preset" name="height">
+          {% for option in presets %}<option value="{{ option.value }}"{% if option.value == current_value %} selected{% endif %}>{{ option.label }}</option>{% endfor %}
+        </select>
+      </div>
+      <p class="panel__subtitle">0 号是标准身高；正号更高，负号更矮。修改后玩家重新进入游戏即可看到效果。</p>
+      <button class="button button--primary" type="submit">保存身高</button>
+    </form>
+  </section>
+  {% elif player %}
+  <section class="panel"><div class="empty-state"><strong>{{ empty_reason or '没有读取到该玩家的身高数据' }}</strong><span>{{ empty_hint or '玩家需要先登录游戏生成外观记录。' }}</span></div></section>
+  {% endif %}
+</div>
+{% endblock %}

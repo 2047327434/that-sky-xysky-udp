@@ -1,0 +1,3492 @@
+import difflib
+import fcntl
+import functools
+import hashlib
+import hmac
+import http.client
+import json
+import math
+import os
+import re
+import secrets
+import sqlite3
+import subprocess
+import tempfile
+import threading
+import time
+import uuid
+from collections import deque
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from urllib.parse import quote
+
+from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, session, url_for
+from itsdangerous import BadSignature, URLSafeTimedSerializer
+from dotenv import load_dotenv
+from werkzeug.security import check_password_hash
+
+import season_editor
+
+load_dotenv()
+
+
+def env_path(name, default):
+    return os.environ.get(name, default)
+
+
+def env_int(name, default):
+    try:
+        return int(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return default
+from official_client import OfficialClient, OfficialApiError
+
+
+SERVICES = (
+    ('sky-xysky', '账号服务', 'HTTP / WebSocket'),
+    ('sky-xysky-udp', '实时游戏服务 A', 'ENet / UDP'),
+    ('sky-xysky-udp-b', '实时游戏服务 B', 'ENet / UDP'),
+    ('sky-xysky-udp-c', '实时游戏服务 C', 'ENet / UDP'),
+    ('sky-xysky-udp-d', '实时游戏服务 D', 'ENet / UDP'),
+    ('sky-xysky-udp-e', '实时游戏服务 E', 'ENet / UDP'),
+    ('xysky-qwd', 'QWD 房间管理', 'HTTP / WebSocket'),
+)
+PAGE_SIZE = 20
+ONLINE_WINDOW_SECONDS = 120
+MONITOR_UNITS = (
+    ('sky-xysky', '账号服务'),
+    ('sky-xysky-udp', '实时游戏服务 A'),
+    ('sky-xysky-udp-b', '实时游戏服务 B'),
+    ('sky-xysky-udp-c', '实时游戏服务 C'),
+    ('sky-xysky-udp-d', '实时游戏服务 D'),
+    ('sky-xysky-udp-e', '实时游戏服务 E'),
+    ('xysky-qwd', 'QWD 房间管理'),
+    ('xysky-motd-proxy', 'HTTP/WS 代理'),
+    ('xysky-admin', '管理后台'),
+)
+MONITOR_PORTS = (
+    ('SSH', 22, 'tcp'),
+    ('HTTP/WS 代理', 80, 'tcp'),
+    ('管理后台 HTTPS', 8443, 'tcp'),
+    ('旧版代理入口', 25565, 'tcp'),
+    ('账号服务内部端口', 18080, 'tcp'),
+    ('实时游戏 UDP A', 19133, 'udp'),
+    ('实时游戏 UDP B', 19134, 'udp'),
+    ('实时游戏 UDP C', 19135, 'udp'),
+    ('实时游戏 UDP D', 19136, 'udp'),
+    ('实时游戏 UDP E', 19137, 'udp'),
+    ('QWD HTTP', 1131, 'tcp'),
+    ('历史 TCP 入口', 8000, 'tcp'),
+    ('历史 UDP 入口', 9312, 'udp'),
+    ('未启用 HTTPS 配置端口', 25566, 'tcp'),
+)
+SEASON_NAMES = {
+    'season_01': '感恩季（春季）', 'season_02': '感恩季',
+    'season_03': '追光季', 'season_04': '归属季', 'season_05': '音韵季',
+    'season_06': '魔法季', 'season_07': '圣岛季', 'season_08': '预言季',
+    'season_09': '梦想季', 'season_10': '集结季', 'season_11': '小王子季',
+    'season_12': '风行季', 'season_13': '深渊季', 'season_14': '表演季',
+    'season_16': '欧若拉季', 'season_17': '追忆季', 'season_18': '夜行季',
+    'season_19': '拾光季', 'season_20': '归巢季', 'season_21': '九色鹿季',
+    'season_22': '筑巢季', 'season_23': '二重奏季', 'season_24': '姆明季',
+    'season_25': '彩染季', 'season_26': '青鸟季', 'season_27': '双星季：暮星篇',
+    'season_28': '迁徙季', 'season_29': '织光季', 'season_30': '狂欢季',
+    'season_31': '梵高季', 'season_32': '珍珠季',
+}
+
+
+WHITEBIRD_HAIR_ID = 298050356
+WHITEBIRD_MASK_ID = 570479295
+
+
+class MonitorSampler:
+    def __init__(self, app):
+        self.app = app
+        self.lock = threading.Lock()
+        self.cached_at = 0.0
+        self.cached = None
+        self.cpu_previous = None
+        self.network_previous = None
+        self.service_cpu_previous = {}
+        self.logs_cached_at = 0.0
+        self.logs_cached = {'available': False, 'window_seconds': 300, 'error_count': None, 'authorization_count': None}
+
+    def snapshot(self):
+        now = time.monotonic()
+        with self.lock:
+            if self.cached is not None and now - self.cached_at < 0.8:
+                return self.cached
+            host = self._host()
+            services = self._services(now, host['uptime_seconds'])
+            network = self._network(now)
+            ports = self._ports()
+            game = self._game()
+            faults = self._faults(now)
+            self.cached = {'sampled_at': int(time.time()), 'host': host, 'services': services,
+                           'network': network, 'ports': ports, 'game': game, 'faults': faults,
+                           'qwd': self._qwd()}
+            self.cached_at = now
+            return self.cached
+
+    def _host(self):
+        result = {'cpu_percent': None, 'load': None, 'memory': None, 'swap': None,
+                  'disk': None, 'uptime_seconds': None}
+        try:
+            values = {}
+            for line in Path('/proc/meminfo').read_text().splitlines():
+                key, raw = line.split(':', 1)
+                values[key] = int(raw.strip().split()[0]) * 1024
+            total = values.get('MemTotal')
+            available = values.get('MemAvailable')
+            if total is not None and available is not None:
+                used = total - available
+                result['memory'] = {'total_bytes': total, 'used_bytes': used,
+                                    'used_percent': round(used * 100 / total, 1) if total else None}
+            swap_total = values.get('SwapTotal')
+            swap_free = values.get('SwapFree')
+            if swap_total is not None and swap_free is not None:
+                swap_used = swap_total - swap_free
+                result['swap'] = {'total_bytes': swap_total, 'used_bytes': swap_used,
+                                  'used_percent': round(swap_used * 100 / swap_total, 1) if swap_total else 0}
+        except (OSError, ValueError, IndexError, ZeroDivisionError):
+            self.app.logger.warning('读取主机内存监控指标失败')
+        try:
+            counters = [int(value) for value in Path('/proc/stat').read_text().splitlines()[0].split()[1:]]
+            total_ticks = sum(counters[:8])
+            idle_ticks = sum(counters[3:5])
+            if self.cpu_previous is not None:
+                total_delta = total_ticks - self.cpu_previous[0]
+                idle_delta = idle_ticks - self.cpu_previous[1]
+                if total_delta > 0:
+                    result['cpu_percent'] = round(max(0, total_delta - idle_delta) * 100 / total_delta, 1)
+            self.cpu_previous = (total_ticks, idle_ticks)
+        except (OSError, ValueError, IndexError):
+            self.app.logger.warning('读取主机 CPU 监控指标失败')
+        try:
+            result['load'] = [float(value) for value in Path('/proc/loadavg').read_text().split()[:3]]
+            result['uptime_seconds'] = round(float(Path('/proc/uptime').read_text().split()[0]), 1)
+        except (OSError, ValueError, IndexError):
+            self.app.logger.warning('读取主机负载或运行时长失败')
+        try:
+            stat = os.statvfs('/')
+            total_bytes = stat.f_blocks * stat.f_frsize
+            free_bytes = stat.f_bavail * stat.f_frsize
+            used_bytes = total_bytes - free_bytes
+            result['disk'] = {'total_bytes': total_bytes, 'used_bytes': used_bytes,
+                              'available_bytes': free_bytes,
+                              'used_percent': round(used_bytes * 100 / total_bytes, 1) if total_bytes else None}
+        except OSError:
+            self.app.logger.warning('读取主机磁盘监控指标失败')
+        return result
+
+    def _services(self, now, uptime_seconds):
+        properties = 'Id,ActiveState,SubState,MainPID,ActiveEnterTimestampMonotonic,NRestarts,CPUUsageNSec,MemoryCurrent'
+        command = ['systemctl', 'show', '--no-pager', f'--property={properties}', *(unit for unit, _ in MONITOR_UNITS)]
+        records = {}
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=2, check=False)
+            if result.returncode == 0:
+                current = {}
+                for line in result.stdout.splitlines() + ['']:
+                    if not line:
+                        if current.get('Id'):
+                            records[current['Id'].removesuffix('.service')] = current
+                        current = {}
+                        continue
+                    key, separator, value = line.partition('=')
+                    if not separator:
+                        continue
+                    if key == 'Id' and current.get('Id'):
+                        records[current['Id'].removesuffix('.service')] = current
+                        current = {}
+                    current[key] = value
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        services = []
+        for unit, label in MONITOR_UNITS:
+            record = records.get(unit, {})
+            active = record.get('ActiveState')
+            pid = self._integer(record.get('MainPID'))
+            active_since = self._integer(record.get('ActiveEnterTimestampMonotonic'))
+            if active_since is not None and active_since >= 1 << 63:
+                active_since = None
+            cpu_ns = self._integer(record.get('CPUUsageNSec'))
+            memory = self._integer(record.get('MemoryCurrent'))
+            if cpu_ns is not None and cpu_ns >= 1 << 63:
+                cpu_ns = None
+            if memory is not None and memory >= 1 << 63:
+                memory = None
+            cpu_percent = None
+            previous = self.service_cpu_previous.get(unit)
+            if cpu_ns is not None and previous is not None and now > previous[0]:
+                cpu_percent = round(max(0, cpu_ns - previous[1]) /
+                                    ((now - previous[0]) * 10_000_000 * (os.cpu_count() or 1)), 1)
+            if cpu_ns is not None:
+                self.service_cpu_previous[unit] = (now, cpu_ns)
+            services.append({
+                'name': unit, 'label': label, 'state': active, 'sub_state': record.get('SubState'),
+                'active': True if active == 'active' else False if active is not None else None,
+                'pid': pid if pid else None,
+                'uptime_seconds': round(max(0, uptime_seconds - active_since / 1_000_000), 1)
+                    if active == 'active' and active_since is not None and uptime_seconds is not None else None,
+                'restart_count': self._integer(record.get('NRestarts')),
+                'cpu_percent': cpu_percent, 'memory_bytes': memory,
+            })
+        return services
+
+    def _qwd(self):
+        result = {'available': False, 'healthy': None, 'nodes': None, 'rooms': []}
+        try:
+            connection = http.client.HTTPConnection(os.environ.get('QWD_MONITOR_HOST', '127.0.0.1'),
+                                                    int(os.environ.get('QWD_MONITOR_PORT', '1131')), timeout=1)
+            connection.request('GET', '/debug/allnode')
+            response = connection.getresponse()
+            payload = json.loads(response.read().decode('utf-8'))
+            connection.close()
+            data = payload.get('data', {}) if isinstance(payload, dict) else {}
+            nodes = data.get('nodes', []) if isinstance(data, dict) else []
+            rooms = []
+            for node in nodes:
+                for room in node.get('rooms', []) if isinstance(node, dict) else []:
+                    rooms.append({
+                        'room_id': room.get('roomId'),
+                        'udp_host': room.get('udpHost'),
+                        'udp_port': room.get('udpPort'),
+                        'players': room.get('playerCount', room.get('players', 0)),
+                        'capacity': room.get('capacity'),
+                    })
+            result.update({'available': response.status == 200, 'healthy': sum(1 for node in nodes if node.get('connected') and not node.get('draining')), 'nodes': len(nodes), 'rooms': rooms})
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
+        return result
+
+    def _network(self, now):
+        interfaces = []
+        try:
+            for line in Path('/proc/net/dev').read_text().splitlines()[2:]:
+                name, raw = line.split(':', 1)
+                name = name.strip()
+                if name == 'lo':
+                    continue
+                values = [int(value) for value in raw.split()]
+                interfaces.append((name, values[0], values[8]))
+        except (OSError, ValueError, IndexError):
+            return {'available': False, 'interfaces': [], 'rx_bytes_per_second': None, 'tx_bytes_per_second': None}
+        elapsed = now - self.network_previous[0] if self.network_previous else None
+        previous = self.network_previous[1] if self.network_previous else {}
+        current = {name: (rx, tx) for name, rx, tx in interfaces}
+        output = []
+        total_rx = total_tx = 0.0
+        for name, rx, tx in interfaces:
+            old = previous.get(name)
+            rx_rate = round(max(0, rx - old[0]) / elapsed, 1) if old and elapsed and elapsed > 0 else None
+            tx_rate = round(max(0, tx - old[1]) / elapsed, 1) if old and elapsed and elapsed > 0 else None
+            if rx_rate is not None:
+                total_rx += rx_rate
+                total_tx += tx_rate
+            output.append({'name': name, 'rx_bytes_per_second': rx_rate, 'tx_bytes_per_second': tx_rate})
+        self.network_previous = (now, current)
+        return {'available': True, 'interfaces': output,
+                'rx_bytes_per_second': round(total_rx, 1) if elapsed else None,
+                'tx_bytes_per_second': round(total_tx, 1) if elapsed else None}
+
+    def _ports(self):
+        listeners = set()
+        for filename, protocol in (('/proc/net/tcp', 'tcp'), ('/proc/net/tcp6', 'tcp'),
+                                   ('/proc/net/udp', 'udp'), ('/proc/net/udp6', 'udp')):
+            try:
+                for line in Path(filename).read_text().splitlines()[1:]:
+                    columns = line.split()
+                    local_port = int(columns[1].rsplit(':', 1)[1], 16)
+                    remote_port = int(columns[2].rsplit(':', 1)[1], 16)
+                    if (protocol == 'udp' and remote_port == 0) or (protocol == 'tcp' and columns[3] == '0A'):
+                        listeners.add((protocol, local_port))
+            except (OSError, ValueError, IndexError):
+                continue
+        ports = []
+        for label, number, protocol in MONITOR_PORTS:
+            connect_ms = None
+            http_status = None
+            if protocol == 'tcp':
+                started = time.monotonic()
+                if number == 80:
+                    connection = http.client.HTTPConnection('127.0.0.1', number, timeout=0.5)
+                    try:
+                        connection.request('HEAD', '/')
+                        response = connection.getresponse()
+                        http_status = response.status
+                        response.close()
+                        connect_ms = round((time.monotonic() - started) * 1000, 1)
+                    except (OSError, http.client.HTTPException):
+                        pass
+                    finally:
+                        connection.close()
+            ports.append({'label': label, 'port': number, 'protocol': protocol,
+                          'listening': (protocol, number) in listeners, 'connect_ms': connect_ms,
+                          'probe': protocol == 'tcp' and number == 80, 'http_status': http_status})
+        return ports
+
+    def _game(self):
+        database = Path(self.app.config['DATABASE'])
+        result = {'available': False, 'user_count': None, 'online_count': None,
+                  'database_bytes': None, 'wal_bytes': 0, 'shm_bytes': 0}
+        try:
+            result['database_bytes'] = database.stat().st_size
+            for suffix, key in (('-wal', 'wal_bytes'), ('-shm', 'shm_bytes')):
+                try:
+                    result[key] = database.with_name(database.name + suffix).stat().st_size
+                except FileNotFoundError:
+                    pass
+            with closing(sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True, timeout=0.25)) as connection:
+                connection.execute('PRAGMA query_only=ON')
+                result['user_count'] = connection.execute('SELECT COUNT(*) FROM users').fetchone()[0]
+                try:
+                    result['online_count'] = connection.execute(
+                        'SELECT COUNT(*) FROM player_status WHERE is_online=1 AND joinable=1 AND last_seen>=?',
+                        (int(time.time()) - ONLINE_WINDOW_SECONDS,),
+                    ).fetchone()[0]
+                except sqlite3.OperationalError:
+                    pass
+                result['available'] = True
+        except (OSError, sqlite3.Error):
+            self.app.logger.warning('读取游戏数据库监控指标失败')
+        return result
+
+    def _faults(self, now):
+        if now - self.logs_cached_at >= 5:
+            units = [unit for unit, _ in MONITOR_UNITS]
+            command = ['journalctl', '--since', '5 minutes ago', '--no-pager', '--output=json', '-n', '200']
+            for unit in units:
+                command.extend(['--unit', unit])
+            journal_counts = {unit: 0 for unit in units}
+            file_counts = {unit: 0 for unit in units}
+            authorization_count = 0
+            journal_available = False
+            file_available = False
+            try:
+                result = subprocess.run(command, capture_output=True, text=True, timeout=2, check=False)
+                if result.returncode == 0:
+                    journal_available = True
+                    for line in result.stdout.splitlines()[-200:]:
+                        try:
+                            entry = json.loads(line)
+                        except ValueError:
+                            continue
+                        message = str(entry.get('MESSAGE', ''))
+                        priority = self._integer(entry.get('PRIORITY'))
+                        unit = str(entry.get('_SYSTEMD_UNIT', '')).removesuffix('.service')
+                        if priority is not None and priority <= 3 and unit in journal_counts:
+                            journal_counts[unit] += 1
+                        lowered = message.lower()
+                        if 'authorization' in lowered or 'heartbeat denied' in lowered:
+                            authorization_count += 1
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            log_units = {
+                '账号服务': 'sky-xysky',
+                '实时游戏服务 A': 'sky-xysky-udp',
+                '实时游戏服务 B': 'sky-xysky-udp-b',
+                '实时游戏服务 C': 'sky-xysky-udp-c',
+                '实时游戏服务 D': 'sky-xysky-udp-d',
+                '实时游戏服务 E': 'sky-xysky-udp-e',
+                'QWD 房间管理': 'xysky-qwd',
+            }
+            for label, path in self.app.config['LOG_FILES'].items():
+                try:
+                    with open(path, 'rb') as log:
+                        log.seek(0, os.SEEK_END)
+                        size = log.tell()
+                        log.seek(max(0, size - 524288))
+                        lines = log.read().decode('utf-8', errors='replace').splitlines()
+                except OSError:
+                    continue
+                file_available = True
+                unit = log_units.get(label)
+                if unit is None:
+                    continue
+                file_counts[unit] += sum(1 for line in lines if self._error_line(line))
+                authorization_count += sum(1 for line in lines if 'authorization' in line.lower() or 'heartbeat denied' in line.lower())
+            by_unit = {unit: max(journal_counts.get(unit, 0), file_counts.get(unit, 0))
+                       for unit in set(journal_counts) | set(file_counts)}
+            available = journal_available or file_available
+            self.logs_cached = {'available': available, 'window_seconds': 300,
+                                'error_count': sum(by_unit.values()) if available else None,
+                                'authorization_count': authorization_count if available else None,
+                                'by_unit': by_unit}
+            self.logs_cached_at = now
+        return self.logs_cached
+
+    @staticmethod
+    def _error_line(line):
+        lowered = line.lower()
+        return any(token in lowered for token in (
+            '[error]', '[fatal]', '[panic]', 'traceback (most recent call last)',
+            'unhandled rejection', 'uncaught exception',
+        ))
+
+    @staticmethod
+    def _integer(value):
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return None
+
+
+def ensure_new_player_bundle_schema(database):
+    path = Path(database).resolve().as_uri()
+    with closing(sqlite3.connect(f'{path}?mode=rw', uri=True, timeout=10)) as writer, writer:
+        writer.execute('BEGIN IMMEDIATE')
+        writer.execute('CREATE TABLE IF NOT EXISTS new_player_bundle_settings (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)))')
+        writer.execute('INSERT OR IGNORE INTO new_player_bundle_settings(id,enabled) VALUES (1,0)')
+        writer.execute('CREATE TABLE IF NOT EXISTS new_player_bundle_items (unlock_id TEXT PRIMARY KEY)')
+        writer.execute('CREATE TABLE IF NOT EXISTS new_player_bundle_world (unlock_id TEXT NOT NULL, unlock_type TEXT NOT NULL, PRIMARY KEY(unlock_id,unlock_type))')
+        writer.execute('CREATE TABLE IF NOT EXISTS new_player_bundle_wings (name TEXT PRIMARY KEY)')
+        writer.execute('CREATE TABLE IF NOT EXISTS new_player_bundle_collectibles (collectible_id TEXT PRIMARY KEY, max_level INTEGER NOT NULL)')
+        writer.execute('CREATE TABLE IF NOT EXISTS new_player_bundle_grants (user_id TEXT PRIMARY KEY, outfit_applied INTEGER NOT NULL DEFAULT 0)')
+        writer.execute('''CREATE TRIGGER IF NOT EXISTS new_player_bundle_after_user_insert
+            AFTER INSERT ON users
+            WHEN COALESCE((SELECT enabled FROM new_player_bundle_settings WHERE id=1),0)=1
+            BEGIN
+                INSERT OR IGNORE INTO new_player_bundle_grants(user_id) VALUES (NEW.user_id);
+                INSERT OR IGNORE INTO item_unlocks(user_id,unlock_id,unlock_type,source,ack,unlocked_at)
+                    SELECT NEW.user_id,unlock_id,'outfit','spirit_unlock',1,unixepoch() FROM new_player_bundle_items;
+                INSERT OR IGNORE INTO world_unlocks(user_id,unlock_id,unlock_type,source,ack,unlocked_at)
+                    SELECT NEW.user_id,unlock_id,unlock_type,'status_service',1,unixepoch() FROM new_player_bundle_world;
+                INSERT OR IGNORE INTO wing_buffs(user_id,name,collected,deposited,deposit_id,last_conversion,collected_at)
+                    SELECT NEW.user_id,name,1,0,0,unixepoch(),unixepoch() FROM new_player_bundle_wings;
+                INSERT OR IGNORE INTO collectibles(user_id,collectible_id,used,carrying,level,permanent_level,updated_at)
+                    SELECT NEW.user_id,collectible_id,0,0,max_level,max_level,unixepoch() FROM new_player_bundle_collectibles;
+                UPDATE outfits SET outfit_data=json_set(outfit_data,'$.hair.id',298050356,'$.mask.id',570479295),updated_at=unixepoch()
+                    WHERE user_id=NEW.user_id;
+                UPDATE new_player_bundle_grants SET outfit_applied=1
+                    WHERE user_id=NEW.user_id AND EXISTS (SELECT 1 FROM outfits WHERE user_id=NEW.user_id);
+            END''')
+        writer.execute('''CREATE TRIGGER IF NOT EXISTS new_player_bundle_after_outfit_insert
+            AFTER INSERT ON outfits
+            WHEN EXISTS (SELECT 1 FROM new_player_bundle_grants WHERE user_id=NEW.user_id AND outfit_applied=0)
+            BEGIN
+                UPDATE outfits SET outfit_data=json_set(NEW.outfit_data,'$.hair.id',298050356,'$.mask.id',570479295),updated_at=unixepoch()
+                    WHERE user_id=NEW.user_id;
+                UPDATE new_player_bundle_grants SET outfit_applied=1 WHERE user_id=NEW.user_id;
+            END''')
+
+
+def ensure_chat_messages_schema(database):
+    path = Path(database).resolve().as_uri()
+    with closing(sqlite3.connect(f'{path}?mode=rw', uri=True, timeout=10)) as writer, writer:
+        writer.execute('BEGIN IMMEDIATE')
+        writer.execute('''CREATE TABLE IF NOT EXISTS player_chat_archive (
+            message_id TEXT PRIMARY KEY,
+            sender_id TEXT NOT NULL,
+            recipient_id TEXT NOT NULL,
+            channel TEXT,
+            level_id TEXT,
+            message TEXT NOT NULL,
+            sent_at INTEGER NOT NULL,
+            stored_at INTEGER NOT NULL
+        )''')
+        writer.execute('CREATE INDEX IF NOT EXISTS idx_chat_messages_time ON player_chat_archive(sent_at DESC, message_id DESC)')
+        writer.execute('CREATE INDEX IF NOT EXISTS idx_chat_messages_sender_time ON player_chat_archive(sender_id, sent_at DESC, message_id DESC)')
+        writer.execute('CREATE INDEX IF NOT EXISTS idx_chat_messages_recipient_time ON player_chat_archive(recipient_id, sent_at DESC, message_id DESC)')
+
+
+def ensure_admin_insights_schema(database):
+    path = Path(database).resolve().as_uri()
+    with closing(sqlite3.connect(f'{path}?mode=rw', uri=True, timeout=10)) as writer, writer:
+        writer.execute('BEGIN IMMEDIATE')
+        writer.execute('''CREATE TABLE IF NOT EXISTS admin_audit_events (
+            event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id TEXT NOT NULL,
+            actor TEXT NOT NULL,
+            action TEXT NOT NULL,
+            summary TEXT NOT NULL,
+            details_json TEXT NOT NULL DEFAULT '{}',
+            created_at INTEGER NOT NULL
+        )''')
+        writer.execute('CREATE INDEX IF NOT EXISTS idx_admin_audit_user_time ON admin_audit_events(user_id, created_at DESC, event_id DESC)')
+        writer.execute('''CREATE TABLE IF NOT EXISTS admin_metric_samples (
+            sample_at INTEGER PRIMARY KEY,
+            user_count INTEGER NOT NULL,
+            online_count INTEGER NOT NULL,
+            candles_total INTEGER NOT NULL,
+            wax_total INTEGER NOT NULL,
+            season_candle_total INTEGER NOT NULL,
+            prestige_total INTEGER NOT NULL
+        )''')
+
+
+def sample_admin_metrics(database='/opt/xysky/data/db/sky.db', now=None):
+    now = int(time.time()) if now is None else int(now)
+    sample_at = now // 300 * 300
+    database = Path(database).resolve()
+    with closing(sqlite3.connect(f'{database.as_uri()}?mode=ro', uri=True, timeout=3)) as reader:
+        user_count = reader.execute('SELECT COUNT(*) FROM users').fetchone()[0]
+        try:
+            online_count = reader.execute(
+                'SELECT COUNT(*) FROM player_status WHERE is_online=1 AND joinable=1 AND last_seen>=?',
+                (now - ONLINE_WINDOW_SECONDS,),
+            ).fetchone()[0]
+        except sqlite3.OperationalError:
+            online_count = 0
+        totals = reader.execute(
+            'SELECT COALESCE(SUM(candles),0),COALESCE(SUM(wax),0),'
+            'COALESCE(SUM(season_candle),0),COALESCE(SUM(prestige),0) FROM currency'
+        ).fetchone()
+    with closing(sqlite3.connect(f'{database.as_uri()}?mode=rw', uri=True, timeout=5)) as writer, writer:
+        writer.execute('BEGIN IMMEDIATE')
+        writer.execute(
+            'INSERT INTO admin_metric_samples(sample_at,user_count,online_count,candles_total,wax_total,season_candle_total,prestige_total) '
+            'VALUES (?,?,?,?,?,?,?) ON CONFLICT(sample_at) DO UPDATE SET '
+            'user_count=excluded.user_count,online_count=excluded.online_count,candles_total=excluded.candles_total,'
+            'wax_total=excluded.wax_total,season_candle_total=excluded.season_candle_total,prestige_total=excluded.prestige_total',
+            (sample_at, user_count, online_count, *totals),
+        )
+        writer.execute('DELETE FROM admin_metric_samples WHERE sample_at<?', (now - 90 * 86400,))
+        writer.execute('DELETE FROM admin_audit_events WHERE created_at<?', (now - 30 * 86400,))
+        writer.execute('DELETE FROM player_chat_archive WHERE sent_at<?', (now - 30 * 86400,))
+    return sample_at
+
+
+def insert_admin_audit(connection, user_id, actor, action, summary, details=None):
+    connection.execute(
+        'INSERT INTO admin_audit_events(user_id,actor,action,summary,details_json,created_at) VALUES (?,?,?,?,?,?)',
+        (user_id, actor, action, summary, json.dumps(details or {}, ensure_ascii=False, separators=(',', ':'), allow_nan=False), int(time.time())),
+    )
+
+
+def create_app(config=None):
+    app = Flask(__name__)
+    log_dir = env_path('XYSKY_LOG_DIR', '/opt/xysky')
+    app.config.update(
+        DATABASE=env_path('XYSKY_DATABASE', '/opt/xysky/data/db/sky.db'),
+        ITEM_CATALOG=env_path('XYSKY_ITEM_CATALOG', '/opt/xysky/data/clients/all_items.json'),
+        CONSUMABLE_DEFS=env_path('XYSKY_CONSUMABLE_DEFS', '/opt/xysky/data/server/consumable_defs.json'),
+        BUFF_DEFS=env_path('XYSKY_BUFF_DEFS', '/opt/xysky/data/server/buff_defs.json'),
+        CURRENCY_DEFS=env_path('XYSKY_CURRENCY_DEFS', '/opt/xysky/data/server/currency_defs.json'),
+        QUEST_DEFS=env_path('XYSKY_QUEST_DEFS', '/opt/xysky/data/server/quest_defs.json'),
+        LOCALIZABLE_STRINGS=env_path('XYSKY_LOCALIZABLE_STRINGS', '/opt/xysky/data/clients/lang/163/zh_cn/Localizable.strings'),
+        MAP_DEFS=env_path('XYSKY_MAP_DEFS', '/opt/xysky/data/server/map_defs.json'),
+        COLLECT_DEFS=env_path('XYSKY_COLLECT_DEFS', '/opt/xysky/data/clients/CollectibleDefs.json'),
+        UNLOCK_PRESET=env_path('XYSKY_UNLOCK_PRESET', '/opt/xysky-admin/unlock_preset.json'),
+        SEASON_FILE=env_path('XYSKY_SEASON_FILE', '/opt/xysky/data/events/season.yaml'),
+        EVENT_DIR=env_path('XYSKY_EVENT_DIR', '/opt/xysky/data/events'),
+        SEASON_RELOAD_STATE=env_path('XYSKY_SEASON_RELOAD_STATE', '/opt/xysky-admin/state/season_reload.json'),
+        MOTD_FILE=env_path('XYSKY_MOTD_FILE', '/opt/xysky/data/server/motd.json'),
+        PLUGIN_DIR=env_path('XYSKY_PLUGIN_DIR', '/opt/xysky/plugins'),
+        WAX_YIELD_FILE=env_path('XYSKY_WAX_YIELD_FILE', '/opt/xysky/data/server/wax_yield.json'),
+        ADMIN_BRIDGE_SECRET_FILE=env_path('ADMIN_BRIDGE_SECRET_FILE', '/opt/xysky/data/server/admin_bridge.json'),
+        ADMIN_BRIDGE_HOST=env_path('ADMIN_BRIDGE_HOST', '127.0.0.1'),
+        ADMIN_BRIDGE_PORT=env_int('ADMIN_BRIDGE_PORT', 18080),
+        BUILD_VERSION_FILE=env_path('XYSKY_BUILD_VERSION_FILE', '/opt/xysky/data/server/build_version.json'),
+        LOG_FILES={
+            '账号服务': f'{log_dir}/xysky.log',
+            '实时游戏服务 A': f'{log_dir}/xysky-udp/udp.log',
+            '实时游戏服务 B': f'{log_dir}/xysky-udp/udp-b.log',
+            '实时游戏服务 C': f'{log_dir}/xysky-udp/udp-c.log',
+            '实时游戏服务 D': f'{log_dir}/xysky-udp/udp-d.log',
+            '实时游戏服务 E': f'{log_dir}/xysky-udp/udp-e.log',
+            'QWD 房间管理': f'{log_dir}/qwd/qwd.log',
+        },
+        SESSION_COOKIE_SECURE=env_path('SESSION_COOKIE_SECURE', 'true').lower() not in ('0', 'false', 'no'),
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE='Strict',
+        MAX_CONTENT_LENGTH=16384,
+        PERMANENT_SESSION_LIFETIME=env_int('SESSION_LIFETIME_SECONDS', 3600),
+    )
+    if config is None:
+        with open(os.environ.get('XYSKY_ADMIN_CONFIG', '/opt/xysky-admin/settings.json'), encoding='utf-8') as f:
+            app.config.update(json.load(f))
+    else:
+        app.config.update(config)
+    if not app.config.get('SECRET_KEY') or not app.config.get('ADMIN_USER') or not app.config.get('PASSWORD_HASH'):
+        raise RuntimeError('后台认证配置不完整')
+    ensure_new_player_bundle_schema(app.config['DATABASE'])
+    ensure_admin_insights_schema(app.config['DATABASE'])
+    ensure_chat_messages_schema(app.config['DATABASE'])
+
+    attempts = {}
+    attempts_lock = threading.Lock()
+    monitor = MonitorSampler(app)
+    official_client = OfficialClient(app.config['ADMIN_BRIDGE_SECRET_FILE'],
+                                      host=app.config['ADMIN_BRIDGE_HOST'],
+                                      port=app.config['ADMIN_BRIDGE_PORT'])
+
+    def official_call(action, payload=None, timeout=8):
+        try:
+            return official_client.call(action, payload, timeout=timeout)
+        except OfficialApiError as error:
+            raise RuntimeError(str(error)) from error
+
+    def db():
+        if 'db' not in g:
+            path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
+            g.db = sqlite3.connect(f'file:{path}?mode=ro', uri=True, timeout=3)
+            g.db.row_factory = sqlite3.Row
+            g.db.execute('PRAGMA query_only=ON')
+        return g.db
+
+    app.jinja_env.finalize = lambda value: '—' if value is None else value
+
+    @app.teardown_appcontext
+    def close_db(error):
+        connection = g.pop('db', None)
+        if connection is not None:
+            connection.close()
+
+    def unlock_candidates():
+        with open(app.config['ITEM_CATALOG'], encoding='utf-8') as f:
+            catalog = json.load(f)
+        with open(app.config['MAP_DEFS'], encoding='utf-8') as f:
+            map_defs = json.load(f)['get_map_defs']
+        with open(app.config['COLLECT_DEFS'], encoding='utf-8') as f:
+            collect_defs = json.load(f)
+        with open(app.config['UNLOCK_PRESET'], encoding='utf-8') as f:
+            preset = json.load(f)
+        item_names = [item['name'] for item in catalog if isinstance(item, dict) and item.get('name')]
+        wing_names = [item['name'] for item in map_defs if item.get('type') == 'wing_buff' and item.get('name')]
+        collect_rows = [(item['name'], item['max_level']) for item in collect_defs
+                        if isinstance(item.get('name'), str) and isinstance(item.get('max_level'), int) and item.get('max_level') >= 1]
+        world_entries = preset['world_entries']
+        map_levels = {
+            f"first_loaded_{item['level']}"
+            for item in map_defs
+            if isinstance(item.get('level'), str) and item['level'] != 'Credits'
+        }
+        level_flags = [(name, 'level') for name in dict.fromkeys([*preset['level_flags'], *sorted(map_levels)])]
+        if not all((item_names, wing_names, collect_rows, world_entries, level_flags)):
+            raise ValueError('解锁配置缺少必要数据')
+        if any(not isinstance(name, str) or not name or kind not in ('dummy', 'emote', 'ad_spirit')
+               for name, kind in world_entries):
+            raise ValueError('星盘解锁类型不匹配')
+        if any(not isinstance(name, str) or not name or any(marker in name for marker in
+               ('XXDepositing', 'Orbit', 'Credits', 'CandleSpaceEnd')) for name, _ in level_flags):
+            raise ValueError('关卡进度标记不匹配')
+        return {
+            'items': item_names,
+            'wings': wing_names,
+            'collects': collect_rows,
+            'world': world_entries + level_flags,
+        }
+
+    def progress_options(kind, query):
+        if kind not in ('item', 'world', 'collectible'):
+            abort(400)
+        if not query:
+            return []
+        needle = query.casefold()
+        if kind == 'item':
+            with open(app.config['ITEM_CATALOG'], encoding='utf-8') as source:
+                catalog = json.load(source)
+            rows = [
+                {'id': item['name'], 'label': f"{item['name']} · {item.get('type', '物品')} · {item.get('id', '无ID')}", 'max_level': None}
+                for item in catalog
+                if isinstance(item, dict) and isinstance(item.get('name'), str) and item['name']
+                and needle in (item['name'] + str(item.get('type', '')) + str(item.get('id', ''))).casefold()
+            ]
+        elif kind == 'world':
+            candidates = unlock_candidates()['world']
+            rows = [
+                {'id': name, 'label': f'{name} · {unlock_type}', 'unlock_type': unlock_type, 'max_level': None}
+                for name, unlock_type in candidates if needle in name.casefold()
+            ]
+        else:
+            candidates = unlock_candidates()['collects']
+            rows = [
+                {'id': name, 'label': f'{name} · 最高等级 {max_level}', 'max_level': max_level}
+                for name, max_level in candidates if needle in name.casefold()
+            ]
+        return rows[:50]
+
+    def progress_record_hash(kind, progress_id, row):
+        return hashlib.sha256(json.dumps([kind, progress_id, list(row) if row else None], ensure_ascii=False).encode('utf-8')).hexdigest()
+
+    def wing_inventory(connection, user_id):
+        rows = connection.execute(
+            'SELECT name,collected,deposited,deposit_id,last_conversion,collected_at FROM wing_buffs WHERE user_id=? ORDER BY name',
+            (user_id,),
+        ).fetchall()
+        with open(app.config['MAP_DEFS'], encoding='utf-8') as source:
+            definitions = json.load(source)['get_map_defs']
+        names = {item['name'] for item in definitions
+                 if item.get('type') == 'wing_buff' and isinstance(item.get('name'), str) and item['name']}
+        existing = {row[0] for row in rows if row[0]}
+        deposited = {row[0] for row in rows if row[2]}
+        active = {row[0] for row in rows if row[0] and row[1] and not row[2]}
+        available = (names | existing) - deposited
+        return {
+            'count': len(active),
+            'maximum': len(available),
+            'hash': hashlib.sha256(json.dumps([user_id, [list(row) for row in rows], sorted(names)]).encode()).hexdigest(),
+            'active': active,
+            'available': available,
+            'existing': existing,
+        }
+
+    @app.context_processor
+    def inject_csrf():
+        def csrf_token():
+            if 'csrf_token' not in session:
+                session['csrf_token'] = secrets.token_urlsafe(32)
+            return session['csrf_token']
+        return {'csrf_token': csrf_token, 'ops_forms': OFFICIAL_FORMS, 'ops_choices': choices}
+
+    @app.before_request
+    def protect_post():
+        if request.method == 'POST':
+            expected = session.get('csrf_token', '')
+            received = request.form.get('csrf_token', '')
+            if not expected or not hmac.compare_digest(expected, received):
+                abort(400)
+
+    @app.after_request
+    def security_headers(response):
+        response.headers['Cache-Control'] = 'no-store'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['X-Frame-Options'] = 'DENY'
+        response.headers['Referrer-Policy'] = 'no-referrer'
+        response.headers['Content-Security-Policy'] = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+        return response
+
+    @app.template_filter('date_time')
+    def date_time(value):
+        if value is None or value == '':
+            return '暂无'
+        try:
+            value = int(value)
+            if value > 100_000_000_000:
+                value //= 1000
+            return datetime.fromtimestamp(value).strftime('%Y-%m-%d %H:%M:%S')
+        except (ValueError, TypeError, OverflowError, OSError):
+            return '暂无'
+
+    @app.template_filter('human_bytes')
+    def human_bytes(value):
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            return '不可用'
+        if value < 1024:
+            return f'{int(value)} B'
+        units = ('KB', 'MB', 'GB', 'TB')
+        index = -1
+        while value >= 1024 and index < len(units) - 1:
+            value /= 1024
+            index += 1
+        return f'{value:.1f} {units[index]}'
+
+    @app.template_filter('duration')
+    def duration(value):
+        try:
+            seconds = max(0, int(float(value)))
+        except (TypeError, ValueError):
+            return '不可用'
+        days, seconds = divmod(seconds, 86400)
+        hours, seconds = divmod(seconds, 3600)
+        minutes, seconds = divmod(seconds, 60)
+        parts = []
+        if days: parts.append(f'{days} 天')
+        if hours: parts.append(f'{hours} 小时')
+        if minutes: parts.append(f'{minutes} 分')
+        parts.append(f'{seconds} 秒')
+        return ' '.join(parts)
+
+    @app.errorhandler(sqlite3.Error)
+    def database_error(error):
+        app.logger.error('读取玩家数据失败: %s', type(error).__name__)
+        return '玩家数据库暂时不可用，请稍后重试。', 503
+
+    def login_required(view):
+        @functools.wraps(view)
+        def wrapped(*args, **kwargs):
+            if not session.get('authenticated'):
+                return redirect(url_for('login'))
+            return view(*args, **kwargs)
+        return wrapped
+
+    @app.route('/')
+    def index():
+        return redirect(url_for('dashboard'))
+
+    @app.route('/admin/login', methods=['GET', 'POST'])
+    def login():
+        if session.get('authenticated'):
+            return redirect(url_for('dashboard'))
+        if request.method == 'POST':
+            now = time.monotonic()
+            address = request.remote_addr or 'unknown'
+            with attempts_lock:
+                for key in list(attempts):
+                    while attempts[key] and attempts[key][0] <= now - 300:
+                        attempts[key].popleft()
+                    if not attempts[key]:
+                        del attempts[key]
+                if len(attempts) >= 1000 and address not in attempts:
+                    abort(429)
+                history = attempts.setdefault(address, deque())
+                if len(history) >= 5:
+                    abort(429)
+                history.append(now)
+            username = request.form.get('username', '').strip()
+            password = request.form.get('password', '')
+            valid_password = check_password_hash(app.config['PASSWORD_HASH'], password)
+            if hmac.compare_digest(username.encode('utf-8'), app.config['ADMIN_USER'].encode('utf-8')) and valid_password:
+                with attempts_lock:
+                    attempts.pop(address, None)
+                session.clear()
+                session['authenticated'] = True
+                session.permanent = True
+                return redirect(url_for('dashboard'))
+            flash('用户名或密码错误。', 'error')
+        return render_template('login.html')
+
+    @app.post('/admin/logout')
+    @login_required
+    def logout():
+        session.clear()
+        return redirect(url_for('login'))
+
+    def overview_payload():
+        connection = db()
+        online_since = int(time.time()) - ONLINE_WINDOW_SECONDS
+        user_count = connection.execute('SELECT COUNT(*) FROM users').fetchone()[0]
+        online_count = connection.execute(
+            'SELECT COUNT(*) FROM player_status WHERE is_online = 1 AND last_seen >= ?',
+            (online_since,),
+        ).fetchone()[0]
+        recent_users = [dict(row) for row in connection.execute(
+            'SELECT u.user_id, u.username, u.last_login, '
+            'CASE WHEN p.is_online = 1 AND p.last_seen >= ? THEN 1 ELSE 0 END AS is_online '
+            'FROM users u LEFT JOIN player_status p ON p.user_id=u.user_id '
+            'ORDER BY COALESCE(u.last_login, 0) DESC LIMIT 5',
+            (online_since,),
+        ).fetchall()]
+        stat = os.stat(app.config['DATABASE'])
+        summary = {
+            'user_count': user_count,
+            'online_count': online_count,
+            'db_size': f'{stat.st_size / 1024 / 1024:.1f} MB',
+            'last_update': int(stat.st_mtime),
+        }
+        _, maintenance = maintenance_config()
+        try:
+            official_call('health')
+            official_ok = True
+        except RuntimeError:
+            official_ok = False
+        snapshot = monitor.snapshot()
+        qwd = snapshot.get('qwd') or {}
+        rooms = qwd.get('rooms') or []
+        return {
+            'summary': summary,
+            'recent_users': recent_users,
+            'maintenance_mode': maintenance['maintenance_mode'],
+            'maintenance_msg': maintenance['maintenance_msg'],
+            'official_ok': official_ok,
+            'qwd_rooms': len(rooms),
+            'qwd_healthy': qwd.get('healthy'),
+            'qwd_nodes': qwd.get('nodes'),
+            'online_window': ONLINE_WINDOW_SECONDS,
+            'monitor': snapshot,
+        }
+
+    def maintenance_config():
+        path = Path(app.config['BUILD_VERSION_FILE'])
+        try:
+            config = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            app.logger.exception('读取客户端维护模式配置失败')
+            abort(503)
+        if not isinstance(config, dict) or not isinstance(config.get('maintenance_mode'), bool) or not isinstance(config.get('maintenance_msg'), str):
+            app.logger.error('客户端维护模式配置格式无效')
+            abort(503)
+        return path, config
+
+    def write_maintenance_config(path, config):
+        payload = json.dumps(config, ensure_ascii=False, indent=2).encode('utf-8') + b'\n'
+        original = path.read_bytes()
+        backup = path.with_name(path.name + '.backup.' + uuid.uuid4().hex)
+        fd = os.open(backup, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, 'wb') as output:
+            output.write(original)
+            output.flush()
+            os.fsync(output.fileno())
+        fd, temporary = tempfile.mkstemp(prefix='.build-version-', dir=path.parent)
+        try:
+            os.fchmod(fd, path.stat().st_mode & 0o777)
+            with os.fdopen(fd, 'wb') as output:
+                output.write(payload)
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temporary, path)
+            directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        return original, backup
+
+    @app.route('/admin/service/<name>/restart', methods=['GET', 'POST'])
+    @login_required
+    def restart_service(name):
+        if name not in {service[0] for service in SERVICES}:
+            abort(404)
+        if request.method == 'GET':
+            return render_template('restart.html', name=name)
+        try:
+            result = subprocess.run(['systemctl', 'restart', name], capture_output=True, timeout=30)
+            check = subprocess.run(['systemctl', 'is-active', '--quiet', name], capture_output=True, timeout=5) if result.returncode == 0 else None
+            if check is not None and check.returncode == 0:
+                app.logger.info('管理员重启服务 %s 成功', name)
+                flash('服务已重启并处于运行状态。', 'success')
+            else:
+                app.logger.error('管理员重启服务 %s 失败', name)
+                flash('服务重启失败，请检查服务日志。', 'error')
+        except (OSError, subprocess.TimeoutExpired):
+            app.logger.exception('管理员重启服务 %s 出错', name)
+            flash('服务重启请求出错或超时，请检查服务状态。', 'error')
+        return redirect(url_for('dashboard'))
+
+    @app.get('/admin/')
+    @login_required
+    def dashboard():
+        payload = overview_payload()
+        return render_template('overview.html', **payload, monitor_snapshot=payload['monitor'])
+
+    @app.get('/admin/api/overview')
+    @login_required
+    def overview_data():
+        payload = overview_payload()
+        return jsonify({
+            'summary': payload['summary'],
+            'official_ok': payload['official_ok'],
+            'qwd_rooms': payload['qwd_rooms'],
+            'qwd_healthy': payload['qwd_healthy'],
+            'qwd_nodes': payload['qwd_nodes'],
+            'online_window': payload['online_window'],
+            'monitor': payload['monitor'],
+        })
+
+    @app.get('/admin/monitor')
+    @login_required
+    def monitor_page():
+        return render_template('monitor.html', monitor_snapshot=monitor.snapshot())
+
+    @app.get('/admin/api/monitor')
+    @login_required
+    def monitor_data():
+        return jsonify(monitor.snapshot())
+
+    @app.get('/admin/trends')
+    @login_required
+    def trends_page():
+        return render_template('trends.html')
+
+    @app.get('/admin/api/trends')
+    @login_required
+    def trends_data():
+        ranges = {'24h': 24 * 3600, '7d': 7 * 86400, '30d': 30 * 86400}
+        selected = request.args.get('range', '24h')
+        if selected not in ranges:
+            abort(400)
+        now = int(time.time())
+        rows = db().execute(
+            'SELECT sample_at,user_count,online_count,candles_total,wax_total,season_candle_total,prestige_total '
+            'FROM admin_metric_samples WHERE sample_at>=? AND sample_at<=? ORDER BY sample_at',
+            (now - ranges[selected], now),
+        ).fetchall()
+        return jsonify({'range': selected, 'sample_interval_seconds': 300,
+                        'points': [dict(row) for row in rows]})
+
+    @app.post('/admin/maintenance')
+    @login_required
+    def maintenance():
+        enabled = request.form.get('enabled') == '1'
+        message = request.form.get('message', '').replace('\r\n', '\n').replace('\r', '\n').strip()
+        if len(message) > 512 or any(ord(char) < 32 and char not in '\n\t' for char in message):
+            flash('维护提示最多 512 个字符，且仅允许换行与制表符作为控制字符。', 'error')
+            return redirect(url_for('dashboard'))
+        path, current = maintenance_config()
+        updated = dict(current)
+        updated['maintenance_mode'] = enabled
+        updated['maintenance_msg'] = message
+        if updated == current:
+            flash('维护模式配置没有变化。', 'info')
+            return redirect(url_for('dashboard'))
+        lock_path = path.with_name(path.name + '.lock')
+        try:
+            with open(lock_path, 'a', encoding='utf-8') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                current = json.loads(path.read_text(encoding='utf-8'))
+                if not isinstance(current, dict) or not isinstance(current.get('maintenance_mode'), bool) or not isinstance(current.get('maintenance_msg'), str):
+                    raise ValueError('维护模式配置格式无效')
+                updated = dict(current)
+                updated['maintenance_mode'] = enabled
+                updated['maintenance_msg'] = message
+                if updated == current:
+                    flash('维护模式配置没有变化。', 'info')
+                    return redirect(url_for('dashboard'))
+                original, backup = write_maintenance_config(path, updated)
+                result = subprocess.run(['systemctl', 'restart', 'sky-xysky'], capture_output=True, timeout=30)
+                check = subprocess.run(['systemctl', 'is-active', '--quiet', 'sky-xysky'], capture_output=True, timeout=5) if result.returncode == 0 else None
+                if check is None or check.returncode != 0:
+                    fd, temporary = tempfile.mkstemp(prefix='.build-version-rollback-', dir=path.parent)
+                    try:
+                        os.fchmod(fd, path.stat().st_mode & 0o777)
+                        with os.fdopen(fd, 'wb') as output:
+                            output.write(original)
+                            output.flush()
+                            os.fsync(output.fileno())
+                        os.replace(temporary, path)
+                    finally:
+                        if os.path.exists(temporary):
+                            os.unlink(temporary)
+                    subprocess.run(['systemctl', 'restart', 'sky-xysky'], capture_output=True, timeout=30)
+                    raise RuntimeError('账号服务重启失败，维护模式配置已恢复。')
+        except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
+            app.logger.exception('更新客户端维护模式失败')
+            flash('维护模式保存失败，客户端状态未改变。', 'error')
+            return redirect(url_for('dashboard'))
+        app.logger.info('管理员更新客户端维护模式 enabled=%s backup=%s', enabled, backup.name)
+        flash('维护模式已启用；客户端下次检查版本时会进入维护提示。' if enabled else '维护模式已关闭；客户端下次检查版本时可继续进入游戏。', 'success')
+        return redirect(url_for('dashboard'))
+
+    @app.get('/admin/users')
+    @login_required
+    def users():
+        search = request.args.get('search', '').strip()[:120]
+        try:
+            page = max(1, int(request.args.get('page', '1')))
+        except ValueError:
+            page = 1
+        escaped = search.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+        pattern = f'%{escaped}%'
+        where = "WHERE u.user_id LIKE ? ESCAPE '\\' OR COALESCE(u.username, '') LIKE ? ESCAPE '\\'"
+        connection = db()
+        online_since = int(time.time()) - ONLINE_WINDOW_SECONDS
+        total = connection.execute(f'SELECT COUNT(*) FROM users u {where}', (pattern, pattern)).fetchone()[0]
+        pages = max(1, math.ceil(total / PAGE_SIZE))
+        page = min(page, pages)
+        rows = connection.execute(
+            'SELECT u.user_id, u.username, u.client_version, u.last_login, '
+            'CASE WHEN p.is_online = 1 AND p.last_seen >= ? THEN 1 ELSE 0 END AS is_online, '
+            'p.level_id, p.last_seen, c.candles, c.hearts, c.wax '
+            'FROM users u LEFT JOIN player_status p ON p.user_id=u.user_id '
+            'LEFT JOIN currency c ON c.user_id=u.user_id '
+            f'{where} ORDER BY COALESCE(u.last_login, 0) DESC LIMIT ? OFFSET ?',
+            (online_since, pattern, pattern, PAGE_SIZE, (page - 1) * PAGE_SIZE),
+        ).fetchall()
+        return render_template('users.html', users=rows, search=search, page=page, pages=pages, total=total)
+
+    @app.get('/admin/user/<user_id>')
+    @login_required
+    def user_detail(user_id):
+        if len(user_id) > 128:
+            abort(404)
+        connection = db()
+        online_since = int(time.time()) - ONLINE_WINDOW_SECONDS
+        user = connection.execute(
+            'SELECT u.user_id, u.username, u.email, u.device_name, u.client_version, '
+            'u.created_at, u.last_login, '
+            'CASE WHEN p.is_online = 1 AND p.last_seen >= ? THEN 1 ELSE 0 END AS is_online, '
+            'p.level_id, p.last_seen, c.candles, c.hearts, c.wax, c.season_candle, c.prestige '
+            'FROM users u LEFT JOIN player_status p ON p.user_id=u.user_id '
+            'LEFT JOIN currency c ON c.user_id=u.user_id WHERE u.user_id=?',
+            (online_since, user_id),
+        ).fetchone()
+        if user is None:
+            abort(404)
+        wings = wing_inventory(connection, user_id)
+        progress_kind = request.args.get('progress_kind', 'item')
+        progress_query = request.args.get('progress_query', '').strip()[:120]
+        progress_results = []
+        try:
+            progress_options_list = progress_options(progress_kind, progress_query)
+            if progress_options_list:
+                table = {'item': 'item_unlocks', 'world': 'world_unlocks', 'collectible': 'collectibles'}[progress_kind]
+                key = 'unlock_id' if progress_kind != 'collectible' else 'collectible_id'
+                columns = {
+                    'item': 'unlock_type,source,ack',
+                    'world': 'unlock_type,source,ack',
+                    'collectible': 'used,carrying,level,permanent_level',
+                }[progress_kind]
+                current_rows = {
+                    row[0]: row[1:]
+                    for row in connection.execute(f'SELECT {key},{columns} FROM {table} WHERE user_id=?', (user_id,)).fetchall()
+                }
+                for item in progress_options_list:
+                    row = current_rows.get(item['id'])
+                    item.update(
+                        current_row=row,
+                        record_hash=progress_record_hash(progress_kind, item['id'], row),
+                        unlocked=bool(row) if progress_kind != 'collectible' else False,
+                    )
+                    if progress_kind == 'collectible':
+                        item['level'] = row[2] if row else 0
+                        item['permanent_level'] = row[3] if row else 0
+                    progress_results.append(item)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            app.logger.exception('读取玩家进度选项失败 user_id=%s', user_id)
+            progress_results = []
+            flash('进度目录暂时不可用，请检查服务数据文件。', 'error')
+        counts = {}
+        for key, table in (('unlock_count', 'item_unlocks'), ('collectible_count', 'collectibles'),
+                           ('wing_count', 'wing_buffs'), ('friend_count', 'friendships')):
+            counts[key] = connection.execute(f'SELECT COUNT(*) FROM {table} WHERE user_id=?', (user_id,)).fetchone()[0]
+        infractions = connection.execute(
+            "SELECT id, reason, created_at, expires_at FROM infractions WHERE user_id=? "
+            "AND access_type='login' AND status='active' AND (expires_at IS NULL OR expires_at>?) ORDER BY created_at DESC",
+            (user_id, int(time.time())),
+        ).fetchall()
+        friends = connection.execute(
+            'SELECT f.friend_id, COALESCE(u.username, f.friend_id) AS username, f.custom_name, f.relationship_level, '
+            'f.abilities, f.hints, f.given, f.recvd, f.soft_deleted, f.blocked, f.created_at, '
+            '(SELECT COUNT(*) FROM free_gifts g WHERE (g.from_user_id=f.user_id AND g.to_user_id=f.friend_id) '
+            'OR (g.from_user_id=f.friend_id AND g.to_user_id=f.user_id)) AS gift_count '
+            'FROM friendships f LEFT JOIN users u ON u.user_id=f.friend_id WHERE f.user_id=? '
+            'ORDER BY f.soft_deleted, f.blocked, f.created_at DESC',
+            (user_id,),
+        ).fetchall()
+        devices = connection.execute(
+            'SELECT device_id, device_name, platform, os_version, install_source, created_at FROM devices '
+            'WHERE user_id=? ORDER BY created_at DESC',
+            (user_id,),
+        ).fetchall()
+        sessions = connection.execute(
+            'SELECT s.session_id, s.device_id, s.created_at, s.expires_at, d.device_name, d.platform '
+            'FROM sessions s LEFT JOIN devices d ON d.device_id=s.device_id WHERE s.user_id=? ORDER BY s.created_at DESC',
+            (user_id,),
+        ).fetchall()
+        outfit_row = connection.execute('SELECT outfit_data FROM outfits WHERE user_id=?', (user_id,)).fetchone()
+        outfit_raw = outfit_row['outfit_data'] if outfit_row else None
+        try:
+            outfit = json.loads(outfit_raw) if outfit_raw else None
+        except (ValueError, TypeError):
+            outfit = None
+        slots = ('body', 'wing', 'hair', 'mask', 'neck', 'feet', 'horn', 'face', 'prop', 'hat')
+        if not isinstance(outfit, dict) or not all(isinstance(outfit.get(slot), dict) and isinstance(outfit[slot].get('id'), int) for slot in slots):
+            outfit = None
+        outfit_hash = hashlib.sha256(outfit_raw.encode('utf-8')).hexdigest() if outfit else None
+        outfit_height = outfit.get('height') if isinstance(outfit, dict) else None
+        height_hash = hashlib.sha256(outfit_raw.encode('utf-8')).hexdigest() if outfit_raw else None
+        outfit_scale = outfit.get('scale') if isinstance(outfit, dict) else None
+        scale_hash = hashlib.sha256(outfit_raw.encode('utf-8')).hexdigest() if outfit_raw else None
+        audit_labels = {
+            'currency': '货币修改', 'item_grant': '物品发放', 'progress': '进度修改',
+            'unlock_all': '一键补齐进度', 'outfit': '装扮修改', 'height': '身高修改', 'scale': '体型修改',
+            'wings': '光翼修改', 'friendship': '好友关系', 'session_revoke': '会话失效',
+            'ban': '登录限制', 'unban': '解除限制', 'mail': '邮件发放', 'magic': '魔法发放',
+            'moderation': '内容审核',
+        }
+        audit_type = request.args.get('audit_type', '')
+        if audit_type and audit_type not in audit_labels:
+            abort(400)
+        try:
+            audit_page = max(1, int(request.args.get('audit_page', '1')))
+        except ValueError:
+            audit_page = 1
+        audit_where = 'WHERE user_id=?' + (' AND action=?' if audit_type else '')
+        audit_params = (user_id, audit_type) if audit_type else (user_id,)
+        audit_count = connection.execute('SELECT COUNT(*) FROM admin_audit_events ' + audit_where, audit_params).fetchone()[0]
+        audit_pages = max(1, math.ceil(audit_count / 50))
+        audit_page = min(audit_page, audit_pages)
+        audit_rows = connection.execute(
+            'SELECT event_id,actor,action,summary,details_json,created_at FROM admin_audit_events '
+            + audit_where + ' ORDER BY created_at DESC,event_id DESC LIMIT 50 OFFSET ?',
+            (*audit_params, (audit_page - 1) * 50),
+        ).fetchall()
+        timeline = []
+        for row in audit_rows:
+            event = dict(row)
+            try:
+                event['details'] = json.loads(event.pop('details_json'))
+            except (ValueError, TypeError):
+                event['details'] = {}
+            timeline.append(event)
+        return render_template('user.html', user=user, counts=counts, infractions=infractions, friends=friends, devices=devices,
+                               sessions=sessions, outfit=outfit, outfit_hash=outfit_hash, outfit_slots=slots, wings=wings,
+                               timeline=timeline, audit_types=tuple(audit_labels), audit_labels=audit_labels, audit_type=audit_type,
+                               audit_page=audit_page, audit_pages=audit_pages, audit_count=audit_count,
+                               outfit_height=outfit_height, height_hash=height_hash,
+                               outfit_scale=outfit_scale, scale_hash=scale_hash,
+                               progress_kind=progress_kind, progress_query=progress_query, progress_results=progress_results)
+
+    @app.post('/admin/user/<user_id>/progress')
+    @login_required
+    def update_user_progress(user_id):
+        if len(user_id) > 128:
+            abort(404)
+        kind = request.form.get('progress_kind', '')
+        progress_id = request.form.get('progress_id', '').strip()
+        action = request.form.get('action', '')
+        expected_hash = request.form.get('progress_hash', '')
+        if len(progress_id) > 256 or not progress_id or re.fullmatch(r'[0-9a-f]{64}', expected_hash) is None:
+            abort(400)
+        if kind not in ('item', 'world', 'collectible'):
+            abort(400)
+        try:
+            options = {item['id']: item for item in progress_options(kind, progress_id)}
+            option = options.get(progress_id)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            app.logger.exception('读取进度目录失败')
+            abort(503)
+        if option is None or action not in ('unlock', 'remove', 'save_collectible'):
+            abort(400)
+        if (kind == 'collectible') != (action == 'save_collectible'):
+            abort(400)
+        if kind != 'collectible' and action == 'save_collectible':
+            abort(400)
+        if kind == 'collectible':
+            try:
+                level = int(request.form['level'])
+                permanent_level = int(request.form['permanent_level'])
+            except (KeyError, ValueError):
+                abort(400)
+            maximum = option['max_level']
+            if not 0 <= level <= maximum or not 0 <= permanent_level <= maximum:
+                abort(400)
+        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
+        database = Path(app.config['DATABASE']).resolve()
+        table, key = {
+            'item': ('item_unlocks', 'unlock_id'),
+            'world': ('world_unlocks', 'unlock_id'),
+            'collectible': ('collectibles', 'collectible_id'),
+        }[kind]
+        columns = {
+            'item': 'unlock_type,source,ack',
+            'world': 'unlock_type,source,ack',
+            'collectible': 'used,carrying,level,permanent_level',
+        }[kind]
+        backup_name = None
+        try:
+            with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=5)) as writer, writer:
+                writer.execute('BEGIN IMMEDIATE')
+                if writer.execute('SELECT 1 FROM users WHERE user_id=?', (user_id,)).fetchone() is None:
+                    abort(404)
+                row = writer.execute(f'SELECT {columns} FROM {table} WHERE user_id=? AND {key}=?', (user_id, progress_id)).fetchone()
+                if not hmac.compare_digest(progress_record_hash(kind, progress_id, row), expected_hash):
+                    flash('玩家进度已发生变化，请刷新后重试。', 'error')
+                    return redirect(url_for('user_detail', user_id=user_id, progress_kind=kind, progress_query=progress_id))
+                if kind == 'item':
+                    if action == 'unlock':
+                        changed = writer.execute(
+                            "INSERT OR IGNORE INTO item_unlocks(user_id,unlock_id,unlock_type,source,ack) VALUES (?,?,'outfit','admin_panel',1)",
+                            (user_id, progress_id),
+                        ).rowcount
+                    else:
+                        changed = writer.execute('DELETE FROM item_unlocks WHERE user_id=? AND unlock_id=?',
+                                                 (user_id, progress_id)).rowcount
+                elif kind == 'world':
+                    if action == 'unlock':
+                        changed = writer.execute(
+                            'INSERT OR IGNORE INTO world_unlocks(user_id,unlock_id,unlock_type,source,ack) VALUES (?,?,?,\'status_service\',1)',
+                            (user_id, progress_id, option['unlock_type']),
+                        ).rowcount
+                    else:
+                        changed = writer.execute('DELETE FROM world_unlocks WHERE user_id=? AND unlock_id=?',
+                                                 (user_id, progress_id)).rowcount
+                elif row:
+                    changed = writer.execute(
+                        'UPDATE collectibles SET level=?,permanent_level=?,updated_at=? WHERE user_id=? AND collectible_id=?',
+                        (level, permanent_level, int(time.time()), user_id, progress_id),
+                    ).rowcount
+                else:
+                    changed = writer.execute(
+                        'INSERT INTO collectibles(user_id,collectible_id,level,permanent_level,updated_at) VALUES (?,?,?,?,?)',
+                        (user_id, progress_id, level, permanent_level, int(time.time())),
+                    ).rowcount
+                if changed:
+                    fd, backup_name = tempfile.mkstemp(prefix='sky-admin-progress-', suffix='.sqlite3', dir=database.parent)
+                    os.close(fd)
+                    try:
+                        with closing(sqlite3.connect(backup_name, timeout=5)) as backup:
+                            db().backup(backup)
+                            if backup.execute('PRAGMA quick_check').fetchall() != [('ok',)]:
+                                raise sqlite3.DatabaseError('玩家进度备份完整性检查失败')
+                        os.chmod(backup_name, 0o600)
+                    except (OSError, sqlite3.Error):
+                        Path(backup_name).unlink(missing_ok=True)
+                        raise
+                    insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'progress', '修改玩家进度',
+                                       {'kind': kind, 'progress_id': progress_id, 'action': action,
+                                        'level': level if kind == 'collectible' else None,
+                                        'permanent_level': permanent_level if kind == 'collectible' else None})
+        except (OSError, sqlite3.Error):
+            app.logger.exception('管理员修改玩家进度失败 user_id=%s kind=%s', user_id, kind)
+            flash('进度保存失败，未提交修改。请检查数据库和备份目录。', 'error')
+            return redirect(url_for('user_detail', user_id=user_id, progress_kind=kind, progress_query=progress_id))
+        app.logger.info('管理员修改玩家进度 user_id=%s kind=%s progress_id=%s action=%s changed=%d backup=%s',
+                        user_id, kind, progress_id, action, changed, backup_name)
+        flash('收藏品等级已保存。' if kind == 'collectible' else ('进度项已添加。' if action == 'unlock' and changed else '进度项已移除。' if changed else '玩家进度没有变化。'), 'success')
+        return redirect(url_for('user_detail', user_id=user_id, progress_kind=kind, progress_query=progress_id))
+
+    @app.post('/admin/user/<user_id>/height')
+    @login_required
+    def update_height(user_id):
+        if len(user_id) > 128:
+            abort(404)
+        try:
+            raw_height = request.form['height'].strip()
+            if len(raw_height) > 64:
+                abort(400)
+            height = float(raw_height)
+        except (KeyError, ValueError):
+            abort(400)
+        if not math.isfinite(height):
+            abort(400)
+        expected_hash = request.form.get('height_hash', '')
+        if re.fullmatch(r'[0-9a-f]{64}', expected_hash) is None:
+            abort(400)
+        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
+        database = Path(app.config['DATABASE'])
+        try:
+            with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=5)) as writer, writer:
+                writer.execute('BEGIN IMMEDIATE')
+                online = writer.execute('SELECT is_online,last_seen FROM player_status WHERE user_id=?', (user_id,)).fetchone()
+                if online and online[0] and online[1] >= int(time.time()) - ONLINE_WINDOW_SECONDS:
+                    flash('玩家当前在线。请先退出游戏后再修改身高，避免客户端旧外观覆盖后台设置。', 'error')
+                    return redirect(url_for('user_detail', user_id=user_id))
+                row = writer.execute('SELECT outfit_data FROM outfits WHERE user_id=?', (user_id,)).fetchone()
+                if not row or not row[0]:
+                    abort(404)
+                if not hmac.compare_digest(hashlib.sha256(row[0].encode('utf-8')).hexdigest(), expected_hash):
+                    flash('玩家外观数据已发生变化，请刷新后重新填写身高。', 'error')
+                    return redirect(url_for('user_detail', user_id=user_id))
+                outfit = json.loads(row[0])
+                if not isinstance(outfit, dict):
+                    abort(400)
+                if not isinstance(outfit.get('height'), (int, float)) or isinstance(outfit.get('height'), bool):
+                    abort(400)
+                outfit['height'] = height
+                fd, backup_name = tempfile.mkstemp(prefix='sky-admin-height-', suffix='.sqlite3', dir=database.parent)
+                os.close(fd)
+                try:
+                    with closing(sqlite3.connect(backup_name, timeout=5)) as backup:
+                        db().backup(backup)
+                        if backup.execute('PRAGMA quick_check').fetchall() != [('ok',)]:
+                            raise sqlite3.DatabaseError('身高修改备份完整性检查失败')
+                    os.chmod(backup_name, 0o600)
+                    changed = writer.execute(
+                        'UPDATE outfits SET outfit_data=?, updated_at=? WHERE user_id=?',
+                        (json.dumps(outfit, ensure_ascii=False, allow_nan=False), int(time.time()), user_id),
+                    ).rowcount
+                    if changed != 1:
+                        raise sqlite3.DatabaseError('身高更新目标行数异常')
+                    insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'height', '修改玩家身高', {'height': height})
+                except (OSError, sqlite3.Error, ValueError):
+                    Path(backup_name).unlink(missing_ok=True)
+                    raise
+        except (OSError, sqlite3.Error):
+            app.logger.exception('管理员更新玩家身高失败 user_id=%s', user_id)
+            flash('身高保存失败，未提交修改。请检查数据库与备份目录后重试。', 'error')
+            return redirect(url_for('user_detail', user_id=user_id))
+        app.logger.info('管理员更新玩家身高 user_id=%s height=%s backup=%s', user_id, height, Path(backup_name).name)
+        flash('身高已保存。客户端读取外观数据后会生效；请重新登录游戏查看。', 'success')
+        return redirect(url_for('user_detail', user_id=user_id))
+
+    @app.post('/admin/user/<user_id>/scale')
+    @login_required
+    def update_scale(user_id):
+        if len(user_id) > 128:
+            abort(404)
+        try:
+            raw_scale = request.form['scale'].strip()
+            if len(raw_scale) > 64:
+                abort(400)
+            scale = float(raw_scale)
+        except (KeyError, ValueError):
+            abort(400)
+        if not math.isfinite(scale) or not -0.09 <= scale <= 0.09:
+            abort(400)
+        expected_hash = request.form.get('scale_hash', '')
+        if re.fullmatch(r'[0-9a-f]{64}', expected_hash) is None:
+            abort(400)
+        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
+        database = Path(app.config['DATABASE'])
+        try:
+            with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=5)) as writer, writer:
+                writer.execute('BEGIN IMMEDIATE')
+                online = writer.execute('SELECT is_online,last_seen FROM player_status WHERE user_id=?', (user_id,)).fetchone()
+                if online and online[0] and online[1] >= int(time.time()) - ONLINE_WINDOW_SECONDS:
+                    flash('玩家当前在线。请先退出游戏后再修改体型，避免客户端旧外观覆盖后台设置。', 'error')
+                    return redirect(url_for('user_detail', user_id=user_id))
+                row = writer.execute('SELECT outfit_data FROM outfits WHERE user_id=?', (user_id,)).fetchone()
+                if not row or not row[0]:
+                    abort(404)
+                if not hmac.compare_digest(hashlib.sha256(row[0].encode('utf-8')).hexdigest(), expected_hash):
+                    flash('玩家外观数据已发生变化，请刷新后重新填写体型值。', 'error')
+                    return redirect(url_for('user_detail', user_id=user_id))
+                outfit = json.loads(row[0])
+                if not isinstance(outfit, dict):
+                    abort(400)
+                if not isinstance(outfit.get('scale'), (int, float)) or isinstance(outfit.get('scale'), bool):
+                    abort(400)
+                refreshversion = outfit.get('refreshversion', 0)
+                if not isinstance(refreshversion, int) or isinstance(refreshversion, bool):
+                    abort(400)
+                outfit['scale'] = scale
+                outfit['refreshversion'] = refreshversion + 1
+                fd, backup_name = tempfile.mkstemp(prefix='sky-admin-scale-', suffix='.sqlite3', dir=database.parent)
+                os.close(fd)
+                try:
+                    with closing(sqlite3.connect(backup_name, timeout=5)) as backup:
+                        db().backup(backup)
+                        if backup.execute('PRAGMA quick_check').fetchall() != [('ok',)]:
+                            raise sqlite3.DatabaseError('体型修改备份完整性检查失败')
+                    os.chmod(backup_name, 0o600)
+                    changed = writer.execute(
+                        'UPDATE outfits SET outfit_data=?, updated_at=? WHERE user_id=?',
+                        (json.dumps(outfit, ensure_ascii=False, allow_nan=False), int(time.time()), user_id),
+                    ).rowcount
+                    if changed != 1:
+                        raise sqlite3.DatabaseError('体型更新目标行数异常')
+                    insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'scale', '修改玩家体型', {'scale': scale})
+                except (OSError, sqlite3.Error, ValueError):
+                    Path(backup_name).unlink(missing_ok=True)
+                    raise
+        except (OSError, sqlite3.Error):
+            app.logger.exception('管理员更新玩家体型失败 user_id=%s', user_id)
+            flash('体型保存失败，未提交修改。请检查数据库与备份目录后重试。', 'error')
+            return redirect(url_for('user_detail', user_id=user_id))
+        app.logger.info('管理员更新玩家体型 user_id=%s scale=%s backup=%s', user_id, scale, Path(backup_name).name)
+        flash('体型值已保存；请重新登录游戏查看效果。', 'success')
+        return redirect(url_for('user_detail', user_id=user_id))
+
+    @app.post('/admin/user/<user_id>/friend/<friend_id>')
+    @login_required
+    def update_friend_relationship(user_id, friend_id):
+        action = request.form.get('action')
+        updates = {
+            'block': ('blocked', 1, '已屏蔽好友关系。'),
+            'unblock': ('blocked', 0, '已解除好友屏蔽。'),
+            'remove': ('soft_deleted', 1, '已移除好友关系。'),
+            'restore': ('soft_deleted', 0, '已恢复好友关系。'),
+        }
+        if len(user_id) > 128 or len(friend_id) > 128 or user_id == friend_id or action not in updates:
+            abort(400)
+        field, value, message = updates[action]
+        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
+        with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
+            writer.execute('BEGIN IMMEDIATE')
+            changed = writer.execute(
+                f'UPDATE friendships SET {field}=? WHERE (user_id=? AND friend_id=?) OR (user_id=? AND friend_id=?)',
+                (value, user_id, friend_id, friend_id, user_id),
+            ).rowcount
+            if changed:
+                for affected_user in dict.fromkeys((user_id, friend_id)):
+                    insert_admin_audit(writer, affected_user, app.config['ADMIN_USER'], 'friendship', '修改好友关系',
+                                       {'friend_id': friend_id if affected_user == user_id else user_id, 'action': action})
+        if not changed:
+            abort(404)
+        app.logger.info('管理员更新好友关系 user_id=%s action=%s', user_id, action)
+        flash(message, 'success')
+        return redirect(url_for('user_detail', user_id=user_id))
+
+    @app.post('/admin/user/<user_id>/session/<session_id>/revoke')
+    @login_required
+    def revoke_session(user_id, session_id):
+        if len(user_id) > 128 or len(session_id) > 128:
+            abort(404)
+        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
+        with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
+            writer.execute('BEGIN IMMEDIATE')
+            changed = writer.execute('DELETE FROM sessions WHERE user_id=? AND session_id=?', (user_id, session_id)).rowcount
+            if changed:
+                insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'session_revoke', '失效玩家会话')
+        if not changed:
+            abort(404)
+        app.logger.info('管理员失效玩家会话 user_id=%s', user_id)
+        flash('会话已失效，玩家下次请求需要重新登录。', 'success')
+        return redirect(url_for('user_detail', user_id=user_id))
+
+    @app.post('/admin/user/<user_id>/sessions/revoke')
+    @login_required
+    def revoke_all_sessions(user_id):
+        if len(user_id) > 128:
+            abort(404)
+        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
+        with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
+            writer.execute('BEGIN IMMEDIATE')
+            if writer.execute('SELECT 1 FROM users WHERE user_id=?', (user_id,)).fetchone() is None:
+                abort(404)
+            count = writer.execute('DELETE FROM sessions WHERE user_id=?', (user_id,)).rowcount
+            if count:
+                insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'session_revoke', '失效全部玩家会话', {'count': count})
+        app.logger.info('管理员失效全部玩家会话 user_id=%s count=%d', user_id, count)
+        flash(f'已失效 {count} 个会话。', 'success')
+        return redirect(url_for('user_detail', user_id=user_id))
+
+    def season_reload_markers():
+        try:
+            data = json.loads(Path(app.config['SEASON_RELOAD_STATE']).read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def season_reload_mtime(markers, name):
+        try:
+            return float(markers.get(name, 0))
+        except (TypeError, ValueError):
+            return 0
+
+    def record_season_reload(name, mtime):
+        markers = season_reload_markers()
+        markers[name] = mtime
+        state_path = Path(app.config['SEASON_RELOAD_STATE'])
+        try:
+            state_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            fd, temp = tempfile.mkstemp(prefix='.season-reload-', dir=state_path.parent)
+            try:
+                with os.fdopen(fd, 'w', encoding='utf-8') as output:
+                    json.dump(markers, output, ensure_ascii=False)
+                    output.flush()
+                    os.fsync(output.fileno())
+                os.chmod(temp, 0o600)
+                os.replace(temp, state_path)
+            finally:
+                if os.path.exists(temp):
+                    os.unlink(temp)
+        except OSError:
+            app.logger.warning('季节热重载标记写入失败')
+
+    def season_event_matches(doc, text, params):
+        if not isinstance(doc, dict) or not isinstance(doc.get('collections'), list):
+            return False
+        def flag(value):
+            return value is not False and str(value).lower() not in ('false', '0', 'no')
+        def find_collection(collection_id):
+            return next((item for item in doc['collections'] if item.get('id') == collection_id), None)
+        action = params.get('action')
+        if action == 'collection':
+            item = find_collection(params.get('collection'))
+            return item is not None and flag(item.get('enabled')) == (params.get('enabled') == 'true')
+        if action == 'event':
+            item = find_collection(params.get('collection'))
+            event = next((row for row in (item or {}).get('events') or [] if row.get('id') == params.get('selected')), None)
+            return event is not None and flag(event.get('enabled')) == (params.get('enabled') == 'true')
+        try:
+            target = next((item for item in season_editor.main_windows(text) if item['id'] == params.get('selected')), None)
+        except ValueError:
+            return False
+        if target is None:
+            return False
+        item = find_collection(target['owner'])
+        event = next((row for row in (item or {}).get('events') or [] if row.get('id') == target['id']), None)
+        if event is None:
+            return False
+        try:
+            actual = datetime.fromisoformat(str(event.get('at')))
+            if actual.tzinfo is None:
+                actual = actual.replace(tzinfo=timezone(timedelta(hours=8)))
+            same_start = int(actual.timestamp()) == int(target['start'].timestamp())
+            same_duration = int(event.get('duration')) == int(target['duration'])
+        except (TypeError, ValueError):
+            return False
+        same_enabled = flag(event.get('enabled')) == (target['enabled'] is not False)
+        return same_start and same_duration and same_enabled
+
+    @app.get('/admin/tasks/seasons')
+    @login_required
+    def seasons():
+        files = sorted(Path(app.config['EVENT_DIR']).glob('*.y*ml'))
+        collection_rows = []
+        main_seasons = []
+        versions = {}
+        selected_source = request.args.get('source', Path(app.config['SEASON_FILE']).name)
+        for path in files:
+            if path.name != selected_source:
+                continue
+            try:
+                text = path.read_text(encoding='utf-8')
+                versions[path.name] = hashlib.sha256(text.encode('utf-8')).hexdigest()
+                collection_rows = season_editor.collections(text)
+                if path.name == Path(app.config['SEASON_FILE']).name:
+                    main_seasons = season_editor.main_windows(text)
+            except (OSError, ValueError):
+                app.logger.exception('读取事件配置失败 file=%s', path.name)
+                flash(f'无法解析 {path.name}，请检查配置。', 'error')
+        now = datetime.now(timezone.utc)
+
+        def duration_label(minutes):
+            minutes = max(1, int(minutes))
+            if minutes % 1440 == 0:
+                return f'{minutes // 1440} 天'
+            if minutes >= 60:
+                return f'{minutes // 60} 小时 {minutes % 60} 分'
+            return f'{minutes} 分钟'
+
+        for item in main_seasons:
+            item['placeholder'] = item['start'].year <= 2001
+            if item['enabled'] is False or not item['collection_enabled']:
+                state = 'disabled'
+            elif item['placeholder']:
+                state = 'unset'
+            elif now < item['start']:
+                state = 'upcoming'
+            elif now >= item['end']:
+                state = 'ended'
+            else:
+                state = 'active'
+            item['state'] = state
+            item['active'] = state == 'active'
+            item['name'] = SEASON_NAMES.get(item['id'], item['id'])
+            item['duration_label'] = duration_label(item['duration'])
+            item['task_ready'] = bool(item['task_collection'] and item['task_collection_enabled'])
+            item['task_label'] = item['task_collection'] or '未关联任务集合'
+        priority = {'active': 0, 'upcoming': 1, 'ended': 2, 'disabled': 3, 'unset': 4}
+        main_seasons.sort(key=lambda item: (
+            priority[item['state']],
+            -item['start'].timestamp() if item['state'] in ('ended', 'disabled', 'unset') else item['start'].timestamp(),
+        ))
+        active_items = [item for item in main_seasons if item['state'] == 'active']
+        upcoming_items = [item for item in main_seasons if item['state'] == 'upcoming']
+        scheduled_items = [item for item in main_seasons if not item['placeholder']]
+        placeholder_items = [item for item in main_seasons if item['placeholder']]
+        collection_titles = {row['id']: row['title'] for row in collection_rows}
+        try:
+            status = subprocess.run(['systemctl', 'show', 'sky-xysky', '-p', 'ActiveEnterTimestamp', '--value'], capture_output=True, text=True, timeout=3, check=True).stdout.strip()
+            started = datetime.strptime(status, '%a %Y-%m-%d %H:%M:%S %Z').replace(tzinfo=timezone(timedelta(hours=8))).timestamp()
+            markers = season_reload_markers()
+            pending_restart = any(path.name in versions and path.stat().st_mtime > started
+                                  and path.stat().st_mtime > season_reload_mtime(markers, path.name) for path in files)
+        except (ValueError, OSError, subprocess.SubprocessError):
+            pending_restart = True
+        if selected_source not in {path.name for path in files}:
+            abort(404)
+        return render_template('seasons.html', event_files=[path.name for path in files], selected_source=selected_source,
+                               collections=collection_rows, main_seasons=main_seasons, scheduled_items=scheduled_items,
+                               placeholder_items=placeholder_items, active_items=active_items, upcoming_items=upcoming_items,
+                               pending_restart=pending_restart, config_hash=versions.get(selected_source),
+                               can_manage_main=selected_source == Path(app.config['SEASON_FILE']).name,
+                               collection_titles=collection_titles, season_names=SEASON_NAMES)
+
+    @app.get('/admin/seasons')
+    @login_required
+    def seasons_legacy():
+        source = request.args.get('source')
+        return redirect(url_for('seasons', source=source) if source else url_for('seasons'))
+
+    @app.post('/admin/seasons/preview')
+    @login_required
+    def season_preview():
+        source = request.form.get('source', Path(app.config['SEASON_FILE']).name)
+        path = (Path(app.config['EVENT_DIR']) / source).resolve()
+        if Path(source).name != source or not path.is_file() or path.parent != Path(app.config['EVENT_DIR']).resolve():
+            abort(404)
+        try:
+            text = path.read_text(encoding='utf-8')
+            digest = hashlib.sha256(text.encode()).hexdigest()
+            if not hmac.compare_digest(digest, request.form.get('config_hash', '')):
+                flash('配置已变化，请刷新后重试。', 'error')
+                return redirect(url_for('seasons'))
+            params = {key: request.form.get(key, '') for key in ('action', 'selected', 'start', 'end', 'collection', 'enabled')}
+            changed = season_editor.apply(text, **params)
+            diff = ''.join(difflib.unified_diff(text.splitlines(keepends=True), changed.splitlines(keepends=True), fromfile='当前配置', tofile='拟保存配置'))
+            params['source'] = source
+            return render_template('season_preview.html', diff=diff, params=params, config_hash=digest,
+                                   season_name=SEASON_NAMES.get(params.get('selected'), params.get('selected')))
+        except (OSError, ValueError) as exc:
+            flash(str(exc), 'error')
+            return redirect(url_for('seasons'))
+
+    @app.post('/admin/seasons/save')
+    @login_required
+    def season_save():
+        source = request.form.get('source', Path(app.config['SEASON_FILE']).name)
+        path = (Path(app.config['EVENT_DIR']) / source).resolve()
+        if Path(source).name != source or not path.is_file() or path.parent != Path(app.config['EVENT_DIR']).resolve():
+            abort(404)
+        params = {key: request.form.get(key, '') for key in ('action', 'selected', 'start', 'end', 'collection', 'enabled')}
+        try:
+            with open(str(path) + '.lock', 'a', encoding='utf-8') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                text = path.read_text(encoding='utf-8')
+                if not hmac.compare_digest(hashlib.sha256(text.encode()).hexdigest(), request.form.get('config_hash', '')):
+                    flash('配置已变化，请重新预览。', 'error')
+                    return redirect(url_for('seasons'))
+                updated = season_editor.apply(text, **params)
+                if updated == text:
+                    flash('配置没有变化。')
+                    return redirect(url_for('seasons'))
+                backup = path.parent / (path.name + '.backup.' + uuid.uuid4().hex)
+                fd = os.open(backup, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                with os.fdopen(fd, 'w', encoding='utf-8') as output:
+                    output.write(text)
+                    output.flush()
+                    os.fsync(output.fileno())
+                fd, temp = tempfile.mkstemp(prefix='.season-', dir=path.parent)
+                try:
+                    os.fchmod(fd, path.stat().st_mode & 0o777)
+                    with os.fdopen(fd, 'w', encoding='utf-8') as output:
+                        output.write(updated)
+                        output.flush()
+                        os.fsync(output.fileno())
+                    os.replace(temp, path)
+                finally:
+                    if os.path.exists(temp):
+                        os.unlink(temp)
+            reload_ok = False
+            reload_error = None
+            try:
+                official_call('event-reload', {}, timeout=15)
+                event_data = official_call('event', {}, timeout=15)
+                reload_ok = season_event_matches(event_data.get('doc') or {}, updated, params)
+            except RuntimeError as exc:
+                reload_error = str(exc)
+            if reload_ok:
+                record_season_reload(path.name, path.stat().st_mtime)
+                app.logger.info('管理员修改季节排期 action=%s selected=%s backup=%s reload_ok=True', params['action'], params['selected'], backup.name)
+                flash('配置已保存并备份，事件引擎已热重载，无需重启账号服务。', 'success')
+            else:
+                restart_ok = False
+                try:
+                    result = subprocess.run(['systemctl', 'restart', 'sky-xysky'], capture_output=True, timeout=190)
+                    check = subprocess.run(['systemctl', 'is-active', '--quiet', 'sky-xysky'], capture_output=True, timeout=5) if result.returncode == 0 else None
+                    restart_ok = check is not None and check.returncode == 0
+                except (OSError, subprocess.TimeoutExpired):
+                    app.logger.exception('季节配置已保存，但账号服务重载出错')
+                app.logger.info('管理员修改季节排期 action=%s selected=%s backup=%s reload_ok=False restart_ok=%s reload_error=%s', params['action'], params['selected'], backup.name, restart_ok, reload_error)
+                if restart_ok:
+                    flash('热重载校验未通过，已重启账号服务并加载新季节。', 'success')
+                else:
+                    flash('配置已保存并备份，但热重载和账号服务重启均失败，客户端仍使用旧季节。', 'error')
+        except (OSError, ValueError) as exc:
+            app.logger.error('季节配置保存失败: %s', type(exc).__name__)
+            flash('季节配置保存失败，请检查配置及权限。', 'error')
+        return redirect(url_for('seasons'))
+
+    @app.route('/admin/items', methods=['GET', 'POST'])
+    @login_required
+    def items():
+        try:
+            with open(app.config['ITEM_CATALOG'], encoding='utf-8') as f:
+                catalog = json.load(f)
+        except (OSError, ValueError):
+            return '物品目录暂时不可用。', 503
+        if request.method == 'POST' and request.form.get('action') == 'new_player_bundle':
+            enabled_value = request.form.get('enabled')
+            if enabled_value not in (None, '1'):
+                abort(400)
+            enabled = enabled_value == '1'
+            try:
+                candidates = unlock_candidates()
+                by_name = {item.get('name'): item for item in catalog if isinstance(item, dict)}
+                if enabled and (by_name.get('CharSkyKid_Hair_AP05Director_01', {}).get('id') != WHITEBIRD_HAIR_ID
+                                or by_name.get('CharSkyKid_Mask_AP05Musician_01', {}).get('id') != WHITEBIRD_MASK_ID):
+                    raise ValueError('白鸟毕业装扮与当前客户端物品目录不匹配')
+                path = Path(app.config['DATABASE']).resolve().as_uri()
+                with closing(sqlite3.connect(f'{path}?mode=rw', uri=True, timeout=5)) as writer, writer:
+                    writer.execute('BEGIN IMMEDIATE')
+                    for table in ('items', 'world', 'wings', 'collectibles'):
+                        writer.execute(f'DELETE FROM new_player_bundle_{table}')
+                    writer.executemany('INSERT INTO new_player_bundle_items(unlock_id) VALUES (?)', ((name,) for name in candidates['items']))
+                    writer.executemany('INSERT INTO new_player_bundle_world(unlock_id,unlock_type) VALUES (?,?)', dict.fromkeys(tuple(row) for row in candidates['world']))
+                    writer.executemany('INSERT INTO new_player_bundle_wings(name) VALUES (?)', ((name,) for name in candidates['wings']))
+                    writer.executemany('INSERT INTO new_player_bundle_collectibles(collectible_id,max_level) VALUES (?,?)', candidates['collects'])
+                    writer.execute('UPDATE new_player_bundle_settings SET enabled=? WHERE id=1', (int(enabled),))
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, sqlite3.Error):
+                app.logger.exception('保存新注册玩家满级白鸟套开关失败')
+                flash('保存失败：检查数据库及白鸟毕业装扮目录。', 'error')
+                return redirect(url_for('items'))
+            app.logger.info('管理员修改新注册玩家满级白鸟套开关 enabled=%s', enabled)
+            flash('新注册玩家满级白鸟套已开启。' if enabled else '新注册玩家满级白鸟套已关闭。', 'success')
+            return redirect(url_for('items'))
+        if request.method == 'POST':
+            user_id = request.form.get('user_id', '').strip()
+            item_name = request.form.get('item', '').strip()
+            selected = next((item for item in catalog if item.get('name') == item_name), None)
+            if len(user_id) > 128 or selected is None:
+                abort(400)
+            path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
+            with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
+                writer.execute('BEGIN IMMEDIATE')
+                if writer.execute('SELECT 1 FROM users WHERE user_id=?', (user_id,)).fetchone() is None:
+                    flash('玩家不存在。', 'error')
+                    return redirect(url_for('items'))
+                changed = writer.execute(
+                    "INSERT OR IGNORE INTO item_unlocks(user_id, unlock_id, unlock_type, source, ack) VALUES (?, ?, 'outfit', 'admin_panel', 1)",
+                    (user_id, item_name),
+                ).rowcount
+                if changed:
+                    insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'item_grant', '发放装扮', {'item': item_name})
+            app.logger.info('管理员发放装扮 user_id=%s item=%s inserted=%d', user_id, item_name, changed)
+            flash('装扮解锁记录已添加。' if changed else '玩家已有该解锁记录。', 'success')
+            return redirect(url_for('items'))
+        query = request.args.get('search', '').strip()[:120]
+        rows = [item for item in catalog if query and query.casefold() in (str(item.get('name', '')) + str(item.get('id', ''))).casefold()][:100]
+        bundle_enabled = db().execute('SELECT enabled FROM new_player_bundle_settings WHERE id=1').fetchone()[0]
+        return render_template('items.html', items=rows, search=query, user_id=request.args.get('user_id', '')[:128], bundle_enabled=bool(bundle_enabled))
+
+    @app.post('/admin/user/<user_id>/apply_unlocks')
+    @login_required
+    def apply_unlocks(user_id):
+        if len(user_id) > 128:
+            abort(404)
+        if request.form.get('confirm') != 'yes':
+            flash('请先勾选确认，再执行一键解锁。', 'error')
+            return redirect(url_for('user_detail', user_id=user_id))
+        try:
+            candidates = unlock_candidates()
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            app.logger.exception('读取解锁配置失败')
+            flash('解锁配置暂时不可用，请检查数据文件。', 'error')
+            return redirect(url_for('user_detail', user_id=user_id))
+        now = int(time.time())
+        database = Path(app.config['DATABASE']).resolve()
+        path = database.as_uri()
+        backup_name = None
+        try:
+            with closing(sqlite3.connect(f'{path}?mode=rw', uri=True, timeout=5)) as writer, writer:
+                # 保留写锁，但避免未提交页溢写阻塞独立只读连接备份原始快照。
+                writer.execute('PRAGMA cache_spill=OFF')
+                writer.execute('BEGIN IMMEDIATE')
+                if writer.execute('SELECT 1 FROM users WHERE user_id=?', (user_id,)).fetchone() is None:
+                    abort(404)
+                changed = writer.executemany(
+                    "INSERT INTO item_unlocks(user_id,unlock_id,unlock_type,source,ack,unlocked_at) VALUES (?,?,'outfit','spirit_unlock',1,?) "
+                    'ON CONFLICT(user_id,unlock_id) DO NOTHING',
+                    ((user_id, name, now) for name in candidates['items']),
+                ).rowcount
+                changed += writer.executemany(
+                    "INSERT INTO world_unlocks(user_id,unlock_id,unlock_type,source,ack,unlocked_at) VALUES (?,?,?,'status_service',1,?) "
+                    'ON CONFLICT(user_id,unlock_id) DO NOTHING',
+                    ((user_id, name, kind, now) for name, kind in candidates['world']),
+                ).rowcount
+                changed += writer.executemany(
+                    'INSERT INTO wing_buffs(user_id,name,collected,deposited,deposit_id,last_conversion,collected_at) VALUES (?,?,1,0,0,?,?) '
+                    'ON CONFLICT(user_id,name) DO NOTHING',
+                    ((user_id, name, now, now) for name in candidates['wings']),
+                ).rowcount
+                changed += writer.executemany(
+                    'INSERT INTO collectibles(user_id,collectible_id,used,carrying,level,permanent_level,updated_at) VALUES (?,?,0,0,?,?,?) '
+                    'ON CONFLICT(user_id,collectible_id) DO UPDATE SET '
+                    'level=MAX(COALESCE(collectibles.level,0),excluded.level), '
+                    'permanent_level=MAX(COALESCE(collectibles.permanent_level,0),excluded.permanent_level) '
+                    'WHERE COALESCE(collectibles.level,0)<excluded.level '
+                    'OR COALESCE(collectibles.permanent_level,0)<excluded.permanent_level',
+                    ((user_id, name, level, level, now) for name, level in candidates['collects']),
+                ).rowcount
+                if not changed:
+                    writer.rollback()
+                else:
+                    fd, backup_name = tempfile.mkstemp(prefix='sky-admin-unlock-', suffix='.sqlite3', dir=database.parent)
+                    os.close(fd)
+                    try:
+                        with closing(sqlite3.connect(backup_name, timeout=5)) as backup:
+                            db().backup(backup)
+                            if backup.execute('PRAGMA quick_check').fetchall() != [('ok',)]:
+                                raise sqlite3.DatabaseError('解锁备份完整性检查失败')
+                    except (OSError, sqlite3.Error):
+                        Path(backup_name).unlink(missing_ok=True)
+                        raise
+                    insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'unlock_all', '一键补齐玩家预设进度', {'changed': changed})
+        except (OSError, sqlite3.Error):
+            app.logger.exception('管理员一键解锁物品进度失败 user_id=%s', user_id)
+            flash('一键解锁失败，未提交修改。请检查数据库和备份目录后重试。', 'error')
+            return redirect(url_for('user_detail', user_id=user_id))
+        app.logger.info('管理员一键解锁物品进度 user_id=%s changed=%d backup=%s', user_id, changed, backup_name)
+        if changed:
+            flash(f'物品进度已写入，共补齐或提升 {changed} 条记录。请重新登录游戏查看。', 'success')
+        else:
+            flash('当前玩家已拥有预设中的进度，无需重复解锁。', 'success')
+        return redirect(url_for('user_detail', user_id=user_id))
+
+    @app.post('/admin/user/<user_id>/outfit')
+    @login_required
+    def update_outfit(user_id):
+        slots = ('body', 'wing', 'hair', 'mask', 'neck', 'feet', 'horn', 'face', 'prop', 'hat')
+        if len(user_id) > 128:
+            abort(404)
+        try:
+            ids = {slot: int(request.form[slot]) for slot in slots}
+            with open(app.config['ITEM_CATALOG'], encoding='utf-8') as f:
+                catalog = json.load(f)
+        except (KeyError, ValueError, OSError):
+            abort(400)
+        allowed = {(item['type'], item['id']) for item in catalog if isinstance(item, dict) and 'type' in item and 'id' in item}
+        if any((slot, value) not in allowed for slot, value in ids.items()):
+            flash('装扮 ID 与对应槽位不匹配，请使用当前版本物品目录中的 ID。', 'error')
+            return redirect(url_for('user_detail', user_id=user_id))
+        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
+        with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
+            writer.execute('BEGIN IMMEDIATE')
+            row = writer.execute('SELECT outfit_data FROM outfits WHERE user_id=?', (user_id,)).fetchone()
+            if not row or not row[0]:
+                abort(404)
+            if not hmac.compare_digest(hashlib.sha256(row[0].encode('utf-8')).hexdigest(), request.form.get('outfit_hash', '')):
+                flash('玩家装扮已发生变化，请刷新后重新填写。', 'error')
+                return redirect(url_for('user_detail', user_id=user_id))
+            outfit = json.loads(row[0])
+            if not isinstance(outfit, dict) or not all(isinstance(outfit.get(slot), dict) for slot in slots):
+                abort(400)
+            for slot, value in ids.items():
+                outfit[slot]['id'] = value
+            writer.execute('UPDATE outfits SET outfit_data=?, updated_at=? WHERE user_id=?', (json.dumps(outfit, ensure_ascii=False), int(time.time()), user_id))
+            insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'outfit', '修改玩家装扮', {'slots': list(slots)})
+        app.logger.info('管理员更新玩家装扮 user_id=%s', user_id)
+        flash('装扮已写入；请重新登录确认，物品拥有状态不会自动变更。', 'success')
+        return redirect(url_for('user_detail', user_id=user_id))
+
+    @app.post('/admin/user/<user_id>/wings')
+    @login_required
+    def update_wings(user_id):
+        if len(user_id) > 128:
+            abort(404)
+        try:
+            count = int(request.form['wing_count'])
+        except (KeyError, ValueError):
+            abort(400)
+        expected_hash = request.form.get('wing_hash', '')
+        if count < 0 or re.fullmatch(r'[0-9a-f]{64}', expected_hash) is None:
+            abort(400)
+        path = Path(app.config['DATABASE']).resolve().as_uri()
+        with closing(sqlite3.connect(f'{path}?mode=rw', uri=True, timeout=5)) as writer, writer:
+            writer.execute('BEGIN IMMEDIATE')
+            if writer.execute('SELECT 1 FROM users WHERE user_id=?', (user_id,)).fetchone() is None:
+                abort(404)
+            wings = wing_inventory(writer, user_id)
+            if not hmac.compare_digest(wings['hash'], expected_hash):
+                flash('玩家光翼已发生变化，请刷新后重新填写。', 'error')
+                return redirect(url_for('user_detail', user_id=user_id))
+            if count > wings['maximum']:
+                flash(f"光翼数量须在 0 至 {wings['maximum']} 之间。", 'error')
+                return redirect(url_for('user_detail', user_id=user_id))
+            current = wings['count']
+            if count < current:
+                names = sorted(wings['active'], key=lambda name: (name.startswith('s_'), name))[:current - count]
+                writer.executemany('UPDATE wing_buffs SET collected=0 WHERE user_id=? AND name=?',
+                                   ((user_id, name) for name in names))
+            elif count > current:
+                names = sorted(wings['available'] - wings['active'],
+                               key=lambda name: (name not in wings['existing'], name))[:count - current]
+                now = int(time.time())
+                writer.executemany(
+                    'INSERT INTO wing_buffs(user_id,name,collected,deposited,deposit_id,last_conversion,collected_at) '
+                    'VALUES (?,?,1,0,0,?,?) ON CONFLICT(user_id,name) DO UPDATE SET collected=1,collected_at=excluded.collected_at',
+                    ((user_id, name, now, now) for name in names),
+                )
+            if count != current:
+                insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'wings', '修改玩家光翼数量', {'previous': current, 'current': count})
+        app.logger.info('管理员更新玩家光翼 user_id=%s previous=%d current=%d', user_id, current, count)
+        flash(f'光翼数量已保存为 {count}。请退出游戏后重新登录查看；若游戏仍显示旧值，请刷新账号服务缓存。', 'success')
+        return redirect(url_for('user_detail', user_id=user_id))
+
+    @app.post('/admin/user/<user_id>/currency')
+    @login_required
+    def update_currency(user_id):
+        fields = ('candles', 'hearts', 'wax', 'season_candle', 'prestige')
+        if len(user_id) > 128:
+            abort(404)
+        try:
+            values = [int(request.form[field]) for field in fields]
+            previous = [int(request.form['old_' + field]) for field in fields]
+        except (KeyError, ValueError):
+            abort(400)
+        if any(value < 0 or value > 2_147_483_647 for value in values + previous):
+            abort(400)
+        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
+        with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
+            writer.execute('BEGIN IMMEDIATE')
+            row = writer.execute('SELECT candles, hearts, wax, season_candle, prestige FROM currency WHERE user_id=?', (user_id,)).fetchone()
+            if row is None:
+                abort(404)
+            if list(row) != previous:
+                flash('玩家货币已发生变化，请刷新后重新填写。', 'error')
+                return redirect(url_for('user_detail', user_id=user_id))
+            writer.execute('UPDATE currency SET candles=?, hearts=?, wax=?, season_candle=?, prestige=?, updated_at=? WHERE user_id=?',
+                           (*values, int(time.time()), user_id))
+            changes = {field: {'previous': old, 'current': new} for field, old, new in zip(fields, previous, values) if old != new}
+            if changes:
+                insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'currency', '修改玩家货币', changes)
+        app.logger.info('管理员更新玩家货币 user_id=%s', user_id)
+        flash('货币已写入数据库。游戏服务缓存可能保留旧值，服务重启后才能确认生效。', 'success')
+        return redirect(url_for('user_detail', user_id=user_id))
+
+    @app.post('/admin/user/<user_id>/ban')
+    @login_required
+    def ban_user(user_id):
+        reason = request.form.get('reason', '').strip()
+        try:
+            hours = int(request.form.get('hours', '0'))
+        except ValueError:
+            hours = 0
+        if len(user_id) > 128 or not reason or len(reason) > 200 or not 1 <= hours <= 8760:
+            abort(400)
+        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
+        with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
+            writer.execute('BEGIN IMMEDIATE')
+            if writer.execute('SELECT 1 FROM users WHERE user_id=?', (user_id,)).fetchone() is None:
+                abort(404)
+            expires_at = int(time.time()) + hours * 3600
+            writer.execute(
+                "INSERT INTO infractions (user_id, infraction_type, reason, status, expires_at, access_type, client_reason, total_points) "
+                "VALUES (?, 'ban', ?, 'active', ?, 'login', ?, 0)",
+                (user_id, reason, expires_at, reason),
+            )
+            insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'ban', '设置登录限制', {'hours': hours, 'expires_at': expires_at})
+        app.logger.info('管理员设置登录限制 user_id=%s duration_hours=%d', user_id, hours)
+        flash('登录限制已写入；现有连接是否立即断开取决于游戏服务。', 'success')
+        return redirect(url_for('user_detail', user_id=user_id))
+
+    @app.post('/admin/user/<user_id>/unban/<int:infraction_id>')
+    @login_required
+    def unban_user(user_id, infraction_id):
+        if len(user_id) > 128:
+            abort(404)
+        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
+        with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
+            writer.execute('BEGIN IMMEDIATE')
+            changed = writer.execute(
+                "UPDATE infractions SET status='revoked' WHERE id=? AND user_id=? AND access_type='login' AND status='active'",
+                (infraction_id, user_id),
+            ).rowcount
+            if changed:
+                insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'unban', '解除登录限制', {'infraction_id': infraction_id})
+        if not changed:
+            abort(404)
+        app.logger.info('管理员解除登录限制 user_id=%s infraction_id=%d', user_id, infraction_id)
+        flash('登录限制已解除；如客户端仍被限制，请重新登录。', 'success')
+        return redirect(url_for('user_detail', user_id=user_id))
+
+    magic_broadcast_signer = URLSafeTimedSerializer(app.secret_key, salt='xysky-magic-mail-preview')
+
+    def magic_catalog():
+        with open(app.config['CONSUMABLE_DEFS'], encoding='utf-8') as source:
+            definitions = json.load(source)['get_consumable_defs']
+        spells = [item for item in definitions if isinstance(item, dict)
+                  and item.get('category') == 'spell' and type(item.get('id')) is int
+                  and isinstance(item.get('name'), str) and item['name']]
+        if not spells:
+            raise ValueError('魔法道具定义为空')
+        with open(app.config['LOCALIZABLE_STRINGS'], encoding='utf-8') as source:
+            text = source.read()
+        localized = {
+            key: json.loads('"' + value + '"')
+            for key, value in re.findall(r'^\s*"consumable_name_([^" ]+)"\s*=\s*"((?:\\.|[^"\\])*)";', text, re.M)
+        }
+        fallback = {
+            'hairtint_amaranthpink': '苋红粉染发剂', 'hairtint_aquamarine': '海蓝染发剂',
+            'hairtint_black': '黑色染发剂', 'hairtint_blue': '淡蓝染发剂', 'hairtint_cerulean': '天蓝染发剂',
+            'hairtint_cyan': '青色染发剂', 'hairtint_green': '绿色染发剂', 'hairtint_magenta': '桃红染发剂',
+            'hairtint_mayablue': '玛雅蓝染发剂', 'hairtint_orange': '橙色染发剂', 'hairtint_pink': '粉色染发剂',
+            'hairtint_psblue': 'PS蓝染发剂', 'hairtint_purple': '紫色染发剂', 'hairtint_red': '红色染发剂',
+            'hairtint_slate': '石板灰染发剂', 'hairtint_softgreen': '柔绿色染发剂',
+            'hairtint_softorange': '柔橙色染发剂', 'hairtint_softred': '柔红色染发剂',
+            'hairtint_twitchroyal': 'Twitch皇家紫染发剂', 'hairtint_yellow': '黄色染发剂',
+            'message_sunflower': '向日葵留言纸船', 'message_vgflower': 'Vgflower留言纸船',
+            'personality_message_boat': '个性留言纸船', 'trail_psblue': 'PS蓝尾迹', 'trail_pscircle': 'PS圆形尾迹',
+            'trail_pscross': 'PS十字尾迹', 'trail_pssquare': 'PS方形尾迹', 'trail_pstriangle': 'PS三角尾迹',
+            'trail_twitchroyal': 'Twitch皇家紫尾迹', 'trail_twitchtgc': 'Twitch TGC蓝尾迹'
+        }
+        for item in spells:
+            item['display_name'] = localized.get(item['name'], fallback.get(item['name'], item['name']))
+        return spells
+
+    @app.route('/admin/magic', methods=['GET', 'POST'])
+    @login_required
+    def magic_mail():
+        try:
+            spells = magic_catalog()
+        except (OSError, ValueError, KeyError, TypeError):
+            app.logger.exception('读取魔法道具定义失败')
+            abort(503)
+        spell_by_id = {str(item['id']): item for item in spells}
+        if request.method == 'GET':
+            return render_template('magic.html', spells=spells, count=db().execute('SELECT COUNT(*) FROM users').fetchone()[0],
+                                   subject='', body='', days=30, quantity=1)
+
+        action = request.form.get('action')
+        if action not in ('send_one', 'preview_all', 'send_all'):
+            abort(400)
+        spell = spell_by_id.get(request.form.get('spell_id', ''))
+        subject = request.form.get('subject', '').strip()
+        body = request.form.get('body', '').replace('\r\n', '\n').replace('\r', '\n').strip()
+        recipient = request.form.get('recipient', '').strip()
+        try:
+            quantity = int(request.form.get('quantity', ''))
+            days = int(request.form.get('days', ''))
+        except ValueError:
+            quantity = days = 0
+        valid = (spell is not None and 1 <= quantity <= 999 and 1 <= days <= 365
+                 and bool(subject) and len(subject) <= 120 and bool(body) and len(body) <= 4000)
+        if action == 'send_one':
+            valid = valid and bool(recipient) and len(recipient) <= 128
+        if not valid:
+            if action == 'send_all':
+                abort(400)
+            flash('请填写有效的收件人、魔法道具、数量、标题、正文和有效期。', 'error')
+            return render_template('magic.html', spells=spells,
+                                   count=db().execute('SELECT COUNT(*) FROM users').fetchone()[0],
+                                   subject=subject, body=body, days=days or request.form.get('days', ''),
+                                   quantity=quantity or request.form.get('quantity', 1), recipient=recipient), 400
+        if action == 'preview_all':
+            recipient = ''
+
+        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
+        now = int(time.time())
+        expires_at = now + days * 86400
+        content = hashlib.sha256(json.dumps([session['csrf_token'], recipient, spell['id'], quantity,
+                                             subject, body, days], ensure_ascii=False).encode()).hexdigest()
+
+        if action == 'send_one':
+            with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
+                writer.execute('BEGIN IMMEDIATE')
+                if writer.execute('SELECT 1 FROM users WHERE user_id=?', (recipient,)).fetchone() is None:
+                    flash('找不到该玩家，邮件未发送。', 'error')
+                    return redirect(url_for('magic_mail'))
+                writer.execute(
+                    'INSERT INTO consumables (user_id, consumable_id, quantity, cooldown_until, updated_at) '
+                    'VALUES (?, ?, ?, 0, ?) ON CONFLICT(user_id, consumable_id) DO UPDATE SET '
+                    'quantity=consumables.quantity + excluded.quantity, updated_at=excluded.updated_at',
+                    (recipient, spell['id'], quantity, now),
+                )
+                writer.execute(
+                    'INSERT INTO messages (message_id, to_user_id, from_user_id, message_type, subject, body, '
+                    "attachments, properties, sent_at, expires_at) VALUES (?, ?, 'system', 'update', ?, ?, '[]', '{}', ?, ?)",
+                    (str(uuid.uuid4()), recipient, subject, body, now, expires_at),
+                )
+                insert_admin_audit(writer, recipient, app.config['ADMIN_USER'], 'magic', '发放魔法并发送通知',
+                                   {'spell_id': spell['id'], 'quantity': quantity})
+            app.logger.info('管理员直接发放魔法并发送通知 user_id=%s spell_id=%d quantity=%d', recipient, spell['id'], quantity)
+            flash(f'已向玩家 {recipient} 发放 {spell["name"]} × {quantity}，并发送通知邮件。', 'success')
+            return redirect(url_for('magic_mail'))
+
+        if action == 'preview_all':
+            recipients, roster = broadcast_recipients(db())
+            if not recipients:
+                flash('当前没有收件人，无法预览发送。', 'error')
+                return render_template('magic.html', spells=spells, count=0, subject=subject, body=body,
+                                       days=days, quantity=quantity, selected_spell=spell['id']), 409
+            preview = magic_broadcast_signer.dumps([str(uuid.uuid4()), content, roster])
+            return render_template('magic.html', spells=spells, count=len(recipients), subject=subject, body=body,
+                                   days=days, quantity=quantity, selected_spell=spell['id'], preview=preview)
+
+        try:
+            batch_id, expected_content, expected_roster = magic_broadcast_signer.loads(
+                request.form.get('preview', ''), max_age=900)
+        except BadSignature:
+            flash('预览无效或已过期，请重新预览。', 'error')
+            return redirect(url_for('magic_mail'))
+        if not hmac.compare_digest(content, expected_content):
+            abort(400)
+        batch = uuid.UUID(batch_id)
+        with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
+            writer.execute('BEGIN IMMEDIATE')
+            recipients, roster = broadcast_recipients(writer)
+            if roster != expected_roster or not recipients:
+                flash('收件名单已变化或没有收件人，请重新预览。', 'error')
+                return render_template('magic.html', spells=spells, count=len(recipients), subject=subject,
+                                       body=body, days=days, quantity=quantity, selected_spell=spell['id']), 409
+            delivered = 0
+            for user_id in recipients:
+                inserted = writer.execute(
+                    "INSERT INTO messages (message_id, to_user_id, from_user_id, message_type, subject, body, attachments, properties, sent_at, expires_at) "
+                    "VALUES (?, ?, 'system', 'update', ?, ?, '[]', '{}', ?, ?) ON CONFLICT(message_id) DO NOTHING",
+                    (str(uuid.uuid5(batch, user_id)), user_id, subject, body, now, expires_at),
+                ).rowcount
+                if inserted:
+                    writer.execute(
+                        'INSERT INTO consumables (user_id, consumable_id, quantity, cooldown_until, updated_at) '
+                        'VALUES (?, ?, ?, 0, ?) ON CONFLICT(user_id, consumable_id) DO UPDATE SET '
+                        'quantity=consumables.quantity + excluded.quantity, updated_at=excluded.updated_at',
+                        (user_id, spell['id'], quantity, now),
+                    )
+                    insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'magic', '全服发放魔法并发送通知',
+                                       {'spell_id': spell['id'], 'quantity': quantity})
+                    delivered += inserted
+        if delivered:
+            app.logger.info('管理员全服直接发放魔法并发送通知 batch=%s spell_id=%d quantity=%d count=%d',
+                            batch, spell['id'], quantity, delivered)
+            flash(f'已向 {delivered} 位玩家发放 {spell["name"]} × {quantity}，并发送通知邮件。', 'success')
+        else:
+            flash('该批魔法邮件已经投递，未重复发送。', 'info')
+        return redirect(url_for('magic_mail'))
+
+    @app.route('/admin/mail', methods=['GET', 'POST'])
+    @login_required
+    def mail():
+        connection = db()
+        if request.method == 'POST':
+            recipient = request.form.get('recipient', '').strip()
+            subject = request.form.get('subject', '').strip()
+            body = request.form.get('body', '').strip()
+            try:
+                days = int(request.form.get('days', '30'))
+            except ValueError:
+                days = 0
+            if not recipient or len(recipient) > 128 or not subject or len(subject) > 120 or not body or len(body) > 4000 or not 1 <= days <= 365:
+                flash('请填写有效的玩家 ID、标题、正文和 1 至 365 天的有效期。', 'error')
+                return redirect(url_for('mail'))
+            path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
+            with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
+                writer.execute('BEGIN IMMEDIATE')
+                if writer.execute('SELECT 1 FROM users WHERE user_id=?', (recipient,)).fetchone() is None:
+                    flash('找不到该玩家，邮件未发送。', 'error')
+                    return redirect(url_for('mail'))
+                now = int(time.time())
+                writer.execute(
+                    'INSERT INTO messages (message_id, to_user_id, from_user_id, message_type, subject, body, '
+                    'attachments, properties, sent_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    (str(uuid.uuid4()), recipient, 'system', 'update', subject, body, '[]', '{}', now, now + days * 86400),
+                )
+                insert_admin_audit(writer, recipient, app.config['ADMIN_USER'], 'mail', '发送玩家邮件',
+                                   {'expires_at': now + days * 86400})
+            app.logger.info('管理员发送玩家邮件 user_id=%s', recipient)
+            flash('邮件已写入玩家收件箱；游戏内展示仍需客户端确认。', 'success')
+            return redirect(url_for('mail'))
+        messages = connection.execute(
+            'SELECT message_id, to_user_id, subject, sent_at, seen_at, expires_at FROM messages '
+            "WHERE from_user_id='system' ORDER BY sent_at DESC LIMIT 100"
+        ).fetchall()
+        return render_template('mail.html', messages=messages)
+
+    @app.route('/admin/wax-yield', methods=['GET', 'POST'])
+    @login_required
+    def wax_yield_settings():
+        path = Path(app.config['WAX_YIELD_FILE'])
+        try:
+            current = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {'multiplier': 5}
+            multiplier = current['multiplier']
+            if type(multiplier) is not int or not 1 <= multiplier <= 100:
+                raise ValueError('烛火倍率配置无效')
+        except FileNotFoundError:
+            multiplier = 5
+        except (OSError, ValueError, KeyError, TypeError):
+            app.logger.exception('读取烛火倍率配置失败')
+            abort(503)
+        if request.method == 'GET':
+            return render_template('wax_yield.html', multiplier=multiplier, effective=True)
+        try:
+            value = int(request.form.get('multiplier', ''))
+        except ValueError:
+            value = 0
+        if not 1 <= value <= 100:
+            flash('倍率请输入 1 至 100 的整数。', 'error')
+            return render_template('wax_yield.html', multiplier=multiplier, effective=True), 400
+        lock_path = path.with_name(path.name + '.lock')
+        try:
+            with open(lock_path, 'a', encoding='utf-8') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                current_bytes = path.read_bytes() if path.exists() else None
+                if current_bytes is not None:
+                    backup = path.with_name(path.name + '.backup.' + uuid.uuid4().hex)
+                    fd = os.open(backup, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                    with os.fdopen(fd, 'wb') as output:
+                        output.write(current_bytes); output.flush(); os.fsync(output.fileno())
+                try:
+                    existing = json.loads(current_bytes.decode('utf-8')) if current_bytes else {}
+                except (ValueError, UnicodeDecodeError):
+                    existing = {}
+                existing['multiplier'] = value
+                payload = json.dumps(existing, ensure_ascii=False, indent=2).encode('utf-8')
+                fd, temporary = tempfile.mkstemp(prefix='.wax-yield-', dir=path.parent)
+                try:
+                    os.fchmod(fd, 0o600)
+                    with os.fdopen(fd, 'wb') as output:
+                        output.write(payload); output.flush(); os.fsync(output.fileno())
+                    os.replace(temporary, path)
+                finally:
+                    if os.path.exists(temporary): os.unlink(temporary)
+        except OSError:
+            app.logger.exception('保存烛火倍率配置失败')
+            flash('倍率配置保存失败，请检查数据目录权限。', 'error')
+            return render_template('wax_yield.html', multiplier=value, effective=True), 503
+        app.logger.info('管理员保存烛火倍率配置 multiplier=%d effective=1', value)
+        flash('倍率配置已保存；后续普通烛火拾取按新倍率结算。', 'success')
+        return redirect(url_for('wax_yield_settings'))
+
+    STATIC_FILE_CHOICES = ('motd.json', 'build_version.json', 'shop.json', 'generic_shops.json',
+                           'currency_defs.json', 'event_currency_defs.json', 'quest_defs.json',
+                           'buff_defs.json', 'consumable_defs.json', 'relationship_abilities.json',
+                           'pickup_definitions.json', 'pickup_emitters.generated.json',
+                           'pickup_emitter_overrides.json', 'reward_rotation_defs.json', 'vote_groups.json')
+
+    HEIGHT_STEPS = [round(-3.0 + index * 0.1, 2) for index in range(61)]
+
+    def height_presets():
+        presets = []
+        for value in HEIGHT_STEPS:
+            number_value = int(round(value * 10))
+            label = '0 号（0.00）' if number_value == 0 else f'{number_value} 号（{value:+.2f}）'
+            presets.append({'value': f'{value:.2f}', 'label': label})
+        return presets
+
+    def height_preset_value(value):
+        clamped = max(-3.0, min(3.0, float(value)))
+        return f'{round(clamped * 10) / 10:.2f}'
+
+    def field(name, label, kind='text', default='', options=None, choices=None):
+        return {'name': name, 'label': label, 'kind': kind, 'default': default,
+                'options': options or [], 'choices': choices}
+
+    def load_choices():
+        result = {'items': [], 'consumables': [], 'buffs': [], 'quests': [], 'currencies': [], 'unlock_types': []}
+        try:
+            rows = json.loads(Path(app.config['ITEM_CATALOG']).read_text(encoding='utf-8'))
+            result['items'] = [(str(r['id']), f"{r.get('name')} · {r.get('type', '')}") for r in rows if r.get('id') is not None]
+            result['unlock_types'] = sorted({str(r.get('type')) for r in rows if r.get('type')})
+        except (OSError, ValueError, TypeError):
+            app.logger.exception('读取物品目录失败')
+        try:
+            rows = json.loads(Path(app.config['CONSUMABLE_DEFS']).read_text(encoding='utf-8'))['get_consumable_defs']
+            result['consumables'] = [(str(r['id']), f"{r.get('name')} · {r.get('category', '')}") for r in rows if r.get('id') is not None]
+        except (OSError, ValueError, TypeError, KeyError):
+            app.logger.exception('读取消耗品定义失败')
+        try:
+            rows = json.loads(Path(app.config['BUFF_DEFS']).read_text(encoding='utf-8'))['get_buff_defs']
+            result['buffs'] = [(str(r['id']), f"{r.get('name')} · {r.get('effect', '')}") for r in rows if r.get('id') is not None]
+        except (OSError, ValueError, TypeError, KeyError):
+            app.logger.exception('读取 Buff 定义失败')
+        try:
+            rows = json.loads(Path(app.config['QUEST_DEFS']).read_text(encoding='utf-8'))['get_quest_defs']
+            result['quests'] = [(str(r['id']), f"{r['id']} · {r.get('category', '')}") for r in rows if r.get('id')]
+        except (OSError, ValueError, TypeError, KeyError):
+            app.logger.exception('读取任务定义失败')
+        try:
+            rows = json.loads(Path(app.config['CURRENCY_DEFS']).read_text(encoding='utf-8'))['currencies']
+            result['currencies'] = [(r['dbField'], f"{r.get('name') or r['dbField']}（{r['dbField']}）") for r in rows if r.get('dbField')]
+        except (OSError, ValueError, TypeError, KeyError):
+            app.logger.exception('读取货币定义失败')
+        return result
+
+    choices = load_choices()
+
+    OFFICIAL_FORMS = {
+        'user': {'label': '玩家资料与在线状态', 'fields': [field('userId', '玩家 ID')]},
+        'online': {'label': '在线玩家列表', 'fields': []},
+        'currency': {'label': '货币增加 / 扣除 / 设置', 'fields': [
+            field('userId', '玩家 ID'), field('operation', '操作', 'select', 'add', ['add', 'deduct', 'set']),
+            field('field', '货币字段', 'select', 'candles', choices='currencies'), field('amount', '数量', 'number', '1'),
+            field('value', '设置值（仅 set）', 'number', '')]},
+        'unlock': {'label': '物品解锁发放 / 移除', 'fields': [
+            field('userId', '玩家 ID'), field('operation', '操作', 'select', 'add', ['add', 'delete']),
+            field('unlockId', '物品（可搜索名称）', 'datalist', choices='items'), field('unlockType', '解锁类型', 'text', 'outfit'),
+            field('source', '来源', 'text', 'admin')]},
+        'consumable': {'label': '消耗品发放 / 设置 / 扣除', 'fields': [
+            field('userId', '玩家 ID'), field('operation', '操作', 'select', 'add', ['add', 'set', 'remove']),
+            field('consumableId', '消耗品（可搜索名称）', 'datalist', choices='consumables'), field('amount', '数量', 'number', '1')]},
+        'buff': {'label': '玩家 Buff 授予 / 移除', 'fields': [
+            field('userId', '玩家 ID'), field('operation', '操作', 'select', 'add', ['add', 'delete']),
+            field('buffId', 'Buff（可搜索名称）', 'datalist', choices='buffs'), field('activeUntil', '生效至（秒时间戳）', 'number', ''),
+            field('cooldownUntil', '冷却至（秒时间戳）', 'number', '')]},
+        'messages': {'label': '玩家站内消息列表', 'fields': [
+            field('userId', '玩家 ID'), field('limit', '条数', 'number', '50'), field('offset', '偏移', 'number', '0')]},
+        'message-send': {'label': '发送站内消息', 'fields': [
+            field('toUserId', '收件玩家 ID'), field('requestId', '请求 ID（唯一）'), field('subject', '标题'), field('body', '正文', 'textarea'),
+            field('messageType', '消息类型', 'text', 'update'), field('expiresAt', '过期时间（秒时间戳）', 'number', '')]},
+        'message-update': {'label': '更新站内消息', 'fields': [
+            field('messageId', '消息 ID'), field('subject', '标题'), field('body', '正文', 'textarea'),
+            field('messageType', '消息类型', 'text', 'update'), field('expiresAt', '过期时间（秒时间戳）', 'number', '')]},
+        'message-delete': {'label': '删除站内消息', 'fields': [field('messageId', '消息 ID')]},
+        'ws-send': {'label': 'WebSocket 通知 / 广播', 'fields': [
+            field('userId', '目标玩家 ID（留空则广播）'), field('excludeUserId', '排除玩家 ID'),
+            field('message', '消息 JSON', 'json', '{\n  "type": "notice",\n  "text": ""\n}')]},
+        'chat-messages': {'label': '官方聊天记录查询', 'fields': [
+            field('userId', '玩家 ID'), field('fromMs', '起始毫秒', 'number', ''), field('toMs', '结束毫秒', 'number', ''),
+            field('limit', '条数', 'number', '50'), field('offset', '偏移', 'number', '0')]},
+        'chat-violation': {'label': '写入聊天违规记录', 'fields': [
+            field('messageId', '消息 ID'), field('fromUserId', '发送者 ID'),
+            field('originalMessage', '原始消息', 'textarea'), field('blocked', '是否拦截', 'select', 'true', ['true', 'false']),
+            field('violationReason', '违规原因'), field('violationWords', '违规词（逗号分隔）', 'lines')]},
+        'reports': {'label': '举报列表与统计', 'fields': [
+            field('limit', '条数', 'number', '50'), field('offset', '偏移', 'number', '0')]},
+        'infractions': {'label': '违规记录列表（可填玩家 ID 筛选）', 'fields': [field('userId', '玩家 ID（可选）')]},
+        'infraction-create': {'label': '创建违规 / 处罚记录', 'fields': [
+            field('userId', '玩家 ID'), field('infractionType', '类型', 'text', 'warning'),
+            field('reason', '原因'), field('expiresAt', '到期时间（秒时间戳）', 'number', '')]},
+        'infraction-revoke': {'label': '撤销违规记录', 'fields': [field('id', '记录 ID', 'number')]},
+        'friends': {'label': '玩家好友列表', 'fields': [field('userId', '玩家 ID')]},
+        'friend-operation': {'label': '好友关系操作', 'fields': [
+            field('userId', '玩家 ID'), field('friendId', '好友 ID'),
+            field('operation', '操作', 'select', 'restore', ['add', 'delete', 'restore', 'block', 'level', 'abilities']),
+            field('nickname', '备注名'), field('level', '关系等级', 'number', ''), field('abilities', '能力 ID（逗号分隔）', 'lines')]},
+        'social-feeds': {'label': '社交动态列表', 'fields': [
+            field('poolType', '池类型', 'text', 'all'), field('poolName', '池名称', 'text', 'default'),
+            field('limit', '条数', 'number', '50')]},
+        'social-state': {'label': '社交动态状态修改', 'fields': [
+            field('socialFeedId', '动态 ID'), field('state', '状态', 'text', 'hidden')]},
+        'quests': {'label': '玩家任务查询', 'fields': [
+            field('userId', '玩家 ID'), field('limit', '条数', 'number', '100')]},
+        'quest-update': {'label': '更新玩家任务状态', 'fields': [
+            field('userId', '玩家 ID'), field('questId', '任务（可搜索 ID）', 'datalist', choices='quests'), field('status', '状态', 'text', 'completed'),
+            field('userData', '用户数据 JSON', 'json', '{}')]},
+        'daily': {'label': '每日任务安排', 'fields': []},
+        'daily-config': {'label': '更新每日任务配置', 'fields': [field('config', '配置 JSON', 'json', '{}')]},
+        'event': {'label': '活动日程与配置', 'fields': []},
+        'event-preview': {'label': '预览活动配置', 'fields': [
+            field('doc', '活动文档 JSON', 'json', '{}'), field('at', '预览时间（毫秒）', 'number', '')]},
+        'event-write': {'label': '写入活动配置', 'fields': [field('doc', '活动文档 JSON', 'json', '{}')]},
+        'static-read': {'label': '读取静态数据', 'fields': [
+            field('filename', '文件', 'select', 'motd.json', list(STATIC_FILE_CHOICES))]},
+        'static-write': {'label': '写入静态数据', 'fields': [
+            field('filename', '文件', 'select', 'motd.json', list(STATIC_FILE_CHOICES)),
+            field('data', '文件内容 JSON', 'json', '{}')]},
+        'username': {'label': '修改玩家用户名', 'fields': [
+            field('userId', '玩家 ID'), field('username', '新用户名')]},
+        'currency-read': {'label': '查询玩家货币', 'fields': [field('userId', '玩家 ID')]},
+        'inventory': {'label': '查询物品与消耗品', 'fields': [
+            field('userId', '玩家 ID'), field('limit', '条数', 'number', '50'), field('offset', '偏移', 'number', '0')]},
+        'player-data': {'label': '查询 Buff 与存档', 'fields': [field('userId', '玩家 ID')]},
+        'outfit-save': {'label': '保存玩家外观', 'fields': [
+            field('userId', '玩家 ID'), field('outfit', '外观 JSON', 'json', '{}')]},
+        'userdata-save': {'label': '保存玩家存档', 'fields': [
+            field('userId', '玩家 ID'), field('time', '存档时间（秒）', 'number', ''),
+            field('version', '存档版本', 'number', '1'), field('data', '存档 JSON', 'json', '{}')]},
+        'social-comments': {'label': '社交动态评论开关', 'fields': [
+            field('socialFeedId', '动态 ID'), field('enabled', '允许评论', 'select', 'true', ['true', 'false'])]},
+        'daily-refresh': {'label': '刷新每日任务阵容', 'fields': []},
+        'event-reload': {'label': '重新加载活动配置', 'fields': []},
+        'message-broadcast': {'label': '全服站内消息', 'fields': [
+            field('requestId', '请求 ID（唯一）'), field('subject', '标题'), field('body', '正文', 'textarea'),
+            field('expiresAt', '过期时间（秒时间戳）', 'number', '')]},
+        'messages-status': {'label': '消息已读与领取状态', 'fields': [
+            field('userId', '玩家 ID'), field('limit', '条数', 'number', '50')]},
+        'ws-broadcast': {'label': '全服 WebSocket 广播', 'fields': [
+            field('excludeUserId', '排除玩家 ID'),
+            field('message', '消息 JSON', 'json', '{\n  "type": "notice",\n  "text": ""\n}')]},
+    }
+
+    def build_official_payload(action, form):
+        payload = {}
+        for item in OFFICIAL_FORMS[action]['fields']:
+            raw = form.get(item['name'], '').strip()
+            if raw == '':
+                continue
+            if item['name'] in ('blocked', 'enabled'):
+                payload[item['name']] = raw == 'true'
+            elif item['kind'] == 'number':
+                payload[item['name']] = int(float(raw))
+            elif item['kind'] == 'json':
+                parsed = json.loads(raw)
+                if not isinstance(parsed, (dict, list)):
+                    raise ValueError(f'{item["label"]} 必须是 JSON 对象或数组')
+                payload[item['name']] = parsed
+            elif item['kind'] == 'lines':
+                payload[item['name']] = [part.strip() for part in raw.replace('，', ',').split(',') if part.strip()]
+            else:
+                payload[item['name']] = raw
+        return payload
+
+    @app.route('/admin/official', methods=['GET'])
+    @login_required
+    def official_operations():
+        return redirect(url_for('dashboard'))
+
+    @app.post('/admin/ops/<action>')
+    @login_required
+    def official_operation(action):
+        if action not in OFFICIAL_FORMS:
+            abort(404)
+        label = OFFICIAL_FORMS[action]['label']
+        target = request.form.get('next', '')
+        if not target.startswith('/admin'):
+            target = url_for('dashboard')
+        try:
+            payload = build_official_payload(action, request.form)
+            result = official_call(action, payload)
+            app.logger.info('管理员通过官方插件执行 action=%s', action)
+            session['ops_result'] = {'ok': True, 'action': action, 'label': label, 'data': result}
+            flash(f'{label}：执行成功。', 'success')
+        except (ValueError, RuntimeError) as error:
+            session['ops_result'] = {'ok': False, 'action': action, 'label': label, 'error': str(error)}
+            flash(f'{label}：{error}', 'error')
+        return redirect(target)
+
+    def official_safe(action, payload=None):
+        try:
+            return official_call(action, payload), None
+        except RuntimeError as error:
+            return None, str(error)
+
+    def module_page(title, intro, *, ops=(), cards=None, table=None, items=None, note=None, query=None, form=None, back=None, links=None, tabs=None, tables=None, next_page=None):
+        return render_template('module_page.html', module_title=title, module_intro=intro,
+                               ops_actions=list(ops), ops_title=f'{title} · 官方接口',
+                               cards=cards or [], table=table, items=items or [], note=note,
+                               query=query, form=form, back=back, links=links or [], tabs=tabs, tables=tables or [], next_page=next_page)
+
+    def player_arg():
+        return request.args.get('player', '').strip()[:128]
+
+    @app.get('/admin/players')
+    @login_required
+    def players_list():
+        search = request.args.get('search', '').strip()[:120]
+        try:
+            page_no = max(1, int(request.args.get('page', '1')))
+        except ValueError:
+            page_no = 1
+        escaped = search.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+        pattern = f'%{escaped}%'
+        where = "WHERE u.user_id LIKE ? ESCAPE '\\' OR COALESCE(u.username, '') LIKE ? ESCAPE '\\'"
+        connection = db()
+        total = connection.execute(f'SELECT COUNT(*) FROM users u {where}', (pattern, pattern)).fetchone()[0]
+        pages = max(1, math.ceil(total / PAGE_SIZE))
+        page_no = min(page_no, pages)
+        rows = connection.execute(
+            'SELECT u.user_id, u.username, u.client_version, u.last_login, '
+            'p.is_online, p.level_id FROM users u LEFT JOIN player_status p ON p.user_id=u.user_id '
+            f'{where} ORDER BY COALESCE(u.last_login, 0) DESC LIMIT ? OFFSET ?',
+            (pattern, pattern, PAGE_SIZE, (page_no - 1) * PAGE_SIZE),
+        ).fetchall()
+        table = {'headers': ['玩家', 'ID', '客户端', '地图', '最近登录', '状态'], 'rows': [
+            [row['username'] or '未命名', row['user_id'], f"v{row['client_version']}" if row['client_version'] else '—',
+             row['level_id'] or '—', row['last_login'] or '—', '在线' if row['is_online'] else '离线'] for row in rows],
+                 'links': [url_for('player_profile', user_id=row['user_id']) for row in rows]}
+        return module_page('玩家搜索', '只读查询玩家库；玩家业务写入全部走官方插件接口。',
+                           cards=[{'label': '玩家总数', 'value': total, 'hint': '只读统计'},
+                                  {'label': '当前页', 'value': f'{page_no} / {pages}', 'hint': f'每页 {PAGE_SIZE} 条'}],
+                           table=table, query={'action': url_for('players_list'), 'fields': [{'name': 'search', 'label': '搜索玩家', 'value': search, 'type': 'search'}]},
+                           note='仅读取数据库；不修改官方账号、设备或会话数据。')
+
+    @app.get('/admin/players/profile')
+    @login_required
+    def players_profile_entry():
+        player = player_arg()
+        if player:
+            return redirect(url_for('player_profile', user_id=player))
+        return module_page('玩家资料', '输入玩家 ID 后打开官方资料聚合页。',
+                           query={'action': url_for('players_profile_entry'), 'fields': [{'name': 'player', 'label': '玩家 ID', 'value': ''}]})
+
+    @app.get('/admin/players/<user_id>')
+    @login_required
+    def player_profile(user_id):
+        if len(user_id) > 128:
+            abort(404)
+        data, error = official_safe('user', {'userId': user_id})
+        user = (data or {}).get('user') or {}
+        currency = (data or {}).get('currency') or {}
+        status = (data or {}).get('status') or {}
+        table = {'headers': ['字段', '值'], 'rows': [
+            ['玩家 ID', user.get('user_id', user_id)], ['用户名', user.get('username') or '—'],
+            ['用户组', (data or {}).get('group') or '—'], ['登录方式', user.get('login_type') or '—'],
+            ['设备', user.get('device_name') or '—'], ['客户端版本', user.get('client_version') or '—'],
+            ['最近登录', user.get('last_login') or '—'], ['所在地图', status.get('level_id') or '—'],
+            ['蜡烛', currency.get('candles', '—')], ['爱心', currency.get('hearts', '—')],
+            ['烛光', currency.get('wax', '—')], ['季节蜡烛', currency.get('season_candle', '—')],
+            ['升华蜡烛', currency.get('prestige', '—')],
+        ]}
+        return module_page('玩家资料', '官方 userRepository / playerStatusRepository 聚合资料。',
+                           cards=[{'label': '玩家', 'value': user.get('username') or '未命名', 'hint': user_id},
+                                  {'label': '在线', 'value': '在线' if status.get('is_online') else '离线', 'hint': '官方 player_status'}],
+                           table=table, back=url_for('players_list'),
+                           ops=['user', 'username', 'currency'], note=error)
+
+    @app.get('/admin/players/height')
+    @login_required
+    def player_height():
+        player = player_arg()
+        presets = height_presets()
+        current_height = None
+        source = '—'
+        error = None
+        empty_reason = ''
+        empty_hint = ''
+        if player:
+            data, error = official_safe('height-read', {'userId': player})
+            if isinstance(data, dict) and data.get('height') is not None:
+                try:
+                    current_height = float(data['height'])
+                    source = '官方外观数据' if data.get('path') == 'official' else '官方数据库外观表'
+                except (TypeError, ValueError):
+                    current_height = None
+            elif error:
+                if '不存在' in error:
+                    empty_reason = '未找到该玩家'
+                    empty_hint = '这个 ID 不在本服账号库中，请确认是否来自其他服务器、是否复制完整，或改用玩家搜索按用户名查找。'
+                elif '外观记录' in error or 'outfit' in error.lower():
+                    empty_reason = '该玩家还没有外观数据'
+                    empty_hint = '账号已注册但尚未进入游戏生成外观记录，请让玩家先登录并进入一次游戏。'
+                else:
+                    empty_reason = '没有读取到该玩家的身高数据'
+                    empty_hint = error
+        current_value = height_preset_value(current_height) if current_height is not None else '0.00'
+        current_label = next((item['label'] for item in presets if item['value'] == current_value), '—')
+        return render_template('height.html', player=player, presets=presets, current_height=current_height,
+                               current_value=current_value, current_label=current_label, source=source, error=error,
+                               empty_reason=empty_reason, empty_hint=empty_hint)
+
+    @app.post('/admin/players/height')
+    @login_required
+    def player_height_save():
+        player = request.form.get('player', '').strip()[:128]
+        raw = request.form.get('height', '')
+        allowed = {item['value'] for item in height_presets()}
+        if not player or raw not in allowed:
+            flash('请选择有效的身高号数。', 'error')
+            return redirect(url_for('player_height', player=player))
+        try:
+            official_call('height-set', {'userId': player, 'height': float(raw)})
+        except RuntimeError as error:
+            flash(f'身高保存失败：{error}', 'error')
+            return redirect(url_for('player_height', player=player))
+        app.logger.info('管理员通过官方插件修改玩家身高 user=%s height=%s', player, raw)
+        flash(f'身高已保存为 {raw}。', 'success')
+        return redirect(url_for('player_height', player=player))
+
+    @app.get('/admin/players/online')
+    @login_required
+    def players_online():
+        data, error = official_safe('online')
+        rows = (data or {}).get('rows', [])
+        table = {'headers': ['玩家', 'ID', '所在地图', '在线标记'], 'rows': [
+            [row.get('username') or '未命名', row.get('user_id'), (row.get('status') or {}).get('level_id') or '—', '在线'] for row in rows]}
+        return module_page('在线状态', '官方 WebSocket 在线连接列表。',
+                           cards=[{'label': '在线连接', 'value': (data or {}).get('count', 0), 'hint': '官方 api.ws'}],
+                           table=table if rows else None, note=error or (data or {}).get('source'))
+
+    @app.get('/admin/players/items')
+    @login_required
+    def player_items():
+        player = player_arg()
+        kind = request.args.get('catalog', 'items')
+        if kind not in ('items', 'consumables', 'buffs'):
+            kind = 'items'
+        search = request.args.get('q', '').strip()[:80]
+        try:
+            page_no = max(1, int(request.args.get('page', '1')))
+        except ValueError:
+            page_no = 1
+        data = error = None
+        if player:
+            data, error = official_safe('inventory', {'userId': player, 'limit': 50})
+        unlocks = (data or {}).get('unlocks', [])
+        owned = (data or {}).get('consumables', [])
+        source = choices[kind]
+        if search:
+            needle = search.lower()
+            source = [(value, label) for value, label in source if needle in label.lower() or needle in value]
+        per_page = 50
+        pages = max(1, math.ceil(len(source) / per_page))
+        page_no = min(page_no, pages)
+        slice_rows = source[(page_no - 1) * per_page: page_no * per_page]
+        table = {'headers': ['名称 / 定义', 'ID'], 'rows': [[label, value] for value, label in slice_rows]}
+        tabs = [
+            {'label': f'物品（{len(choices["items"])}）', 'url': url_for('player_items', catalog='items', player=player, q=search), 'active': kind == 'items'},
+            {'label': f'消耗品（{len(choices["consumables"])}）', 'url': url_for('player_items', catalog='consumables', player=player, q=search), 'active': kind == 'consumables'},
+            {'label': f'Buff（{len(choices["buffs"])}）', 'url': url_for('player_items', catalog='buffs', player=player, q=search), 'active': kind == 'buffs'},
+        ]
+        return module_page('物品 / 消耗品', '官方静态目录可搜索；发放走官方 itemUnlock / consumable Repository。',
+                           cards=[{'label': '目录条目', 'value': len(choices[kind]), 'hint': '来自官方静态数据'},
+                                  {'label': '筛选结果', 'value': len(source), 'hint': f'第 {page_no} / {pages} 页'},
+                                  {'label': '玩家已载入解锁', 'value': len(unlocks), 'hint': '官方分页上限 50'},
+                                  {'label': '玩家消耗品记录', 'value': len(owned), 'hint': '官方分页上限 50'}],
+                           table=table, tabs=tabs,
+                           query={'action': url_for('player_items'), 'fields': [
+                               {'name': 'player', 'label': '玩家 ID', 'value': player},
+                               {'name': 'catalog', 'label': '目录', 'value': kind, 'type': 'hidden'},
+                               {'name': 'q', 'label': '搜索名称或 ID', 'value': search, 'type': 'search'}]},
+                           next_page={'page': page_no, 'pages': pages,
+                                      'prev': url_for('player_items', catalog=kind, player=player, q=search, page=page_no - 1) if page_no > 1 else None,
+                                      'next': url_for('player_items', catalog=kind, player=player, q=search, page=page_no + 1) if page_no < pages else None},
+                           ops=['inventory', 'unlock', 'consumable'], note=error)
+
+    @app.get('/admin/players/buffs')
+    @login_required
+    def player_buffs():
+        player = player_arg()
+        search = request.args.get('q', '').strip()[:80]
+        data = error = None
+        if player:
+            data, error = official_safe('player-data', {'userId': player})
+        active = (data or {}).get('buffs', [])
+        catalog = choices['buffs']
+        if search:
+            needle = search.lower()
+            catalog = [(value, label) for value, label in catalog if needle in label.lower() or needle in value]
+        table = {'headers': ['Buff 名称 / 定义', 'ID'], 'rows': [[label, value] for value, label in catalog[:60]]}
+        active_table = {'headers': ['玩家生效 Buff', '生效至', '来源'], 'rows': [[row.get('buff_id'), row.get('active_until') or '—', row.get('giver_user_id') or '—'] for row in active]}
+        return module_page('Buff / 存档', '官方 buff / playerData Repository；目录来自官方 Buff 定义。',
+                           cards=[{'label': '生效中 Buff', 'value': len(active), 'hint': '官方 getActiveBuffsWithGiver'},
+                                  {'label': '官方 Buff 定义', 'value': len(choices['buffs']), 'hint': '可搜索'},
+                                  {'label': '存档版本', 'value': ((data or {}).get('userdata') or {}).get('version', '—'), 'hint': '官方 getUserdata'}],
+                           tables=[active_table if active else None, table],
+                           query={'action': url_for('player_buffs'), 'fields': [
+                               {'name': 'player', 'label': '玩家 ID', 'value': player},
+                               {'name': 'q', 'label': '搜索 Buff 名称或 ID', 'value': search, 'type': 'search'}]},
+                           ops=['player-data', 'buff', 'outfit-save', 'userdata-save'], note=error)
+
+    @app.route('/admin/economy', methods=['GET', 'POST'])
+    @login_required
+    def economy():
+        path = Path(app.config['WAX_YIELD_FILE'])
+        multiplier = 5
+        try:
+            multiplier = int(json.loads(path.read_text(encoding='utf-8')).get('multiplier', 5))
+        except (OSError, ValueError, TypeError):
+            pass
+        if request.method == 'POST':
+            try:
+                value = int(request.form.get('multiplier', ''))
+                if not 1 <= value <= 100:
+                    raise ValueError
+            except ValueError:
+                flash('倍率请输入 1 至 100 的整数。', 'error')
+                return redirect(url_for('economy'))
+            payload = json.dumps({'multiplier': value}, separators=(',', ':')).encode('utf-8')
+            fd, temporary = tempfile.mkstemp(prefix='.wax-', dir=path.parent)
+            try:
+                os.fchmod(fd, 0o600)
+                with os.fdopen(fd, 'wb') as output:
+                    output.write(payload); output.flush(); os.fsync(output.fileno())
+                os.replace(temporary, path)
+            finally:
+                if os.path.exists(temporary):
+                    os.unlink(temporary)
+            flash('烛火倍率已保存，由官方 wax-yield 插件即时生效。', 'success')
+            return redirect(url_for('economy'))
+        return module_page('货币与奖励', '官方 currency Repository 与 wax-yield 官方插件配置。',
+                           cards=[{'label': '烛火倍率', 'value': f'{multiplier}×', 'hint': '官方 wax-yield 插件配置'},
+                                  {'label': '货币写入', 'value': '官方接口', 'hint': 'currencyRepository'}],
+                           form={'action': url_for('economy'), 'label': '烛火倍率', 'name': 'multiplier', 'value': multiplier},
+                           links=[{'label': '全服统一发放', 'url': url_for('economy_bulk')}],
+                           ops=['currency', 'currency-read'])
+
+    def spell_catalog():
+        try:
+            rows = json.loads(Path(app.config['CONSUMABLE_DEFS']).read_text(encoding='utf-8'))['get_consumable_defs']
+        except (OSError, ValueError, TypeError, KeyError):
+            return []
+        return [{'id': row['id'], 'name': row.get('name') or str(row['id'])}
+                for row in rows if row.get('category') == 'spell' and type(row.get('id')) is int]
+
+    def currency_catalog():
+        try:
+            rows = json.loads(Path(app.config['CURRENCY_DEFS']).read_text(encoding='utf-8'))['currencies']
+        except (OSError, ValueError, TypeError, KeyError):
+            return []
+        return [{'field': row['dbField'], 'name': row.get('name') or row['dbField']}
+                for row in rows if row.get('dbField')]
+
+    BULK_BATCH_USERS = 25
+    STATE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'state')
+    BULK_JOB_FILE = os.path.join(STATE_DIR, 'bulk_job.json')
+    BULK_LEDGER_FILE = os.path.join(STATE_DIR, 'bulk_granted.json')
+
+    def read_json_file(path):
+        try:
+            with open(path, encoding='utf-8') as handle:
+                data = json.load(handle)
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def write_json_file(path, data):
+        os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+        tmp = f'{path}.tmp'
+        with open(tmp, 'w', encoding='utf-8') as handle:
+            json.dump(data, handle, ensure_ascii=False)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+
+    def bulk_ledger():
+        ledger = read_json_file(BULK_LEDGER_FILE)
+        if not isinstance(ledger.get('granted'), dict):
+            ledger['granted'] = {}
+        return ledger
+
+    def bulk_users():
+        data, error = official_safe('users-all')
+        rows = (data or {}).get('rows') if isinstance(data, dict) else None
+        return [row for row in (rows or []) if isinstance(row, dict) and row.get('user_id')], error
+
+    def clear_bulk_job():
+        try:
+            os.remove(BULK_JOB_FILE)
+        except FileNotFoundError:
+            pass
+
+    def load_bulk_job():
+        job = read_json_file(BULK_JOB_FILE)
+        required = ('mode', 'userIds', 'index', 'phase', 'fields', 'spells')
+        return job if all(key in job for key in required) and job['userIds'] else None
+
+    def run_bulk_step(job):
+        chunk = job['userIds'][job['index']:job['index'] + BULK_BATCH_USERS]
+        if not chunk:
+            return True, None
+        if job['phase'] == 'currency':
+            data, error = official_safe('grant-currency-users', {
+                'userIds': chunk, 'fields': job['fields'], 'amount': job['amount_currency']})
+            if error:
+                return False, error
+            job['operations_currency'] += data.get('operations', 0)
+            job['phase'] = 'spells'
+            write_json_file(BULK_JOB_FILE, job)
+            return False, None
+        data, error = official_safe('grant-spells-users', {
+            'userIds': chunk, 'spellIds': job['spells'], 'amount': job['amount_spell']})
+        if error:
+            return False, error
+        job['operations_spells'] += data.get('operations', 0)
+        job['index'] += len(chunk)
+        job['phase'] = 'currency'
+        ledger = bulk_ledger()
+        now = int(time.time())
+        for user_id in chunk:
+            ledger['granted'][user_id] = now
+        ledger['last_run_at'] = now
+        ledger['last_mode'] = job['mode']
+        write_json_file(BULK_LEDGER_FILE, ledger)
+        write_json_file(BULK_JOB_FILE, job)
+        return job['index'] >= len(job['userIds']), None
+
+    @app.route('/admin/economy/bulk', methods=['GET', 'POST'])
+    @login_required
+    def economy_bulk():
+        currencies = currency_catalog()
+        spells = spell_catalog()
+        job = load_bulk_job()
+        step_error = None
+        if request.method == 'POST':
+            if request.form.get('action') == 'cancel':
+                clear_bulk_job()
+                flash('已取消未完成的发放任务。', 'success')
+                return redirect(url_for('economy_bulk'))
+            if request.form.get('action') == 'continue':
+                if not job:
+                    flash('没有进行中的发放任务。', 'error')
+                    return redirect(url_for('economy_bulk'))
+            else:
+                mode = request.form.get('mode', 'new')
+                if mode not in ('new', 'all'):
+                    flash('发放对象无效。', 'error')
+                    return redirect(url_for('economy_bulk'))
+                expected = '补发新玩家' if mode == 'new' else '全服发放'
+                if request.form.get('confirm', '').strip() != expected:
+                    flash(f'请在确认框输入“{expected}”后再执行。', 'error')
+                    return redirect(url_for('economy_bulk'))
+                try:
+                    amount_currency = int(request.form.get('amount_currency', '9999'))
+                    amount_spell = int(request.form.get('amount_spell', '99'))
+                    if not 1 <= amount_currency <= 1000000 or not 1 <= amount_spell <= 1000:
+                        raise ValueError
+                except ValueError:
+                    flash('数量超出允许范围。', 'error')
+                    return redirect(url_for('economy_bulk'))
+                selected_fields = [field for field in request.form.getlist('fields') if field]
+                selected_spells = [int(value) for value in request.form.getlist('spells') if value.isdigit()]
+                if not selected_fields or not selected_spells:
+                    flash('货币和魔法至少要各选择一项。', 'error')
+                    return redirect(url_for('economy_bulk'))
+                users, user_error = bulk_users()
+                if user_error:
+                    flash(f'读取玩家列表失败：{user_error}', 'error')
+                    return redirect(url_for('economy_bulk'))
+                granted = set(bulk_ledger()['granted'])
+                target = users if mode == 'all' else [user for user in users if user['user_id'] not in granted]
+                if not target:
+                    flash('没有需要发放的玩家：新注册为 0 人。', 'success')
+                    return redirect(url_for('economy_bulk'))
+                job = {'mode': mode, 'userIds': [user['user_id'] for user in target],
+                       'index': 0, 'phase': 'currency',
+                       'fields': selected_fields, 'spells': selected_spells,
+                       'amount_currency': amount_currency, 'amount_spell': amount_spell,
+                       'operations_currency': 0, 'operations_spells': 0,
+                       'started_at': int(time.time())}
+                write_json_file(BULK_JOB_FILE, job)
+            done, step_error = run_bulk_step(job)
+            if step_error:
+                flash(f'本批执行失败，已暂停：{step_error}', 'error')
+                return redirect(url_for('economy_bulk'))
+            if done:
+                clear_bulk_job()
+                session['bulk_result'] = {'mode': job['mode'], 'users': len(job['userIds']),
+                                          'currency_ops': job['operations_currency'],
+                                          'spell_ops': job['operations_spells'],
+                                          'currency_fields': len(job['fields']), 'spells': len(job['spells']),
+                                          'amount_currency': job['amount_currency'],
+                                          'amount_spell': job['amount_spell']}
+                flash('发放全部批次已完成。', 'success')
+            else:
+                flash(f'本批完成，进度 {job["index"]}/{len(job["userIds"])}。', 'success')
+            return redirect(url_for('economy_bulk'))
+        users, user_error = bulk_users()
+        ledger = bulk_ledger()
+        granted = ledger['granted']
+        new_count = len([user for user in users if user['user_id'] not in granted])
+        last_run_text = time.strftime('%Y-%m-%d %H:%M', time.localtime(ledger['last_run_at'])) if ledger.get('last_run_at') else '—'
+        return render_template('bulk_grant.html', currencies=currencies, spells=spells,
+                               result=session.pop('bulk_result', None), job=job, step_error=step_error,
+                               batch_users=BULK_BATCH_USERS, new_count=new_count, total_count=len(users),
+                               ledger_count=len(granted), last_run_text=last_run_text,
+                               users_error=user_error)
+
+    @app.get('/admin/tasks/daily')
+    @login_required
+    def tasks_daily():
+        data, error = official_safe('daily')
+        schedule = (data or {}).get('schedule') or {}
+        dates = (data or {}).get('dates') or {}
+        if isinstance(dates, dict):
+            date_value = next(iter(dates.values()), '—')
+        elif isinstance(dates, list) and dates:
+            date_value = dates[0]
+        else:
+            date_value = '—'
+        cards = [{'label': '每日任务', 'value': len(schedule.get('quests', []) if isinstance(schedule, dict) else []), 'hint': '官方 dailyQuest'},
+                 {'label': '北京时间日期', 'value': date_value, 'hint': '官方时间基准'}]
+        return module_page('每日任务', '官方 dailyQuest 配置与阵容。', cards=cards, ops=['daily', 'daily-config', 'daily-refresh'], note=error)
+
+    @app.get('/admin/tasks/progress')
+    @login_required
+    def tasks_progress():
+        player = player_arg(); data = error = None
+        if player:
+            data, error = official_safe('quests', {'userId': player, 'limit': 100})
+        rows = data if isinstance(data, list) else []
+        table = {'headers': ['任务 ID', '任务名', '状态', '进度'], 'rows': [[row.get('quest_id'), row.get('quest_name') or '—', row.get('status') or '—', row.get('progress') if row.get('progress') is not None else '—'] for row in rows]} if rows else None
+        return module_page('任务进度', '官方 quest Repository 任务实例与进度。',
+                           cards=[{'label': '任务实例', 'value': len(rows), 'hint': '官方 getPlayerQuests'}], table=table,
+                           query={'action': url_for('tasks_progress'), 'fields': [{'name': 'player', 'label': '玩家 ID', 'value': player}]},
+                           ops=['quests', 'quest-update'], note=error)
+
+    @app.get('/admin/tasks/events')
+    @login_required
+    def tasks_events():
+        data, error = official_safe('event')
+        meta = (data or {}).get('meta') or {}
+        cards = [{'label': '活动配置', 'value': meta.get('version', '—'), 'hint': '官方 eventEngine.meta'},
+                 {'label': '日程条目', 'value': len((data or {}).get('schedule') or []), 'hint': '官方 getSchedule'}]
+        return module_page('活动日程', '官方 eventEngine 只读日程与重载。', cards=cards, ops=['event', 'event-reload'], note=error)
+
+    @app.get('/admin/tasks/preview')
+    @login_required
+    def tasks_preview():
+        return module_page('活动预览', '先校验并预览，校验通过后才能写入官方活动文档。', ops=['event-preview', 'event-write'])
+
+    @app.get('/admin/tasks/static')
+    @login_required
+    def tasks_static():
+        filename = request.args.get('filename', 'motd.json')
+        if filename not in STATIC_FILE_CHOICES:
+            filename = 'motd.json'
+        data, error = official_safe('static-read', {'filename': filename})
+        return module_page('静态数据', '官方 staticData 白名单文件读写；写入需校验指纹。',
+                           cards=[{'label': '当前文件', 'value': filename, 'hint': 'data/server 白名单'},
+                                  {'label': '数据指纹', 'value': ((data or {}).get('revision') or '—')[:12], 'hint': '写入前校验'}],
+                           query={'action': url_for('tasks_static'), 'fields': [{'name': 'filename', 'label': '文件', 'value': filename}]},
+                           ops=['static-read', 'static-write'], note=error)
+
+    @app.get('/admin/social/friends')
+    @login_required
+    def social_friends():
+        player = player_arg(); data = error = None
+        if player:
+            data, error = official_safe('friends', {'userId': player})
+        rows = data if isinstance(data, list) else []
+        table = {'headers': ['好友', 'ID', '备注', '等级', '拉黑'], 'rows': [[row.get('username') or '—', row.get('friend_id') or row.get('user_id'), row.get('custom_name') or '—', row.get('relationship_level') if row.get('relationship_level') is not None else '—', '是' if row.get('is_blocked') else '否'] for row in rows]} if rows else None
+        return module_page('好友关系', '官方 friendship Repository。',
+                           cards=[{'label': '好友数', 'value': len(rows), 'hint': '官方 getFriends'}], table=table,
+                           query={'action': url_for('social_friends'), 'fields': [{'name': 'player', 'label': '玩家 ID', 'value': player}]},
+                           ops=['friends', 'friend-operation'], note=error)
+
+    @app.get('/admin/social/feeds')
+    @login_required
+    def social_feeds_page():
+        pool_type = request.args.get('pool_type', 'all'); pool_name = request.args.get('pool_name', 'default')
+        data, error = official_safe('social-feeds', {'poolType': pool_type, 'poolName': pool_name, 'limit': 50})
+        rows = data if isinstance(data, list) else []
+        items = [{'title': row.get('message') or '(无正文)', 'meta': f"{row.get('social_feed_id')} · 作者 {row.get('user_id') or row.get('author_id') or '—'}", 'badge': row.get('state')} for row in rows]
+        return module_page('社交动态', '官方 socialFeed Repository。官方未公开状态枚举，因此不提供猜测性隐藏操作。',
+                           cards=[{'label': '当前动态', 'value': len(rows), 'hint': f'{pool_type}/{pool_name}'}], items=items,
+                           query={'action': url_for('social_feeds_page'), 'fields': [{'name': 'pool_type', 'label': '池类型', 'value': pool_type}, {'name': 'pool_name', 'label': '池名称', 'value': pool_name}]},
+                           ops=['social-feeds', 'social-comments', 'reports'], note=error)
+
+    @app.get('/admin/social/chat')
+    @login_required
+    def social_chat():
+        player = player_arg(); data = error = None
+        if player:
+            data, error = official_safe('chat-messages', {'userId': player, 'limit': 100})
+        rows = (data or {}).get('rows', []) if isinstance(data, dict) else []
+        table = {'headers': ['时间', '发送者', '接收者', '频道', '消息'], 'rows': [[row.get('created_at') or row.get('created_ms') or '—', row.get('from_user_id') or row.get('sender_id') or '—', row.get('to_user_id') or row.get('recipient_id') or '—', row.get('channel') or '—', (row.get('message') or '')[:80]] for row in rows]} if rows else None
+        return module_page('聊天记录', '官方 chatRepository：仅有效且可录制的聊天，需按玩家查询，单次最多 31 天。',
+                           cards=[{'label': '记录数', 'value': (data or {}).get('total', 0) if isinstance(data, dict) else 0, 'hint': '官方 getRecordableMessages'}],
+                           table=table, query={'action': url_for('social_chat'), 'fields': [{'name': 'player', 'label': '玩家 ID', 'value': player}]},
+                           ops=['chat-messages', 'chat-violation'], note=error or (data or {}).get('source') if isinstance(data, dict) else error)
+
+    @app.get('/admin/social/reports')
+    @login_required
+    def social_reports():
+        data, error = official_safe('reports', {'limit': 50})
+        player_reports = (data or {}).get('player', []) if isinstance(data, dict) else []
+        social_reports_rows = (data or {}).get('social', []) if isinstance(data, dict) else []
+        cards = [{'label': '玩家举报', 'value': len(player_reports), 'hint': '官方 listPlayerReports'},
+                 {'label': '动态举报', 'value': len(social_reports_rows), 'hint': '官方 listSocialFeedReports'}]
+        items = [{'title': row.get('message') or row.get('reason') or '(无说明)', 'meta': f"举报 #{row.get('id')} · 被举报 {row.get('offender_id') or '—'} · {row.get('state') or '—'}"} for row in player_reports[:20]]
+        return module_page('举报', '官方 reportRepository 列表与统计。', cards=cards, items=items,
+                           ops=['reports', 'infraction-create'], note=error)
+
+    @app.get('/admin/social/infractions')
+    @login_required
+    def social_infractions():
+        player = player_arg(); payload = {'limit': 100}
+        if player:
+            payload['userId'] = player
+        data, error = official_safe('infractions', payload)
+        rows = (data or {}).get('rows', []) if isinstance(data, dict) else []
+        table = {'headers': ['ID', '玩家', '类型', '原因', '到期'], 'rows': [[row.get('id'), row.get('user_id'), row.get('infraction_type') or '—', (row.get('reason') or '')[:60], row.get('expires_at') or '—'] for row in rows]} if rows else None
+        return module_page('违规 / 处罚', '官方 infractionRepository。',
+                           cards=[{'label': '违规记录', 'value': (data or {}).get('total', 0) if isinstance(data, dict) else 0, 'hint': '官方 getAllInfractions'}],
+                           table=table, query={'action': url_for('social_infractions'), 'fields': [{'name': 'player', 'label': '玩家 ID（可选）', 'value': player}]},
+                           ops=['infractions', 'infraction-create', 'infraction-revoke'], note=error)
+
+    @app.get('/admin/messages/single')
+    @login_required
+    def messages_single():
+        return module_page('单人消息', '官方 messageRepository 管理端插入/更新/删除。请求 ID 用于幂等。', ops=['messages', 'message-send', 'message-update', 'message-delete'])
+
+    @app.get('/admin/messages/broadcast')
+    @login_required
+    def messages_broadcast():
+        return module_page('全服邮件', '逐用户调用官方 adminInsertMessage 写入站内邮件；同一请求 ID 重复执行不会重复投递。', ops=['message-broadcast'])
+
+    @app.get('/admin/messages/status')
+    @login_required
+    def messages_status():
+        return module_page('消息状态', '官方 getMessagesWithStatus：已读、领取状态。', ops=['messages-status'])
+
+    @app.get('/admin/notify/single')
+    @login_required
+    def notify_single():
+        return module_page('单人 WebSocket 通知', '通过官方 api.ws.sendToUser 发送，仅对在线连接生效。', ops=['ws-send'])
+
+    @app.get('/admin/notify/broadcast')
+    @login_required
+    def notify_broadcast():
+        return module_page('全服广播', '通过官方 api.ws.broadcast 广播，可排除指定玩家。', ops=['ws-broadcast'])
+
+    @app.get('/admin/plugins')
+    @login_required
+    def plugins_page():
+        definitions = {
+            'admin-bridge': {
+                'label': '官方运营桥接', 'version': '1.0.0',
+                'description': 'Admin 通过官方 XYSky API 管理 Repository、静态数据、任务、活动和 WebSocket。',
+                'capabilities': ['官方 Repository 操作', '官方静态数据与活动 API', '本机密钥保护'],
+                'links': [],
+            },
+            'motd-manager': {
+                'label': '登录前公告', 'version': '1.0.0',
+                'description': '通过官方插件路由提供登录前公告，保持官方 MOTD 响应结构。',
+                'capabilities': ['POST /account/get_motd', '读取官方静态数据缓存', '不经过代理改写'],
+                'links': [('静态数据', 'tasks_static')],
+            },
+            'chat-filter': {
+                'label': '聊天过滤', 'version': '1.0.0',
+                'description': '官方聊天事件过滤器。',
+                'capabilities': ['拦截 http/https 链接', '替换示例敏感词“笨蛋”'],
+                'links': [('聊天记录', 'social_chat'), ('举报', 'social_reports')],
+            },
+            'spam-scorer': {
+                'label': '垃圾评分', 'version': '1.0.0',
+                'description': '官方聊天事件评分器，为后续拦截插件提供事件元数据。',
+                'capabilities': ['重复字符 +3', '大量标点 +2', '超长消息 +2', '拉群关键词 +5'],
+                'links': [('聊天记录', 'social_chat')],
+            },
+            'spam-blocker': {
+                'label': '垃圾拦截', 'version': '1.0.0',
+                'description': '官方聊天事件消费者，读取 spam-scorer 分数并执行拦截。',
+                'capabilities': ['spamScore ≥ 5 时拦截', '通过事件元数据与评分器协作'],
+                'links': [('举报', 'social_reports')],
+            },
+            'connection-logger': {
+                'label': '连接日志', 'version': '1.0.0',
+                'description': '官方 WebSocket 生命周期日志插件。',
+                'capabilities': ['玩家上线/下线', '连接 ID、断开 code、在线状态'],
+                'links': [('查看服务日志', 'logs')],
+            },
+            'wax-yield': {
+                'label': '烛火倍率', 'version': '4.0.0',
+                'description': '官方插件加载机制中的普通烛火奖励扩展。',
+                'capabilities': ['仅影响普通烛火拾取', '倍率范围 1–100', '读取 data/server/wax_yield.json'],
+                'links': [('管理倍率', 'economy')],
+            },
+        }
+        plugins = []
+        directory = Path(app.config['PLUGIN_DIR'])
+        log_path = Path(app.config['LOG_FILES']['账号服务'])
+        try:
+            log_text = log_path.read_bytes()[-131072:].decode('utf-8', errors='replace')
+        except OSError:
+            log_text = ''
+        for name, definition in definitions.items():
+            enabled = directory.joinpath(name + '.js').is_file()
+            disabled = directory.joinpath(name + '.js.0').is_file()
+            plugin_lines = [line for line in log_text.splitlines() if f'[Plugin:{name}]' in line or ('[Plugins]' in line and name in line)]
+            config = {}
+            if name == 'wax-yield':
+                try:
+                    config = json.loads(Path(app.config['WAX_YIELD_FILE']).read_text(encoding='utf-8'))
+                except (OSError, ValueError):
+                    config = {}
+            plugins.append({**definition, 'name': name, 'enabled': enabled, 'disabled': disabled,
+                            'loaded': enabled and bool(plugin_lines), 'log_lines': plugin_lines[-4:],
+                            'multiplier': config.get('multiplier')})
+        service_active = subprocess.run(['systemctl', 'is-active', '--quiet', 'sky-xysky'], timeout=5).returncode == 0
+        return render_template('plugins.html', plugins=plugins, service_active=service_active)
+
+    @app.post('/admin/plugins/reload')
+    @login_required
+    def plugins_reload():
+        try:
+            result = subprocess.run(['systemctl', 'restart', 'sky-xysky'], capture_output=True, text=True, timeout=30)
+            time.sleep(3)
+            if result.returncode == 0 and subprocess.run(['systemctl', 'is-active', '--quiet', 'sky-xysky'], timeout=5).returncode == 0:
+                flash('官方插件已重新加载。', 'success')
+            else:
+                flash('官方插件重载失败，请查看账号服务日志。', 'error')
+        except (OSError, subprocess.TimeoutExpired):
+            flash('官方插件重载请求失败。', 'error')
+        return redirect(url_for('plugins_page'))
+
+    @app.post('/admin/plugins/<name>')
+    @login_required
+    def plugins_toggle(name):
+        allowed = {'admin-bridge', 'motd-manager', 'chat-filter', 'spam-scorer', 'spam-blocker', 'connection-logger', 'wax-yield'}
+        if name not in allowed:
+            abort(404)
+        directory = Path(app.config['PLUGIN_DIR'])
+        source = directory / (name + '.js.0')
+        target = directory / (name + '.js')
+        try:
+            if request.form.get('enabled') == '1':
+                if not source.exists() and not target.exists():
+                    flash('官方插件文件不存在。', 'error')
+                    return redirect(url_for('plugins_page'))
+                if not target.exists():
+                    source.replace(target)
+                action = '启用'
+            else:
+                if target.exists():
+                    target.replace(source)
+                action = '停用'
+            result = subprocess.run(['systemctl', 'restart', 'sky-xysky'], capture_output=True, text=True, timeout=30)
+            time.sleep(3)
+            active = result.returncode == 0 and subprocess.run(['systemctl', 'is-active', '--quiet', 'sky-xysky'], timeout=5).returncode == 0
+            if not active:
+                if target.exists(): target.replace(source)
+                subprocess.run(['systemctl', 'restart', 'sky-xysky'], timeout=30)
+                flash('插件变更触发账号服务保护，已自动恢复原状态。', 'error')
+            else:
+                app.logger.info('管理员%s官方插件 name=%s', action, name)
+                flash(f'{name} 已{action}，账号服务已重新加载插件。', 'success')
+        except (OSError, subprocess.TimeoutExpired):
+            flash('插件操作失败。', 'error')
+        return redirect(url_for('plugins_page'))
+
+    @app.route('/admin/motd', methods=['GET', 'POST'])
+    @login_required
+    def motd():
+        if request.method == 'GET':
+            try:
+                data = official_call('static-read', {'filename': 'motd.json'})
+                config = (data or {}).get('data') or {}
+                text = config.get('motd', '')
+                if not isinstance(text, str) or len(text) > 512:
+                    raise ValueError('公告配置格式无效')
+            except (RuntimeError, ValueError, TypeError):
+                app.logger.exception('读取登录前公告失败')
+                abort(503)
+            return render_template('motd.html', motd=text)
+
+        text = request.form.get('motd', '').replace('\r\n', '\n').replace('\r', '\n').strip()
+        if len(text) > 512 or any(ord(char) < 32 and char not in '\n\t' for char in text):
+            flash('公告最多 512 个字符，且仅允许换行与制表符作为控制字符。', 'error')
+            return render_template('motd.html', motd=text), 400
+        try:
+            current = official_call('static-read', {'filename': 'motd.json'})
+            motd_config = dict((current or {}).get('data') or {})
+            revision = (current or {}).get('revision')
+            if not isinstance(motd_config, dict) or not revision:
+                raise RuntimeError('无法读取官方 MOTD 配置')
+            now = int(time.time())
+            motd_config['motd'] = text
+            motd_config['motd_timestamp'] = now
+            motd_config['motd_version'] = now
+            official_call('static-write', {'filename': 'motd.json', 'data': motd_config, 'revision': revision})
+        except (RuntimeError, TypeError) as error:
+            app.logger.exception('保存登录前公告失败')
+            flash(f'公告保存失败：{error}', 'error')
+            return render_template('motd.html', motd=text), 503
+        app.logger.info('管理员通过官方静态数据接口更新登录前公告 length=%d', len(text))
+        flash('公告保存成功，官方 MOTD 缓存已刷新。', 'success')
+        return redirect(url_for('motd'))
+
+    broadcast_signer = URLSafeTimedSerializer(app.secret_key, salt='xysky-broadcast-preview')
+
+    def broadcast_recipients(connection):
+        recipients = [row[0] for row in connection.execute('SELECT user_id FROM users ORDER BY user_id')]
+        return recipients, hashlib.sha256(json.dumps(recipients).encode()).hexdigest()
+
+    @app.route('/admin/mail/broadcast', methods=['GET', 'POST'])
+    @login_required
+    def broadcast_mail():
+        if request.method == 'GET':
+            count = db().execute('SELECT COUNT(*) FROM users').fetchone()[0]
+            return render_template('broadcast.html', count=count, subject='', body='', days=30)
+
+        action = request.form.get('action')
+        if action not in ('preview', 'edit', 'send'):
+            abort(400)
+        subject = request.form.get('subject', '').strip()
+        body = request.form.get('body', '').replace('\r\n', '\n').replace('\r', '\n').strip()
+        try:
+            days = int(request.form.get('days', ''))
+        except ValueError:
+            days = 0
+        if not subject or len(subject) > 120 or not body or len(body) > 4000 or not 1 <= days <= 365:
+            if action == 'send':
+                abort(400)
+            flash('请输入有效的标题、正文和 1 至 365 天的有效期。', 'error')
+            count = db().execute('SELECT COUNT(*) FROM users').fetchone()[0]
+            return render_template('broadcast.html', count=count, subject=subject, body=body, days=request.form.get('days', '')), 400
+
+        if action == 'edit':
+            count = db().execute('SELECT COUNT(*) FROM users').fetchone()[0]
+            return render_template('broadcast.html', count=count, subject=subject, body=body, days=days)
+
+        content = hashlib.sha256(json.dumps([session['csrf_token'], subject, body, days]).encode()).hexdigest()
+        if action == 'preview':
+            recipients, roster = broadcast_recipients(db())
+            if not recipients:
+                flash('当前没有收件人，无法预览发送。', 'error')
+                return render_template('broadcast.html', count=0, subject=subject, body=body, days=days), 409
+            preview = broadcast_signer.dumps([str(uuid.uuid4()), content, roster])
+            return render_template('broadcast.html', count=len(recipients), subject=subject, body=body, days=days, preview=preview)
+
+        try:
+            batch_id, expected_content, expected_roster = broadcast_signer.loads(request.form.get('preview', ''), max_age=900)
+        except BadSignature:
+            flash('预览无效或已过期，请重新预览。', 'error')
+            count = db().execute('SELECT COUNT(*) FROM users').fetchone()[0]
+            return render_template('broadcast.html', count=count, subject=subject, body=body, days=days), 400
+        if not hmac.compare_digest(content, expected_content):
+            abort(400)
+        batch = uuid.UUID(batch_id)
+        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
+        now = int(time.time())
+        with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
+            writer.execute('BEGIN IMMEDIATE')
+            recipients, roster = broadcast_recipients(writer)
+            if roster != expected_roster or not recipients:
+                flash('收件名单已变化或没有收件人，请重新预览。', 'error')
+                return render_template('broadcast.html', count=len(recipients), subject=subject, body=body, days=days), 409
+            count = 0
+            for user_id in recipients:
+                inserted = writer.execute(
+                    "INSERT INTO messages (message_id, to_user_id, from_user_id, message_type, subject, body, attachments, properties, sent_at, expires_at) VALUES (?, ?, 'system', 'update', ?, ?, '[]', '{}', ?, ?) ON CONFLICT(message_id) DO NOTHING",
+                    (str(uuid.uuid5(batch, user_id)), user_id, subject, body, now, now + days * 86400),
+                ).rowcount
+                if inserted:
+                    insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'mail', '发送全服邮件',
+                                       {'expires_at': now + days * 86400})
+                count += inserted
+        if count:
+            app.logger.info('管理员发送全服邮件 batch=%s count=%d', batch, count)
+            flash(f'邮件已写入 {count} 个玩家收件箱；游戏内展示仍需客户端确认。', 'success')
+        else:
+            flash('该批邮件已经投递，未重复发送。', 'info')
+        return redirect(url_for('mail'))
+
+    @app.get('/admin/chat-messages')
+    @login_required
+    def chat_messages():
+        ranges = {'24h': 86400, '7d': 7 * 86400, '30d': 30 * 86400, 'all': 30 * 86400}
+        selected_range = request.args.get('range', '24h')
+        if selected_range not in ranges:
+            abort(400)
+        player = request.args.get('player', '').strip()[:128]
+        try:
+            page = max(1, int(request.args.get('page', '1')))
+        except ValueError:
+            page = 1
+        now = int(time.time())
+        since = now - ranges[selected_range]
+        connection = db()
+        total = connection.execute('SELECT COUNT(*) FROM player_chat_archive WHERE sent_at>=? AND sent_at<=?',
+                                   (now - 30 * 86400, now)).fetchone()[0]
+        count_in_range = connection.execute('SELECT COUNT(*) FROM player_chat_archive WHERE sent_at>=? AND sent_at<=?',
+                                            (since, now)).fetchone()[0]
+        where = 'WHERE sent_at>=? AND sent_at<=?'
+        params = [since, now]
+        if player:
+            where += ' AND sender_id=?'
+            params.append(player)
+        filtered_total = connection.execute(f'SELECT COUNT(*) FROM player_chat_archive {where}', params).fetchone()[0]
+        pages = max(1, math.ceil(filtered_total / 50))
+        page = min(page, pages)
+        rows = connection.execute(
+            'SELECT m.message_id,m.sender_id,COALESCE(sender.username,m.sender_id) AS sender_name,'
+            'm.recipient_id,COALESCE(recipient.username,m.recipient_id) AS recipient_name,'
+            'm.channel,m.level_id,m.message,m.sent_at FROM player_chat_archive m '
+            'LEFT JOIN users sender ON sender.user_id=m.sender_id '
+            'LEFT JOIN users recipient ON recipient.user_id=m.recipient_id '
+            f'{where} ORDER BY m.sent_at DESC,m.message_id DESC LIMIT 50 OFFSET ?',
+            (*params, (page - 1) * 50),
+        ).fetchall()
+        return render_template('chat_messages.html', messages=rows, selected_range=selected_range,
+                               player=player, page=page, pages=pages, filtered_total=filtered_total,
+                               count_in_range=count_in_range, total=total)
+
+    @app.get('/admin/reports')
+    @login_required
+    def reports():
+        state = request.args.get('state', '')
+        report_type = request.args.get('type', '').strip()[:32]
+        offender = request.args.get('offender', '').strip()[:128]
+        if state not in ('', 'open', 'resolved', 'dismissed'):
+            abort(400)
+        clauses, params = [], []
+        if state:
+            clauses.append('r.state=?')
+            params.append(state)
+        if report_type:
+            clauses.append('CAST(r.report_type AS TEXT)=?')
+            params.append(report_type)
+        if offender:
+            clauses.append('r.offender_id=?')
+            params.append(offender)
+        where = ('WHERE ' + ' AND '.join(clauses)) if clauses else ''
+        rows = db().execute(
+            'SELECT r.id, r.reporter_user_id, r.offender_id, r.report_type, r.message, r.social_feed_id, r.chat_msg, '
+            'r.state, r.created_at, COALESCE(reporter.username, r.reporter_user_id) AS reporter_name, '
+            'COALESCE(offender.username, r.offender_id) AS offender_name '
+            'FROM player_reports r LEFT JOIN users reporter ON reporter.user_id=r.reporter_user_id '
+            'LEFT JOIN users offender ON offender.user_id=r.offender_id '
+            f'{where} ORDER BY r.created_at DESC LIMIT 100',
+            params,
+        ).fetchall()
+        now = int(time.time())
+        report_messages = {}
+        for report in rows:
+            cutoff = max(now - 30 * 86400, report['created_at'] - 7 * 86400)
+            recent = db().execute(
+                'SELECT m.message_id,m.sender_id,m.recipient_id,m.channel,m.level_id,m.message,m.sent_at '
+                'FROM player_chat_archive m WHERE m.sender_id=? AND m.sent_at>=? AND m.sent_at<=? '
+                'ORDER BY (m.message_id=?) DESC,m.sent_at DESC,m.message_id DESC LIMIT 20',
+                (report['offender_id'], cutoff, report['created_at'], report['chat_msg'] or ''),
+            ).fetchall()
+            report_messages[report['id']] = recent
+        types = [row[0] for row in db().execute('SELECT DISTINCT CAST(report_type AS TEXT) FROM player_reports ORDER BY report_type').fetchall()]
+        return render_template('reports.html', reports=rows, report_messages=report_messages,
+                               states=('open', 'resolved', 'dismissed'), types=types,
+                               selected_state=state, selected_type=report_type, offender=offender)
+
+    @app.post('/admin/reports/<int:report_id>')
+    @login_required
+    def update_report(report_id):
+        action = request.form.get('action')
+        if action not in ('resolve', 'dismiss', 'ban'):
+            abort(400)
+        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
+        with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
+            writer.execute('BEGIN IMMEDIATE')
+            report = writer.execute('SELECT offender_id, state FROM player_reports WHERE id=?', (report_id,)).fetchone()
+            if report is None:
+                abort(404)
+            if action == 'ban':
+                reason = request.form.get('reason', '').strip()
+                try:
+                    hours = int(request.form.get('hours', '0'))
+                except ValueError:
+                    hours = 0
+                if not reason or len(reason) > 200 or not 1 <= hours <= 8760:
+                    abort(400)
+                writer.execute(
+                    "INSERT INTO infractions (user_id, infraction_type, reason, status, expires_at, access_type, client_reason, total_points, reference_id) "
+                    "VALUES (?, 'ban', ?, 'active', ?, 'login', ?, 0, ?)",
+                    (report[0], reason, int(time.time()) + hours * 3600, reason, str(report_id)),
+                )
+                state, message = 'resolved', '已创建登录限制并将举报标记为已处理。'
+            else:
+                state = 'resolved' if action == 'resolve' else 'dismissed'
+                message = '举报已标记为已处理。' if action == 'resolve' else '举报已驳回。'
+            writer.execute('UPDATE player_reports SET state=? WHERE id=?', (state, report_id))
+            if report[0]:
+                insert_admin_audit(writer, report[0], app.config['ADMIN_USER'], 'moderation', '处理玩家举报',
+                                   {'report_id': report_id, 'action': action, 'state': state})
+        app.logger.info('管理员处理玩家举报 report_id=%d action=%s', report_id, action)
+        flash(message, 'success')
+        return redirect(url_for('reports'))
+
+    @app.get('/admin/social')
+    @login_required
+    def social():
+        state = request.args.get('state', '')
+        author = request.args.get('author', '').strip()[:128]
+        query = request.args.get('search', '').strip()[:120]
+        if state not in ('', 'normal', 'hidden'):
+            abort(400)
+        clauses, params = [], []
+        if state == 'normal':
+            clauses.append('f.is_poisoned=0')
+        elif state == 'hidden':
+            clauses.append('f.is_poisoned=1')
+        if author:
+            clauses.append('f.author_id=?')
+            params.append(author)
+        if query:
+            clauses.append("COALESCE(f.message, '') LIKE ? ESCAPE '\\'")
+            escaped = query.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+            params.append(f'%{escaped}%')
+        where = ('WHERE ' + ' AND '.join(clauses)) if clauses else ''
+        feeds = db().execute(
+            'SELECT f.social_feed_id, f.author_id, COALESCE(u.username, f.author_id) AS author_name, f.pool_type, '
+            'f.pool_name, f.level_id, f.message, f.state, f.is_poisoned, f.create_at, f.expire_at, '
+            'f.total_report_count, f.total_hide_count, f.total_like_count, '
+            '(SELECT COUNT(*) FROM social_feed_reports r WHERE r.social_feed_id=f.social_feed_id) AS report_count '
+            'FROM social_feeds f LEFT JOIN users u ON u.user_id=f.author_id '
+            f'{where} ORDER BY f.created_at DESC LIMIT 100',
+            params,
+        ).fetchall()
+        return render_template('social.html', feeds=feeds, selected_state=state, author=author, search=query)
+
+    @app.post('/admin/social/<feed_id>')
+    @login_required
+    def update_social(feed_id):
+        action = request.form.get('action')
+        if len(feed_id) > 160 or action not in ('hide', 'restore'):
+            abort(400)
+        value = 1 if action == 'hide' else 0
+        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
+        with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
+            writer.execute('BEGIN IMMEDIATE')
+            author = writer.execute('SELECT author_id FROM social_feeds WHERE social_feed_id=?', (feed_id,)).fetchone()
+            changed = writer.execute('UPDATE social_feeds SET is_poisoned=? WHERE social_feed_id=?', (value, feed_id)).rowcount
+            if changed and author and author[0]:
+                insert_admin_audit(writer, author[0], app.config['ADMIN_USER'], 'moderation', '审核社交内容',
+                                   {'action': action, 'feed_id': feed_id})
+        if not changed:
+            abort(404)
+        app.logger.info('管理员更新社交内容审核状态 action=%s', action)
+        flash('内容已隐藏。' if value else '内容已恢复。', 'success')
+        return redirect(url_for('social'))
+
+    @app.get('/admin/logs')
+    @login_required
+    def logs():
+        files = app.config['LOG_FILES']
+        selected = request.args.get('source', next(iter(files)))
+        if selected not in files:
+            abort(404)
+        try:
+            lines = int(request.args.get('lines', '100'))
+        except ValueError:
+            lines = 100
+        if lines not in (100, 500, 2000):
+            abort(400)
+        try:
+            with open(files[selected], 'rb') as f:
+                f.seek(0, os.SEEK_END)
+                size = f.tell()
+                f.seek(max(0, size - 2 * 1024 * 1024))
+                content = b''.join(f.readlines()[-lines:]).decode('utf-8', errors='replace')
+        except OSError:
+            content = '日志暂时不可用。'
+        return render_template('logs.html', files=files, selected=selected, lines=lines, content=content)
+
+    return app

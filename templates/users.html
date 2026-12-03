@@ -1,0 +1,67 @@
+{% extends 'base.html' %}
+{% macro value(item, fallback='—') -%}
+  {{- item if item is defined and item is not none and item != '' else fallback -}}
+{%- endmacro %}
+{% macro online_badge(online) -%}
+  {% if online is not defined or online is none %}
+  <span class="status status--unknown"><span class="status__dot" aria-hidden="true"></span>未知</span>
+  {% elif online %}
+  <span class="status status--positive"><span class="status__dot" aria-hidden="true"></span>在线</span>
+  {% else %}
+  <span class="status status--neutral"><span class="status__dot" aria-hidden="true"></span>离线</span>
+  {% endif %}
+{%- endmacro %}
+{% block title %}玩家中心{% endblock %}
+{% block content %}
+{% set current_page = page or 1 %}
+{% set page_count = pages or 1 %}
+<div class="page-stack">
+  <section class="page-intro">
+    <div><p class="eyebrow">PLAYER DIRECTORY</p><h1>玩家中心</h1><p class="page-intro__description">搜索玩家，查看资料、在线状态与游戏进度。</p></div>
+  </section>
+
+  <section class="panel directory-panel">
+    <div class="directory-top">
+      <div><p class="section-kicker">ALL PLAYERS</p><h2>玩家列表</h2><p class="panel__subtitle">共 {{ value(total) }} 位玩家 · 按最近登录排序</p></div>
+      <form class="search-form directory-search" action="{{ url_for('users') }}" method="get" role="search">
+        <label class="sr-only" for="user-search">搜索玩家</label>
+        <div class="search-field">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><circle cx="10.5" cy="10.5" r="5.5" stroke="currentColor" stroke-width="1.7"/><path d="m15 15 4 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <input id="user-search" name="search" type="search" value="{{ search if search is defined and search is not none else '' }}" placeholder="搜索用户名或玩家 ID">
+        </div>
+        <button class="button button--primary" type="submit">搜索</button>
+        {% if search %}<a class="button button--outline" href="{{ url_for('users') }}">清除</a>{% endif %}
+      </form>
+    </div>
+
+    {% if users %}
+    <div class="user-list">
+      <div class="user-list__head" aria-hidden="true"><span>玩家</span><span>客户端</span><span>地图</span><span>最近登录</span><span>资源</span><span>状态</span><span></span></div>
+      {% for item in users %}
+      <a class="user-row" href="{{ url_for('user_detail', user_id=item.user_id) }}">
+        <span class="user-row__id"><span class="avatar" aria-hidden="true">✦</span><span class="user-row__name"><b>{{ value(item.username, '未命名玩家') }}</b><small>{{ value(item.user_id) }}</small></span></span>
+        <span class="user-row__cell"><small>客户端</small><b>v{{ value(item.client_version) }}</b></span>
+        <span class="user-row__cell"><small>地图</small><b>{{ value(item.level_id) }}</b></span>
+        <span class="user-row__cell"><small>最近登录</small><b>{{ item.last_login|date_time }}</b></span>
+        <span class="user-row__res"><i>蜡烛 {{ value(item.candles) }}</i><i>爱心 {{ value(item.hearts) }}</i><i>烛光 {{ value(item.wax) }}</i></span>
+        <span>{{ online_badge(item.is_online) }}</span>
+        <span class="user-row__more" aria-hidden="true">详情 →</span>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state empty-state--directory"><span class="empty-state__icon" aria-hidden="true">✧</span><strong>{% if search %}没有找到匹配的玩家{% else %}暂无玩家记录{% endif %}</strong><span>{% if search %}试试其他关键词，或清除搜索条件。{% else %}玩家信息将在这里显示。{% endif %}</span></div>
+    {% endif %}
+
+    <nav class="pagination" aria-label="玩家列表分页">
+      <span class="pagination__summary">第 {{ current_page }} / {{ page_count }} 页</span>
+      <div class="pagination__actions">
+        {% if current_page > 1 %}<a class="button button--outline" href="{{ url_for('users', search=search, page=current_page - 1) }}">上一页</a>{% else %}<span class="button button--disabled" aria-disabled="true">上一页</span>{% endif %}
+        {% if current_page < page_count %}<a class="button button--outline" href="{{ url_for('users', search=search, page=current_page + 1) }}">下一页</a>{% else %}<span class="button button--disabled" aria-disabled="true">下一页</span>{% endif %}
+      </div>
+    </nav>
+  </section>
+
+  {% set ops_actions = ['user', 'online'] %}{% set ops_title = '玩家官方数据' %}{% include '_ops_panel.html' %}
+</div>
+{% endblock %}

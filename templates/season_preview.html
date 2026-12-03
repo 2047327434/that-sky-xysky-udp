@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% block title %}季节排期预览{% endblock %}
+{% block content %}
+<div class="page-stack">
+  <section class="panel">
+    <p class="eyebrow">SEASON PREVIEW</p>
+    <h1>确认季节排期</h1>
+    <p class="panel__subtitle">配置文件：{{ params.source }}。保存会备份原配置，优先热重载事件引擎；失败时才重启账号服务。客户端需重新登录刷新。</p>
+    {% if params.action == 'select' %}
+    <dl class="season-preview-summary">
+      <div><dt>季节</dt><dd>{{ season_name }} · {{ params.selected }}</dd></div>
+      <div><dt>开始</dt><dd>{{ params.start|replace('T', ' ') }}</dd></div>
+      <div><dt>结束</dt><dd>{{ params.end|replace('T', ' ') }}</dd></div>
+      <div><dt>任务集合</dt><dd>{{ params.selected|replace('season_', 'season_ap') }}</dd></div>
+    </dl>
+    <p class="panel__subtitle">保存后会启用该季节的任务集合，并结束与其时间重叠的其他季节窗口。</p>
+    {% elif params.action == 'clear' %}
+    <dl class="season-preview-summary">
+      <div><dt>操作</dt><dd>结束并清空</dd></div>
+      <div><dt>季节</dt><dd>{{ season_name }} · {{ params.selected }}</dd></div>
+    </dl>
+    <p class="panel__subtitle">保存后会关闭该季节主事件、商店事件及对应任务集合。</p>
+    {% endif %}
+    <details class="panel-disclosure" open>
+      <summary>查看 YAML 差异</summary>
+      <pre class="log-content">{{ diff or '没有变化' }}</pre>
+    </details>
+    <form method="post" action="{{ url_for('season_save') }}" class="inline-fields">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="config_hash" value="{{ config_hash }}">
+      {% for key, value in params.items() %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+      <button class="button button--primary" type="submit">确认保存并热重载</button><a class="button button--outline" href="{{ url_for('seasons', source=params.source) }}">取消</a>
+    </form>
+  </section>
+</div>
+{% endblock %}

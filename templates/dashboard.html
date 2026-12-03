@@ -1,0 +1,134 @@
+{% extends 'base.html' %}
+{% macro value(item, fallback='—') -%}
+  {{- item if item is defined and item is not none and item != '' else fallback -}}
+{%- endmacro %}
+{% macro online_badge(online) -%}
+  {% if online is not defined or online is none %}
+  <span class="status status--unknown"><span class="status__dot" aria-hidden="true"></span>在线标记未知</span>
+  {% elif online %}
+  <span class="status status--positive"><span class="status__dot" aria-hidden="true"></span>已标记在线</span>
+  {% else %}
+  <span class="status status--neutral"><span class="status__dot" aria-hidden="true"></span>未标记在线</span>
+  {% endif %}
+{%- endmacro %}
+{% block title %}概览{% endblock %}
+{% block content %}
+<div class="page-stack">
+  <section class="page-intro overview-intro" aria-labelledby="page-title">
+    <div>
+      <p class="eyebrow">OVERVIEW</p>
+      <h1 id="page-title">后台概览</h1>
+      <p class="page-intro__description">查看服务状态和最近登录的玩家。</p>
+    </div>
+    <a class="button button--outline" href="{{ url_for('users') }}">用户管理 <span aria-hidden="true">→</span></a>
+  </section>
+
+
+
+  <section aria-label="概览数据" class="stats-grid">
+    <article class="stat-card stat-card--blue">
+      <div class="stat-card__top"><span>用户总数</span><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><circle cx="9" cy="8" r="3" stroke="currentColor" stroke-width="1.6"/><path d="M3.5 18.5a5.5 5.5 0 0 1 11 0M16 5.5a3 3 0 0 1 0 5.8M17 14a4.8 4.8 0 0 1 3.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span></div>
+      <strong class="stat-card__value">{{ value(summary.user_count) }}</strong>
+      <span class="stat-card__hint">已记录的用户</span>
+    </article>
+    <article class="stat-card stat-card--green">
+      <div class="stat-card__top"><span>在线标记用户</span><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="7.5" stroke="currentColor" stroke-width="1.6"/><path d="M8.5 12h2l1.1-2.5 1.9 5 1-2.5h1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+      <strong class="stat-card__value">{{ value(summary.online_count) }}</strong>
+      <span class="stat-card__hint">以数据库标记为准，可能滞后</span>
+    </article>
+    <article class="stat-card stat-card--violet">
+      <div class="stat-card__top"><span>数据库主文件</span><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><ellipse cx="12" cy="6.5" rx="6.5" ry="2.5" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 6.5v5c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5v-5M5.5 11.5v5c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5v-5" stroke="currentColor" stroke-width="1.6"/></svg></span></div>
+      <strong class="stat-card__value stat-card__value--text">{{ value(summary.db_size) }}</strong>
+      <span class="stat-card__hint">仅主文件，不含 WAL</span>
+    </article>
+    <article class="stat-card stat-card--amber">
+      <div class="stat-card__top"><span>主文件更新时间</span><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="7.5" stroke="currentColor" stroke-width="1.6"/><path d="M12 8v4.5l3 1.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+      <strong class="stat-card__value stat-card__value--date">{{ summary.last_update|default(none)|date_time }}</strong>
+      <span class="stat-card__hint">主文件最后修改时间</span>
+    </article>
+  </section>
+
+  <div class="dashboard-grid">
+    <section class="panel" aria-labelledby="recent-title">
+      <div class="panel__header">
+        <div><p class="section-kicker">RECENT USERS</p><h2 id="recent-title">最近登录</h2><p class="panel__subtitle">最近有登录记录的用户</p></div>
+        <a class="text-link" href="{{ url_for('users') }}">查看全部 <span aria-hidden="true">→</span></a>
+      </div>
+      {% if recent_users %}
+      <ul class="recent-list">
+        {% for item in recent_users %}
+        <li class="recent-item">
+          <div class="avatar" aria-hidden="true">✦</div>
+          <div class="recent-item__body">
+            {% if item.user_id is defined and item.user_id is not none and item.user_id != '' %}
+            <a class="user-link" href="{{ url_for('user_detail', user_id=item.user_id) }}">{{ value(item.username, '未命名用户') }}</a>
+            {% else %}
+            <span class="user-name">{{ value(item.username, '未命名用户') }}</span>
+            {% endif %}
+            <span class="muted-line">ID {{ value(item.user_id) }} · 最近登录 {{ item.last_login|default(none)|date_time }}</span>
+          </div>
+          {{ online_badge(item.is_online) }}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="empty-state"><span class="empty-state__icon" aria-hidden="true">✧</span><strong>暂无登录记录</strong><span>有用户登录后，将在这里显示。</span></div>
+      {% endif %}
+    </section>
+
+    <section class="panel" aria-labelledby="services-title">
+      <div class="panel__header"><div><p class="section-kicker">SERVICES</p><h2 id="services-title">服务状态</h2><p class="panel__subtitle">服务当前状态</p></div></div>
+      {% if services %}
+      <ul class="service-list">
+        {% for service in services %}
+        <li class="service-item">
+          <div class="service-item__name"><strong>{{ value(service.label, '未命名服务') }}</strong><span>{{ value(service.name) }}</span></div>
+          <div class="service-item__actions">
+          {% if service.active is not defined or service.active is none %}
+          <span class="status status--unknown"><span class="status__dot" aria-hidden="true"></span>状态未知</span>
+          {% elif service.active %}
+          <span class="status status--positive"><span class="status__dot" aria-hidden="true"></span>运行中</span>
+          {% else %}
+          <span class="status status--negative"><span class="status__dot" aria-hidden="true"></span>未运行</span>
+          {% endif %}
+          <a class="button button--outline" href="{{ url_for('restart_service', name=service.name) }}" aria-label="重启{{ service.label }}">重启</a>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="empty-state"><span class="empty-state__icon" aria-hidden="true">✧</span><strong>暂无服务状态</strong><span>服务信息将在这里显示。</span></div>
+      {% endif %}
+      <div class="panel__footnote">在线标记来自数据库记录，可能存在延迟。</div>
+    </section>
+  </div>
+
+  <section class="panel maintenance-panel" aria-labelledby="maintenance-title">
+    <div class="panel__header">
+      <div>
+        <p class="section-kicker">CLIENT ACCESS</p>
+        <h2 id="maintenance-title">维护模式</h2>
+        <p class="panel__subtitle">启用后会重启账号服务，客户端下次版本检查将显示维护提示。</p>
+      </div>
+      {% if maintenance_mode %}
+      <span class="status status--negative"><span class="status__dot" aria-hidden="true"></span>维护中</span>
+      {% else %}
+      <span class="status status--positive"><span class="status__dot" aria-hidden="true"></span>正常开放</span>
+      {% endif %}
+    </div>
+    <form method="post" action="{{ url_for('maintenance') }}" class="maintenance-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="confirm-line maintenance-form__switch">
+        <input type="checkbox" name="enabled" value="1"{% if maintenance_mode %} checked{% endif %}>
+        <span><strong>启用维护模式</strong><small>账号服务会重启，使客户端版本检查立即读取新的维护状态。</small></span>
+      </label>
+      <div class="field maintenance-form__message">
+        <label for="maintenance-message">维护提示</label>
+        <textarea id="maintenance-message" name="message" maxlength="512" rows="3" placeholder="因技术检修服务器暂时关闭，请稍后再试。">{{ maintenance_msg }}</textarea>
+        <span class="motd-counter">最多 512 个字符；留空时由客户端使用默认维护文案。</span>
+      </div>
+      <button class="button button--primary" type="submit">保存维护状态</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

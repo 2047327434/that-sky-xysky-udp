@@ -1,0 +1,48 @@
+{% extends 'base.html' %}
+{% block title %}魔法发放{% endblock %}
+{% block content %}
+<div class="page-stack">
+  <section class="page-intro"><div><p class="eyebrow">MAGIC MAIL</p><h1>魔法发放</h1><p class="page-intro__description">直接将魔法道具发放到玩家库存，并发送游戏邮件通知。</p></div></section>
+  <section class="panel" aria-labelledby="magic-title">
+    {% if preview %}
+    <h2 id="magic-title">确认全员发放</h2>
+    <p class="panel__subtitle">预览有效期为 15 分钟；收件名单变化后需要重新预览。</p>
+    <dl class="detail-list">
+      <div><dt>收件人</dt><dd>全部 {{ count }} 位玩家</dd></div>
+      <div><dt>魔法道具</dt><dd>{% for spell in spells %}{% if spell.id|string == selected_spell|string %}{{ spell.display_name }}{% endif %}{% endfor %} × {{ quantity }}</dd></div>
+      <div><dt>有效期</dt><dd>{{ days }} 天</dd></div>
+      <div><dt>邮件标题</dt><dd>{{ subject }}</dd></div>
+    </dl>
+    <form class="settings-form" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="preview" value="{{ preview }}">
+      <input type="hidden" name="spell_id" value="{{ selected_spell }}">
+      <input type="hidden" name="quantity" value="{{ quantity }}">
+      <input type="hidden" name="subject" value="{{ subject }}">
+      <input type="hidden" name="body" value="{{ body }}">
+      <input type="hidden" name="days" value="{{ days }}">
+      <button class="button button--outline" type="submit" name="action" value="preview_all">返回编辑</button>
+      <button class="button button--primary" type="submit" name="action" value="send_all">确认发放给 {{ count }} 位玩家</button>
+    </form>
+    {% else %}
+    <h2 id="magic-title">发送魔法邮件</h2>
+    <p class="panel__subtitle">当前 {{ count }} 位玩家。全员发放会先显示收件人数并要求二次确认。</p>
+    <form class="login-form" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label for="recipient">玩家 ID（全员模式留空）</label><input id="recipient" name="recipient" value="{{ recipient|default('') }}" maxlength="128"></div>
+      <div class="field"><label for="spell_id">魔法道具</label><select id="spell_id" name="spell_id" required>
+        {% for spell in spells %}<option value="{{ spell.id }}"{% if selected_spell is defined and selected_spell|string == spell.id|string %} selected{% endif %}>{{ spell.display_name }} · {{ spell.id }}</option>{% endfor %}
+      </select></div>
+      <div class="field"><label for="quantity">数量</label><input id="quantity" name="quantity" type="number" min="1" max="999" value="{{ quantity }}" required></div>
+      <div class="field"><label for="subject">邮件标题</label><input id="subject" name="subject" value="{{ subject }}" maxlength="120" required></div>
+      <div class="field"><label for="body">邮件正文</label><textarea id="body" name="body" maxlength="4000" rows="5" required>{{ body }}</textarea></div>
+      <div class="field"><label for="days">有效期（天）</label><input id="days" name="days" type="number" min="1" max="365" value="{{ days }}" required></div>
+      <div class="settings-form">
+        <button class="button button--primary" type="submit" name="action" value="send_one">发送给指定玩家</button>
+        <button class="button button--outline" type="submit" name="action" value="preview_all">预览全员发放</button>
+      </div>
+    </form>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,118 @@
+{% extends 'base.html' %}
+{% block title %}服务监控{% endblock %}
+{% block content %}
+<div class="page-stack monitor-page" data-monitor-endpoint="{{ url_for('monitor_data') }}">
+  <section class="page-intro">
+    <div>
+      <p class="eyebrow">LIVE MONITORING</p>
+      <h1>服务监控</h1>
+      <p class="page-intro__description">主机、服务、端口、游戏数据库与故障信号；页面自动刷新并保持当前位置。</p>
+    </div>
+    <div class="monitor-refresh" role="status" aria-live="off">
+      <span class="monitor-refresh__dot" id="monitor-connection-dot" aria-hidden="true"></span>
+      <span id="monitor-connection">服务端快照</span>
+      <span id="monitor-sampled-at">采样 {{ monitor_snapshot.sampled_at|date_time }}</span>
+    </div>
+  </section>
+
+  <section class="monitor-grid" aria-label="主机资源">
+    <article class="panel monitor-card">
+      <div class="monitor-card__heading"><h2>CPU 使用率</h2><span class="monitor-card__icon">CPU</span></div>
+      <strong class="monitor-value" id="monitor-cpu">{{ monitor_snapshot.host.cpu_percent|default('不可用') }}%</strong>
+      <span class="monitor-note">整机总使用率</span>
+    </article>
+    <article class="panel monitor-card">
+      <div class="monitor-card__heading"><h2>系统负载</h2><span class="monitor-card__icon">LOAD</span></div>
+      <strong class="monitor-value" id="monitor-load">{{ monitor_snapshot.host.load|default('不可用') }}</strong>
+      <span class="monitor-note">1 / 5 / 15 分钟</span>
+    </article>
+    <article class="panel monitor-card">
+      <div class="monitor-card__heading"><h2>内存</h2><span class="monitor-card__icon">RAM</span></div>
+      <strong class="monitor-value" id="monitor-memory">{{ monitor_snapshot.host.memory.used_percent|default('不可用') }}%</strong>
+      <span class="monitor-note" id="monitor-memory-detail">{{ monitor_snapshot.host.memory.used_bytes|human_bytes }} / {{ monitor_snapshot.host.memory.total_bytes|human_bytes }}</span>
+    </article>
+    <article class="panel monitor-card">
+      <div class="monitor-card__heading"><h2>Swap</h2><span class="monitor-card__icon">SWAP</span></div>
+      <strong class="monitor-value" id="monitor-swap">{{ monitor_snapshot.host.swap.used_percent|default('不可用') }}%</strong>
+      <span class="monitor-note" id="monitor-swap-detail">{{ monitor_snapshot.host.swap.used_bytes|human_bytes }} / {{ monitor_snapshot.host.swap.total_bytes|human_bytes }}</span>
+    </article>
+    <article class="panel monitor-card">
+      <div class="monitor-card__heading"><h2>磁盘</h2><span class="monitor-card__icon">DISK</span></div>
+      <strong class="monitor-value" id="monitor-disk">{{ monitor_snapshot.host.disk.used_percent|default('不可用') }}%</strong>
+      <span class="monitor-note" id="monitor-disk-detail">{{ monitor_snapshot.host.disk.used_bytes|human_bytes }} 已用 / {{ monitor_snapshot.host.disk.available_bytes|human_bytes }} 可用</span>
+    </article>
+    <article class="panel monitor-card">
+      <div class="monitor-card__heading"><h2>系统运行时长</h2><span class="monitor-card__icon">UP</span></div>
+      <strong class="monitor-value monitor-value--text" id="monitor-uptime">{{ monitor_snapshot.host.uptime_seconds|duration }}</strong>
+      <span class="monitor-note">自上次启动以来</span>
+    </article>
+  </section>
+
+  <section class="panel monitor-panel" aria-labelledby="monitor-qwd-title">
+    <div class="panel__header"><div><p class="section-kicker">ROOM AUTHORITY</p><h2 id="monitor-qwd-title">QWD 房间</h2><p class="panel__subtitle">节点健康与房间占用，只读监控</p></div></div>
+    <dl class="monitor-summary monitor-summary--wide">
+      <div><dt>健康节点</dt><dd id="monitor-qwd-healthy">{{ monitor_snapshot.qwd.healthy|default('不可用') }}</dd></div>
+      <div><dt>节点总数</dt><dd id="monitor-qwd-nodes">{{ monitor_snapshot.qwd.nodes|default('不可用') }}</dd></div>
+      <div><dt>房间总数</dt><dd id="monitor-qwd-rooms">{{ monitor_snapshot.qwd.rooms|length if monitor_snapshot.qwd.rooms is defined else '不可用' }}</dd></div>
+    </dl>
+    <div class="monitor-table-wrap"><table class="monitor-table monitor-table--qwd"><colgroup><col style="width:44%"><col style="width:32%"><col style="width:12%"><col style="width:12%"></colgroup><thead><tr><th scope="col">房间</th><th scope="col">UDP</th><th scope="col">人数</th><th scope="col">容量</th></tr></thead><tbody id="monitor-qwd-room-list">{% for room in monitor_snapshot.qwd.rooms|default([]) %}<tr><td>{{ room.room_id }}</td><td><span class="monitor-endpoint"><span class="monitor-endpoint__host">{{ room.udp_host }}</span><span class="monitor-endpoint__port">UDP {{ room.udp_port }}</span></span></td><td>{{ room.players }}</td><td>{{ room.capacity }}</td></tr>{% else %}<tr><td colspan="4" class="monitor-empty">暂无 QWD 房间数据</td></tr>{% endfor %}</tbody></table></div>
+  </section>
+
+  <section class="panel monitor-panel" aria-labelledby="monitor-services-title">
+    <div class="panel__header"><div><p class="section-kicker">SYSTEMD</p><h2 id="monitor-services-title">服务状态</h2><p class="panel__subtitle">运行状态、进程资源与 systemd 重启计数</p></div></div>
+    <div class="monitor-table-wrap">
+      <table class="monitor-table monitor-table--services">
+        <colgroup><col style="width:30%"><col style="width:12%"><col style="width:8%"><col style="width:18%"><col style="width:9%"><col style="width:12%"><col style="width:11%"></colgroup>
+        <thead><tr><th scope="col">服务</th><th scope="col">状态</th><th scope="col">PID</th><th scope="col">运行时长</th><th scope="col">CPU</th><th scope="col">内存</th><th scope="col">重启</th></tr></thead>
+        <tbody id="monitor-services">
+          {% for service in monitor_snapshot.services|default([]) %}<tr><td><span class="monitor-service-name"><strong>{{ service.label|default(service.name) }}</strong><span>{{ service.name }}</span></span></td><td>{% if service.active %}<span class="status status--positive"><span class="status__dot" aria-hidden="true"></span>运行中</span>{% else %}<span class="status status--negative"><span class="status__dot" aria-hidden="true"></span>未运行</span>{% endif %}</td><td>{{ service.pid|default('不可用') }}</td><td>{{ service.uptime_seconds|duration }}</td><td>{{ service.cpu_percent|default('不可用') }}%</td><td>{{ service.memory_bytes|human_bytes }}</td><td>{{ service.restart_count|default('不可用') }}</td></tr>{% else %}<tr><td colspan="7" class="monitor-empty">暂无服务快照</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="monitor-columns">
+    <section class="panel monitor-panel" aria-labelledby="monitor-network-title">
+      <div class="panel__header"><div><p class="section-kicker">NETWORK</p><h2 id="monitor-network-title">网络流量</h2><p class="panel__subtitle">网卡累计计数差值计算的实时速率</p></div></div>
+      <dl class="monitor-summary">
+        <div><dt>总接收</dt><dd id="monitor-rx-rate">{{ monitor_snapshot.network.rx_bytes_per_second|human_bytes }}/s</dd></div>
+        <div><dt>总发送</dt><dd id="monitor-tx-rate">{{ monitor_snapshot.network.tx_bytes_per_second|human_bytes }}/s</dd></div>
+      </dl>
+      <div class="monitor-table-wrap"><table class="monitor-table"><thead><tr><th scope="col">网卡</th><th scope="col">接收</th><th scope="col">发送</th></tr></thead><tbody id="monitor-interfaces">{% for item in monitor_snapshot.network.interfaces|default([]) %}<tr><td>{{ item.name }}</td><td>{{ item.rx_bytes_per_second|human_bytes }}/s</td><td>{{ item.tx_bytes_per_second|human_bytes }}/s</td></tr>{% else %}<tr><td colspan="3" class="monitor-empty">暂无网络数据</td></tr>{% endfor %}</tbody></table></div>
+    </section>
+
+    <section class="panel monitor-panel" aria-labelledby="monitor-ports-title">
+      <div class="panel__header"><div><p class="section-kicker">LISTENERS</p><h2 id="monitor-ports-title">端口与连通性</h2><p class="panel__subtitle">监听状态来自内核 socket 表；仅代理 HTTP 状态含本机探测</p></div></div>
+      <ul class="monitor-port-list" id="monitor-ports">{% for port in monitor_snapshot.ports|default([]) %}<li><span class="monitor-port-name">{{ port.label }} · {{ port.protocol|upper }}/{{ port.port }}</span><span class="monitor-port-result">{{ '监听中' if port.listening else '未监听' }}</span></li>{% else %}<li class="monitor-empty">暂无端口数据</li>{% endfor %}</ul>
+    </section>
+  </div>
+
+  <div class="monitor-columns">
+    <section class="panel monitor-panel" aria-labelledby="monitor-game-title">
+      <div class="panel__header"><div><p class="section-kicker">GAME DATA</p><h2 id="monitor-game-title">游戏数据库</h2><p class="panel__subtitle">只读聚合统计，不显示玩家身份信息</p></div></div>
+      <dl class="monitor-summary monitor-summary--wide">
+        <div><dt>用户总数</dt><dd id="monitor-user-count">{{ monitor_snapshot.game.user_count|default('不可用') }}</dd></div>
+        <div><dt>有效在线</dt><dd id="monitor-online-count">{{ monitor_snapshot.game.online_count|default('不可用') }}</dd></div>
+        <div><dt>有效在线规则</dt><dd>近 120 秒</dd></div>
+      </dl>
+      <ul class="monitor-file-sizes">
+        <li><span>SQLite 主文件</span><strong id="monitor-db-size">{{ monitor_snapshot.game.database_bytes|human_bytes }}</strong></li>
+        <li><span>WAL 文件</span><strong id="monitor-wal-size">{{ monitor_snapshot.game.wal_bytes|human_bytes }}</strong></li>
+        <li><span>SHM 文件</span><strong id="monitor-shm-size">{{ monitor_snapshot.game.shm_bytes|human_bytes }}</strong></li>
+      </ul>
+    </section>
+
+    <section class="panel monitor-panel" aria-labelledby="monitor-faults-title">
+      <div class="panel__header"><div><p class="section-kicker">FAULT SIGNALS</p><h2 id="monitor-faults-title">故障信号</h2><p class="panel__subtitle">仅统计 ERROR/FATAL 与 journal err 级；WARN 不计入</p></div></div>
+      <dl class="monitor-summary">
+        <div><dt>错误信号</dt><dd id="monitor-error-count">{{ monitor_snapshot.faults.error_count|default('不可用') }}</dd></div>
+        <div><dt>授权相关</dt><dd id="monitor-auth-count">{{ monitor_snapshot.faults.authorization_count|default('不可用') }}</dd></div>
+      </dl>
+      <ul class="monitor-fault-list" id="monitor-errors-by-service">{% for service in monitor_snapshot.services|default([]) %}<li><span>{{ service.label|default(service.name) }}</span><strong>{{ monitor_snapshot.faults.by_unit[service.name]|default('不可用') }}</strong></li>{% else %}<li class="monitor-empty">暂无故障数据</li>{% endfor %}</ul>
+      <p class="monitor-note monitor-fault-note" id="monitor-fault-note">只显示数量摘要，不展示原始日志文本。</p>
+    </section>
+  </div>
+</div>
+<div id="monitor-snapshot-data" hidden data-snapshot="{{ monitor_snapshot|tojson|forceescape }}"></div>
+<script src="{{ url_for('static', filename='monitor.js', v='20261204-monitor-layout') }}" defer></script>
+{% endblock %}

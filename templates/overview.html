@@ -1,0 +1,134 @@
+{% extends 'base.html' %}
+{% block title %}总览{% endblock %}
+{% block content %}
+<div class="page-stack overview-page" data-overview-endpoint="{{ url_for('overview_data') }}">
+  <section class="page-intro overview-intro">
+    <div>
+      <p class="eyebrow">CONTROL CENTER</p>
+      <h1>Skyline 控制中心</h1>
+      <p class="page-intro__description">玩家、服务与运行状态一屏总览，关键指标每 10 秒自动刷新。</p>
+    </div>
+    <div class="overview-live-flag" role="status" aria-live="off">
+      <span class="monitor-refresh__dot" id="overview-connection-dot" aria-hidden="true"></span>
+      <span id="overview-connection">服务端快照</span>
+      <span id="overview-sampled">采样 {{ monitor_snapshot.sampled_at|date_time }}</span>
+    </div>
+  </section>
+
+  <section class="overview-kpis" aria-label="关键指标">
+    <article class="overview-kpi">
+      <span class="overview-kpi__label">用户总数</span>
+      <strong id="overview-users">{{ summary.user_count }}</strong>
+      <span class="overview-kpi__meta">官方用户 Repository</span>
+    </article>
+    <article class="overview-kpi overview-kpi--green">
+      <span class="overview-kpi__label">有效在线</span>
+      <strong id="overview-online">{{ summary.online_count }}</strong>
+      <span class="overview-kpi__meta">近 {{ online_window }} 秒</span>
+    </article>
+    <article class="overview-kpi">
+      <span class="overview-kpi__label">QWD 房间</span>
+      <strong id="overview-qwd-rooms">{{ qwd_rooms }}</strong>
+      <span class="overview-kpi__meta" id="overview-qwd-meta">健康 {{ qwd_healthy|default('—', true) }}/{{ qwd_nodes|default('—', true) }} · {{ qwd_rooms }} 房间</span>
+    </article>
+    <article class="overview-kpi {{ 'overview-kpi--alert' if not official_ok else '' }}" id="overview-official-card">
+      <span class="overview-kpi__label">官方桥接</span>
+      <strong id="overview-official">{{ '正常' if official_ok else '异常' }}</strong>
+      <span class="overview-kpi__meta">XYSky admin-bridge</span>
+    </article>
+  </section>
+
+  <div class="overview-layout">
+    <div class="overview-main">
+      <section class="panel overview-live-panel" aria-labelledby="overview-live-title">
+        <div class="panel__header">
+          <div><p class="section-kicker">LIVE</p><h2 id="overview-live-title">实时状态</h2><p class="panel__subtitle">主机、网络与故障信号，10 秒刷新</p></div>
+        </div>
+        <div class="overview-live-grid">
+          <article class="overview-metric">
+            <span class="overview-metric__label">CPU</span>
+            <strong id="overview-cpu">{{ monitor_snapshot.host.cpu_percent|default('—', true) }}%</strong>
+            <span class="overview-meter"><i id="overview-cpu-bar" style="width: {{ monitor_snapshot.host.cpu_percent or 0 }}%"></i></span>
+          </article>
+          <article class="overview-metric">
+            <span class="overview-metric__label">内存</span>
+            <strong id="overview-memory">{{ monitor_snapshot.host.memory.used_percent|default('—', true) }}%</strong>
+            <span class="overview-meter"><i id="overview-memory-bar" style="width: {{ monitor_snapshot.host.memory.used_percent or 0 }}%"></i></span>
+            <span class="overview-metric__note" id="overview-memory-detail">{{ monitor_snapshot.host.memory.used_bytes|human_bytes }} / {{ monitor_snapshot.host.memory.total_bytes|human_bytes }}</span>
+          </article>
+          <article class="overview-metric">
+            <span class="overview-metric__label">Swap</span>
+            <strong id="overview-swap">{{ monitor_snapshot.host.swap.used_percent|default('—', true) }}%</strong>
+            <span class="overview-meter"><i id="overview-swap-bar" style="width: {{ monitor_snapshot.host.swap.used_percent or 0 }}%"></i></span>
+            <span class="overview-metric__note" id="overview-swap-detail">{{ monitor_snapshot.host.swap.used_bytes|human_bytes }} / {{ monitor_snapshot.host.swap.total_bytes|human_bytes }}</span>
+          </article>
+          <article class="overview-metric">
+            <span class="overview-metric__label">磁盘</span>
+            <strong id="overview-disk">{{ monitor_snapshot.host.disk.used_percent|default('—', true) }}%</strong>
+            <span class="overview-meter"><i id="overview-disk-bar" style="width: {{ monitor_snapshot.host.disk.used_percent or 0 }}%"></i></span>
+            <span class="overview-metric__note" id="overview-disk-detail">{{ monitor_snapshot.host.disk.available_bytes|human_bytes }} 可用</span>
+          </article>
+          <article class="overview-metric">
+            <span class="overview-metric__label">网络</span>
+            <strong id="overview-rx">{{ monitor_snapshot.network.rx_bytes_per_second|human_bytes }}/s</strong>
+            <span class="overview-metric__note">发送 <span id="overview-tx">{{ monitor_snapshot.network.tx_bytes_per_second|human_bytes }}/s</span></span>
+          </article>
+          <article class="overview-metric">
+            <span class="overview-metric__label">运行时长</span>
+            <strong class="overview-metric__text" id="overview-uptime">{{ monitor_snapshot.host.uptime_seconds|duration }}</strong>
+            <span class="overview-metric__note">自上次启动</span>
+          </article>
+        </div>
+        <div class="overview-live-foot">
+          <span>QWD <b id="overview-qwd-healthy">{{ qwd_healthy|default('—', true) }}</b> 健康节点</span>
+          <span>错误信号 <b id="overview-errors">{{ monitor_snapshot.faults.error_count|default('—', true) }}</b></span>
+          <span>授权相关 <b id="overview-auth">{{ monitor_snapshot.faults.authorization_count|default('—', true) }}</b></span>
+        </div>
+      </section>
+
+      <section class="panel overview-recent" aria-labelledby="overview-recent-title">
+        <div class="panel__header">
+          <div><p class="section-kicker">RECENT PLAYERS</p><h2 id="overview-recent-title">最近玩家</h2></div>
+          <a class="button button--outline button--compact" href="{{ url_for('players_list') }}">查看全部</a>
+        </div>
+        <div class="monitor-table-wrap">
+          <table class="monitor-table overview-table">
+            <thead><tr><th>玩家</th><th>用户名</th><th>最近登录</th><th>状态</th></tr></thead>
+            <tbody>
+              {% for user in recent_users %}
+              <tr><td class="overview-mono">{{ user.user_id }}</td><td>{{ user.username or '—' }}</td><td>{{ user.last_login|date_time }}</td><td>{{ '在线' if user.is_online else '离线' }}</td></tr>
+              {% else %}
+              <tr><td colspan="4" class="monitor-empty">暂无玩家数据</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <aside class="overview-side">
+      <section class="panel" aria-labelledby="overview-shortcuts-title">
+        <div class="panel__header"><div><p class="section-kicker">QUICK ACCESS</p><h2 id="overview-shortcuts-title">快速入口</h2></div></div>
+        <div class="dashboard-shortcuts dashboard-shortcuts--compact">
+          <a href="{{ url_for('players_list') }}"><strong>玩家中心</strong><span>资料、在线、经济</span></a>
+          <a href="{{ url_for('social_reports') }}"><strong>社交与审核</strong><span>聊天、举报、违规</span></a>
+          <a href="{{ url_for('tasks_events') }}"><strong>任务与活动</strong><span>任务、活动、静态数据</span></a>
+          <a href="{{ url_for('messages_single') }}"><strong>消息中心</strong><span>单人消息、全服邮件</span></a>
+          <a href="{{ url_for('messages_broadcast') }}"><strong>全服邮件</strong><span>批量发送站内邮件</span></a>
+          <a href="{{ url_for('motd') }}"><strong>MOTD 公告</strong><span>登录前公告与预览</span></a>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="overview-services-title">
+        <div class="panel__header"><div><p class="section-kicker">SERVICES</p><h2 id="overview-services-title">服务状态</h2></div></div>
+        <ul class="overview-services" id="overview-services">
+          {% for service in monitor_snapshot.services %}
+          <li><span>{{ service.label }}</span><span class="status {{ 'status--positive' if service.active else 'status--negative' }}"><span class="status__dot" aria-hidden="true"></span>{{ '运行中' if service.active else '异常' }}</span></li>
+          {% endfor %}
+        </ul>
+      </section>
+    </aside>
+  </div>
+</div>
+<script src="{{ url_for('static', filename='overview.js', v='20261204-overview-live') }}" defer></script>
+{% endblock %}

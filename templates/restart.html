@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% block title %}确认重启{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>确认重启服务</h1>
+  <p>即将重启 {{ name }}。重启期间相关连接会中断。</p>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="button button--primary" type="submit">确认重启</button>
+    <a class="button button--outline" href="{{ url_for('dashboard') }}">取消</a>
+  </form>
+</section>
+{% endblock %}

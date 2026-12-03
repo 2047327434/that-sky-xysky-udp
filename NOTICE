@@ -1,0 +1,19 @@
+Skyline Admin Console
+=====================
+
+An independent administration console and official-API bridge for
+XYSky-compatible Sky server deployments.
+
+Upstream open-source project:
+
+  https://github.com/that-sky-project/that-sky-xysky-udp
+
+The upstream UDP server is licensed under the GNU Affero General Public
+License version 3.0 (AGPL-3.0). This repository is distributed under the
+same license. See LICENSE for the full text.
+
+The XYSky account service binary, game data, player data, TLS private keys,
+credentials and production configuration are not part of this repository.
+
+Sky: Children of the Light is a trademark of thatgamecompany. This project
+is not affiliated with, endorsed by, or sponsored by thatgamecompany.

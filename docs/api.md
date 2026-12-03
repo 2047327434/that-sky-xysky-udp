@@ -1,0 +1,127 @@
+# Admin Bridge API
+
+## 1. 端点
+
+```text
+POST http://127.0.0.1:18080/plugin/admin-bridge/<action>
+Content-Type: application/json
+X-Admin-Bridge-Secret: <shared secret>
+X-Admin-Actor: <operator name>
+```
+
+- 桥接只应监听回环地址。
+- 密钥文件由 `ADMIN_BRIDGE_SECRET_FILE` 指定，内容为 `{"secret":"..."}`。
+- 未通过认证返回 `401`。
+- 未知动作返回 `404`。
+- 业务校验失败返回 `400`，响应体包含 `error`。
+
+## 2. 响应结构
+
+成功：
+
+```json
+{
+  "ok": true,
+  "data": {}
+}
+```
+
+失败：
+
+```json
+{
+  "ok": false,
+  "error": "error_code_or_message"
+}
+```
+
+## 3. 动作分类
+
+### 3.1 只读
+
+| 动作 | 说明 |
+| --- | --- |
+| `health` | 插件版本、Repository 列表、静态文件白名单和事件钩子 |
+| `users-all` | 玩家列表 |
+| `users-search` | 分页搜索玩家，可返回货币摘要 |
+| `user-detail` | 玩家、用户组、货币和在线状态 |
+| `users-status` | 批量在线状态 |
+| `currency-read` | 玩家货币 |
+| `player-data` | Buff、存档、外观和检查点 |
+| `reports` | 玩家举报与社交动态举报 |
+| `chat-messages` | 官方聊天记录查询 |
+| `social-feeds` | 社交动态列表 |
+| `messages-status` | 玩家消息投递状态 |
+| `catalog-currency` | 货币字段目录 |
+| `catalog-spells` | 魔法目录 |
+| `event` | 活动文档、元数据和日程 |
+| `event-preview` | 校验并预览活动文档 |
+| `static-read` | 读取白名单静态数据文件 |
+| `daily-config` | 每日任务配置 |
+
+### 3.2 写入
+
+| 动作 | 说明 |
+| --- | --- |
+| `username` | 修改玩家名称 |
+| `currency` | 修改货币 |
+| `unlock` | 发放解锁项 |
+| `consumable` | 发放消耗品 |
+| `buff` | 添加 Buff |
+| `height-read` / `height-set` | 读取或设置身高 |
+| `outfit-save` | 保存外观 |
+| `userdata-save` | 保存较新的玩家存档 |
+| `friend-operation` | 屏蔽、解除屏蔽、移除或恢复好友 |
+| `infraction-create` / `infraction-revoke` | 创建或撤销处罚 |
+| `social-comments` | 切换动态评论 |
+| `message-send` | 单条玩家消息 |
+| `message-broadcast` | 全服消息 |
+| `message-update` / `message-delete` | 更新或删除消息 |
+| `quest-update` | 修改任务进度 |
+| `daily-config` / `daily-refresh` | 更新或刷新每日任务 |
+| `event-write` / `event-reload` | 写入或重载活动文档 |
+| `static-write` | 写入白名单静态文件，要求 revision 指纹 |
+| `ws-send` / `ws-broadcast` | WebSocket 实时通知 |
+| `grant-currency-users` / `grant-spells-users` | 批量发放给指定玩家 |
+| `grant-currency-all` / `grant-spells-all` | 分批发放给全服玩家 |
+
+所有写入动作都会写入 XYSky 插件审计日志。批量发放按 `offset`/`limit` 分批执行，并校验可用内存。
+
+## 4. 示例
+
+健康检查：
+
+```bash
+curl -sS \
+  -H "X-Admin-Bridge-Secret: $ADMIN_BRIDGE_SECRET" \
+  http://127.0.0.1:18080/plugin/admin-bridge/health
+```
+
+玩家搜索：
+
+```bash
+curl -sS \
+  -H "Content-Type: application/json" \
+  -H "X-Admin-Bridge-Secret: $ADMIN_BRIDGE_SECRET" \
+  -d '{"query":"player","limit":20,"offset":0}' \
+  http://127.0.0.1:18080/plugin/admin-bridge/users-search
+```
+
+重载活动：
+
+```bash
+curl -sS \
+  -X POST \
+  -H "Content-Type: application/json" \
+  -H "X-Admin-Bridge-Secret: $ADMIN_BRIDGE_SECRET" \
+  -d '{}' \
+  http://127.0.0.1:18080/plugin/admin-bridge/event-reload
+```
+
+## 5. 幂等与限制
+
+- 单条消息使用 `requestId` 作为消息 ID；重复提交不会重复投递。
+- 静态数据写入必须携带当前 `revision`，避免覆盖并发修改。
+- 批量动作单次最多处理 50 个玩家。
+- 玩家 ID、消息文本、数组长度和数值范围均在插件侧校验。
+- 插件不使用 `eval`，不执行外部命令，不读取请求指定的任意文件路径。

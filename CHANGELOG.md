@@ -1,0 +1,54 @@
+# Changelog
+
+All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
+
+## [2.0.0] - 2026-12-04
+
+### Added
+
+- Independent Flask administration console with grouped navigation for players, tasks and events, social moderation, messages, notifications and platform operations.
+- Live overview dashboard with KPI cards, host metrics, recent players, quick actions and service status.
+- Player management for search, profiles, online state, height presets, body scale, currency, items, consumables, buffs, saves, outfits, wings, devices and sessions.
+- Season scheduling board with active, upcoming, scheduled and unplaced states.
+- Season editor with start/end time presets, task collection switching, shop event alignment and YAML diff preview.
+- Event reload workflow that verifies the loaded event document and falls back to an account service restart when verification fails.
+- Social moderation for friends, feeds, comments, official chat records, player reports, social reports and infractions.
+- Single-player messages, global mail, delivery status, MOTD management, WebSocket notifications and broadcasts.
+- Service monitoring, trend sampling, plugin management, maintenance mode, build version and wax multiplier controls.
+- `admin-bridge` v2.0.0 plugin with action-based access to XYSky repositories, static data, daily quests, event engine, messages, currency, consumables and WebSocket APIs.
+- Shared-secret bridge authentication with constant-time comparison and write-action audit logging.
+- Static data revision fingerprints, atomic writes and automatic backups.
+- Batch currency and spell grants with pagination, memory guard and per-item failure details.
+- Bootstrap script for administrator password hash and Flask session key.
+- Bootstrap script for the bridge shared secret.
+- systemd and Nginx deployment templates.
+- Architecture, API, security, contribution and changelog documentation.
+
+### Changed
+
+- Season saves now prefer hot reload over account service restart.
+- Overview and monitor pages poll live data without full-page reloads.
+- Height and body editing use selectable presets instead of free-form numeric input.
+- Legacy season routes redirect to the task and event navigation structure.
+- Official bridge calls are isolated behind `OfficialClient` and configurable host/port settings.
+- Runtime paths, bridge endpoint and session settings are configurable through environment variables.
+- Admin configuration is loaded from an external `settings.json` outside the repository.
+
+### Fixed
+
+- Monitor requests were blocked by a Content-Security-Policy that lacked `connect-src`.
+- Monitor error counts included warnings and duplicated file/journal entries.
+- Overview could briefly show placeholder values before the first polling cycle.
+- Season schedule ordering placed the oldest ended season first.
+- Season preview lacked an operator-readable summary before the YAML diff.
+- Hot reload state could leave a stale “configuration not loaded” warning after a verified reload.
+- Static data and season writes now create backups before replacing files.
+- Message delivery uses request IDs to avoid duplicate sends.
+
+### Security
+
+- Removed production credentials, password hashes, session keys, TLS material, databases, logs and player data from the distribution.
+- Added `.gitignore` rules for settings, bridge secrets, databases, logs, backups and TLS files.
+- Added explicit trust boundaries and deployment hardening guidance.
+- Bridge plugin rejects unauthenticated requests and limits batch sizes and input ranges.
+- Added CSRF protection, secure session cookies and restrictive security headers to the admin application.

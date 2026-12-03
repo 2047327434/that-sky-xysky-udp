@@ -1,0 +1,45 @@
+{% if ops_actions %}
+<section class="panel ops-panel" aria-labelledby="ops-title">
+  <div class="panel__header"><div><p class="section-kicker">OFFICIAL API</p><h2 id="ops-title">{{ ops_title|default('官方接口操作') }}</h2><p class="panel__subtitle">通过 XYSky 官方插件接口执行，结果会记录到服务日志。</p></div></div>
+  <div class="ops-grid">
+    {% for action in ops_actions %}{% set form = ops_forms[action] %}
+    <details class="ops-card"{% if loop.first %} open{% endif %}>
+      <summary><span>{{ form.label }}</span><span class="ops-card__chevron" aria-hidden="true">⌄</span></summary>
+      <form class="ops-form" method="post" action="{{ url_for('official_operation', action=action) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
+        {% for item in form.fields %}
+        <div class="field">
+          <label for="ops-{{ action }}-{{ item.name }}">{{ item.label }}</label>
+          {% if item.kind == 'textarea' %}
+          <textarea id="ops-{{ action }}-{{ item.name }}" name="{{ item.name }}" rows="3">{{ item.default }}</textarea>
+          {% elif item.kind == 'json' %}
+          <textarea id="ops-{{ action }}-{{ item.name }}" name="{{ item.name }}" rows="5" spellcheck="false">{{ item.default }}</textarea>
+          {% elif item.kind == 'select' %}
+          <select id="ops-{{ action }}-{{ item.name }}" name="{{ item.name }}">
+            {% if item.options %}{% for option in item.options %}<option value="{{ option }}"{% if option|string == item.default %} selected{% endif %}>{{ option }}</option>{% endfor %}
+            {% else %}{% for value, label in ops_choices[item.choices] %}<option value="{{ value }}"{% if value|string == item.default %} selected{% endif %}>{{ label }}</option>{% endfor %}{% endif %}
+          </select>
+          {% elif item.kind == 'datalist' %}
+          <input id="ops-{{ action }}-{{ item.name }}" name="{{ item.name }}" list="ops-list-{{ action }}-{{ item.name }}" placeholder="输入名称或 ID 搜索" autocomplete="off">
+          <datalist id="ops-list-{{ action }}-{{ item.name }}">{% for value, label in ops_choices[item.choices] %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</datalist>
+          {% elif item.kind == 'number' %}
+          <input id="ops-{{ action }}-{{ item.name }}" type="number" name="{{ item.name }}" value="{{ item.default }}">
+          {% else %}
+          <input id="ops-{{ action }}-{{ item.name }}" type="text" name="{{ item.name }}" value="{{ item.default }}">
+          {% endif %}
+        </div>
+        {% endfor %}
+        <button class="button button--primary" type="submit">执行</button>
+      </form>
+    </details>
+    {% endfor %}
+  </div>
+  {% if session.get('ops_result') %}
+  <div class="ops-result ops-result--{{ 'ok' if session['ops_result'].ok else 'error' }}">
+    <strong>{{ session['ops_result'].label }}：{{ '成功' if session['ops_result'].ok else '失败' }}</strong>
+    <pre>{{ (session['ops_result'].data if session['ops_result'].ok else session['ops_result'].error)|tojson(indent=2) }}</pre>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
