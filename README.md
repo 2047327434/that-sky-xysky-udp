@@ -1,4 +1,4 @@
-# Skyline Admin Console
+# SkyLine Admin Console
 
 面向 XYSky 兼容服务端的独立运营后台与官方 API 桥接层。
 
