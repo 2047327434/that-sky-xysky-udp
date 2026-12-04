@@ -446,6 +446,7 @@ function currencyHelpText(api) {
     '🟦 货币领取',
     '格式：/指令 货币 <货币名> <数量>',
     '示例：/指令 货币 爱心 500',
+    '季节蜡烛：/指令 货币 季节蜡烛 <数量>',
     `常用：${common.join('、')}`,
     '完整列表：/指令 货币 全部',
     `上限：${CURRENCY_LIMIT}（领取前和领取后都不能超过）`
@@ -575,7 +576,7 @@ async function currencyCommand(api, userId, args) {
 
 module.exports = {
   name: 'chat-commands',
-  version: '1.8.1',
+  version: '1.8.2',
   init(api) {
     loadState(api);
     loadBundleWingNames(api);
@@ -623,7 +624,7 @@ module.exports = {
       reply(api, event, text);
     }, { priority: 5 });
 
-    api.logger.info('chat-commands v1.8.1 enabled: 光翼上限 141（128 基础 + 13 永久），货币上限 99999，货币到账走官方 WS inbox_attachment');
+    api.logger.info('chat-commands v1.8.2 enabled: 光翼上限 141（128 基础 + 13 永久），货币上限 99999，货币到账走官方 WS inbox_attachment');
   },
   dispose() {
     lastCommandAt.clear();

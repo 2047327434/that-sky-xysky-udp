@@ -9,7 +9,7 @@
 | 文件 | 版本 | 说明 |
 | --- | --- | --- |
 | `admin-bridge.js` | 2.0.0 | Admin 官方 API 桥接层，必须与 Flask Admin 配合 |
-| `chat-commands.js` | 1.8.1 | `/指令` 聊天命令集，含在线、公告、时间、资料、签到、货币领取、身高、光翼 |
+| `chat-commands.js` | 1.8.2 | `/指令` 聊天命令集，含在线、公告、时间、资料、签到、货币领取、身高、光翼 |
 | `new-player-emotes.js` | 1.0.2 | 新手礼包玩家动作菜单等级修复，连接/断开后重试 |
 | `collectible-level-12.js` | 1.0.0 | 一次性维护插件，把已有的 `level=6/permanent_level=12` 收集品写成 12/12 |
 | `wax-yield.js` | 4.0.0 | 烛火倍率配置和结算 |
@@ -70,7 +70,7 @@ journalctl -u sky-xysky -n 100 --no-pager | grep -E "Load [0-9]+ Plugins|Plugin:
 /指令 货币 爱心 500
 ```
 
-- 只发送 `/指令 货币`：返回精简的常用货币帮助（含季节蜡烛）
+- 只发送 `/指令 货币`：返回精简帮助，固定展示季节蜡烛格式
 - 发送 `/指令 货币 全部`：查看完整 78 项货币列表
 - 只指定货币：显示当前数量和完整格式
 - 指定数量和货币：通过官方 `currencyRepository` 增加对应货币
