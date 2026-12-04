@@ -19,7 +19,23 @@
 | `spam-blocker.js` | 1.0.0 | 垃圾消息拦截 |
 | `connection-logger.js` | 1.0.0 | 连接日志 |
 
-## 安装
+## 一键安装
+
+`install.sh` 会把当前目录下的全部 `.js` 备份后安装到 `/opt/xysky/plugins`，再重启账号服务：
+
+```bash
+sudo ./plugins/install.sh
+```
+
+如需只安装到其他目录或跳过重启：
+
+```bash
+sudo PLUGIN_DIR=/opt/xysky/plugins SKIP_RESTART=1 ./plugins/install.sh
+```
+
+可用变量：`PLUGIN_DIR`、`PLUGIN_OWNER`、`PLUGIN_GROUP`、`PLUGIN_MODE`、`XYSKY_SERVICE`、`PLUGIN_BACKUP_DIR`。
+
+## 手动安装
 
 ```bash
 sudo install -m 640 -o root -g skyline plugins/admin-bridge.js /opt/xysky/plugins/admin-bridge.js
@@ -52,3 +68,4 @@ journalctl -u sky-xysky -n 100 --no-pager | grep -E "Load [0-9]+ Plugins|Plugin:
 - `collectible-level-12` 是一次性维护插件；没有匹配行时不会重复修改，但会保留在插件列表中。不需要时移除文件并重启账号服务。
 - `wax-yield` 修改倍率后只影响后续普通烛火拾取。
 - 所有插件升级前先备份 `/opt/xysky/plugins/`，低峰期重启，确认 `Load N Plugins` 和健康状态。
+- 完整部署步骤见 [docs/deployment-zh.md](../docs/deployment-zh.md)，桥接说明见 [docs/bridge.md](../docs/bridge.md)。

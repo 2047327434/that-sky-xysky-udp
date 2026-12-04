@@ -12,6 +12,9 @@ All notable changes to Skyline Admin Console are documented here. The format fol
 - Complete production Admin source, templates, static assets, tests, trend sampler and unlock preset in the repository.
 - All self-hosted XYSky plugins, including `admin-bridge`, `chat-commands`, `new-player-emotes`, `collectible-level-12`, wax yield, MOTD, chat filter, spam scoring/blocking and connection logging.
 - Plugin inventory and operational notes in `plugins/README.md`.
+- One-command plugin installer in `plugins/install.sh` with backups and service restart.
+- README section documenting the new-player bundle tables, SQLite triggers, whitebird outfit, random permanent wing and the direct-to-Home data path.
+- Full Chinese deployment runbook in `docs/deployment-zh.md`.
 - Dedicated Admin Bridge guide in `docs/bridge.md` with installation, authentication, action examples, extension steps and troubleshooting.
 - Chinese release notes in `docs/release-2.1.0-zh.md`.
 

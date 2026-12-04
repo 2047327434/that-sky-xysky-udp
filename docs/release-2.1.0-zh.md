@@ -48,6 +48,12 @@ plugins/connection-logger.js
 - 礼包仍直接写入 SQLite 官方表；这是当前实现的已知边界，后续可以迁移到注册事件 + 官方 Repository。
 - `new-player-emotes` v1.0.2 在连接和断开后多次重试动作等级修复。
 
+### 部署与新手礼包文档
+
+- README 增加新手大礼包配置表、SQLite 触发器、白鸟装扮、随机永久翼和“直接进遇境”的数据链路说明。
+- 新增 `plugins/install.sh`，统一备份、安装全部插件并重启账号服务。
+- 新增 `docs/deployment-zh.md`，覆盖 Admin、桥接、插件、systemd、Nginx、验证、升级回滚和故障排查。
+
 ### 桥接层文档
 
 新增 `docs/bridge.md`，包含：
