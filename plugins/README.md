@@ -9,7 +9,7 @@
 | 文件 | 版本 | 说明 |
 | --- | --- | --- |
 | `admin-bridge.js` | 2.0.0 | Admin 官方 API 桥接层，必须与 Flask Admin 配合 |
-| `chat-commands.js` | 1.6.0 | `/指令` 聊天命令集，含在线、公告、时间、资料、签到、身高、光翼 |
+| `chat-commands.js` | 1.7.0 | `/指令` 聊天命令集，含在线、公告、时间、资料、签到、货币领取、身高、光翼 |
 | `new-player-emotes.js` | 1.0.2 | 新手礼包玩家动作菜单等级修复，连接/断开后重试 |
 | `collectible-level-12.js` | 1.0.0 | 一次性维护插件，把已有的 `level=6/permanent_level=12` 收集品写成 12/12 |
 | `wax-yield.js` | 4.0.0 | 烛火倍率配置和结算 |
@@ -59,6 +59,26 @@ journalctl -u sky-xysky -n 100 --no-pager | grep -E "Load [0-9]+ Plugins|Plugin:
 | `new-player-emotes.js` | `/opt/xysky/data/db/sky.db`、`/opt/xysky/data/clients/CollectibleDefs.json` |
 | `collectible-level-12.js` | `/opt/xysky/data/db/sky.db`、`/opt/xysky/backups/` |
 | `wax-yield.js` | `/opt/xysky/data/server/wax_yield.json` |
+
+## 货币领取
+
+`chat-commands` 提供以下格式：
+
+```text
+/指令 货币
+/指令 货币 爱心
+/指令 货币 爱心 500
+```
+
+- 只发送 `/指令 货币`：返回货币帮助菜单和所有可用货币名称
+- 只指定货币：显示当前数量和完整格式
+- 指定数量和货币：通过官方 `currencyRepository` 增加对应货币
+
+单次数量必须是 1 到 99999 的整数。写入前和写入后都会校验；如果当前余额已经超过 99999，或本次增加后会超过 99999，统一提示：
+
+```text
+你已经非常富有了，下辈子都花不完了宝贝儿
+```
 
 ## 使用注意
 

@@ -20,6 +20,8 @@ const HEIGHT_WRITE_COOLDOWN_MS = 5000;
 const OUTFIT_MAX_BYTES = 256 * 1024;
 const HEIGHT_PATTERN = /^[+-]?(?:\d{1,2}(?:\.\d{1,3})?|\.\d{1,3})$/;
 const DAY_MS = 86400000;
+const CURRENCY_LIMIT = 99999;
+const RICH_MESSAGE = '你已经非常富有了，下辈子都花不完了宝贝儿';
 
 let state = { checkins: {} };
 const lastCommandAt = new Map();
@@ -28,6 +30,7 @@ const lastWingWriteAt = new Map();
 const pending = new Set();
 const heightPending = new Set();
 const wingPending = new Set();
+const currencyPending = new Set();
 let bundleWingNames = [];
 
 function today() {
@@ -97,6 +100,8 @@ function helpText() {
     '查看个人资料',
     '/指令 签到',
     '每日签到领取 5 蜡烛',
+    '/指令 货币',
+    '查看货币领取菜单',
     '/指令 身高',
     '查看或修改身高',
     '/指令 光翼',
@@ -410,9 +415,127 @@ async function heightCommand(api, userId, args) {
   }
 }
 
+function currencyDefinitions(api) {
+  try {
+    const defs = api.staticData.getCurrencyDefs();
+    const rows = defs && Array.isArray(defs.currencies) ? defs.currencies : [];
+    return rows
+      .filter(row => row && typeof row.dbField === 'string' && row.dbField)
+      .map(row => ({
+        field: row.dbField,
+        name: String(row.name || row.dbField),
+        aliases: [row.dbField, ...(Array.isArray(row.alias) ? row.alias : [])]
+          .map(value => String(value).toLowerCase())
+      }));
+  } catch (error) {
+    api.logger.warn('chat-commands currency definitions load failed: ' + error.message);
+    return [];
+  }
+}
+
+function currencyHelpText(api) {
+  const definitions = currencyDefinitions(api);
+  if (!definitions.length) return '🟥 货币列表读取失败，请稍后再试';
+  return [
+    '🟦 货币领取',
+    '格式：/指令 货币 <货币名> <数量>',
+    '示例：/指令 货币 爱心 500',
+    `上限：${CURRENCY_LIMIT}（领取前和领取后都不能超过）`,
+    '',
+    '可用货币：',
+    definitions.map(row => row.name).join('、')
+  ].join('\n');
+}
+
+function resolveCurrency(api, raw) {
+  const input = String(raw || '').trim();
+  if (!input) return null;
+  const lower = input.toLowerCase();
+  return currencyDefinitions(api).find(row =>
+    row.name === input || row.field.toLowerCase() === lower || row.aliases.includes(lower)
+  ) || null;
+}
+
+function parseCurrencyAmount(raw) {
+  const text = String(raw ?? '').trim();
+  if (!/^\d{1,5}$/.test(text)) throw new Error(`数量必须是 1 到 ${CURRENCY_LIMIT} 的整数`);
+  const value = Number(text);
+  if (!Number.isSafeInteger(value) || value < 1 || value > CURRENCY_LIMIT) {
+    throw new Error(`数量必须是 1 到 ${CURRENCY_LIMIT} 的整数`);
+  }
+  return value;
+}
+
+async function readCurrencyValue(api, userId, field) {
+  const currency = await api.db.currencyRepository.getCurrency(userId);
+  const value = Number(currency && currency[field]);
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error('货币数据异常');
+  return value;
+}
+
+async function rollbackCurrency(api, userId, field, amount) {
+  try {
+    const result = await api.db.currencyRepository.deductCurrency(userId, field, amount);
+    if (result === false) api.logger.warn(`chat-commands currency rollback returned false user=${userId} field=${field} amount=${amount}`);
+  } catch (error) {
+    api.logger.warn(`chat-commands currency rollback failed user=${userId} field=${field} amount=${amount} error=${error.message}`);
+  }
+}
+
+async function currencyCommand(api, userId, args) {
+  if (!args.length) return currencyHelpText(api);
+
+  const currency = resolveCurrency(api, args[0]);
+  if (!currency) return `🟥 未找到货币「${safeText(args[0], 24)}」。发送 /指令 货币 查看可用货币`;
+
+  if (args.length === 1) {
+    try {
+      const current = await readCurrencyValue(api, userId, currency.field);
+      return `🟦 ${currency.name}｜当前 ${current}\n格式：/指令 货币 ${currency.name} <数量>`;
+    } catch (error) {
+      api.logger.warn(`chat-commands currency read failed user=${userId} field=${currency.field} error=${error.message}`);
+      return '🟥 货币读取失败，请稍后再试';
+    }
+  }
+
+  if (args.length !== 2) {
+    return `🟥 格式：/指令 货币 ${currency.name} <数量>，例如 /指令 货币 爱心 500`;
+  }
+
+  let amount;
+  try {
+    amount = parseCurrencyAmount(args[1]);
+  } catch (error) {
+    return `🟥 ${error.message}`;
+  }
+
+  const key = `${userId}:${currency.field}`;
+  if (currencyPending.has(key)) return '🟥 货币领取处理中，请稍候';
+  currencyPending.add(key);
+  try {
+    const before = await readCurrencyValue(api, userId, currency.field);
+    if (before > CURRENCY_LIMIT || before + amount > CURRENCY_LIMIT) return RICH_MESSAGE;
+
+    await api.db.currencyRepository.addCurrency(userId, currency.field, amount);
+    const after = await readCurrencyValue(api, userId, currency.field);
+    if (after > CURRENCY_LIMIT) {
+      await rollbackCurrency(api, userId, currency.field, amount);
+      api.logger.warn(`chat-commands currency cap rollback user=${userId} field=${currency.field} before=${before} amount=${amount} after=${after}`);
+      return RICH_MESSAGE;
+    }
+    api.logger.info(`chat-commands currency grant user=${userId} field=${currency.field} amount=${amount} before=${before} after=${after}`);
+    return `🟩 已领取 ${amount} ${currency.name}｜当前 ${after}`;
+  } catch (error) {
+    api.logger.warn(`chat-commands currency grant failed user=${userId} field=${currency.field} error=${error.message}`);
+    return '🟥 货币领取失败，请稍后再试';
+  } finally {
+    currencyPending.delete(key);
+  }
+}
+
 module.exports = {
   name: 'chat-commands',
-  version: '1.6.0',
+  version: '1.7.0',
   init(api) {
     loadState(api);
     loadBundleWingNames(api);
@@ -440,6 +563,10 @@ module.exports = {
       else if (command === '在线') text = onlineText(api);
       else if (command === '公告') text = motdText(api);
       else if (command === '签到') text = await checkin(api, event.userId);
+      else if (command === '货币') {
+        try { text = await currencyCommand(api, event.userId, parts.slice(1)); }
+        catch (error) { api.logger.warn(`chat-commands currency command failed user=${event.userId} error=${error.message}`); text = '🟥 货币操作失败，请稍后再试'; }
+      }
       else if (command === '身高') text = await heightCommand(api, event.userId, parts.slice(1));
       else if (command === '资料') {
         try { text = await profileText(api, event.userId); }
@@ -456,7 +583,7 @@ module.exports = {
       reply(api, event, text);
     }, { priority: 5 });
 
-    api.logger.info('chat-commands v1.6.0 enabled: 光翼上限 141（128 基础 + 13 永久）');
+    api.logger.info('chat-commands v1.7.0 enabled: 光翼上限 141（128 基础 + 13 永久），货币上限 99999');
   },
   dispose() {
     lastCommandAt.clear();
@@ -464,6 +591,7 @@ module.exports = {
     lastWingWriteAt.clear();
     heightPending.clear();
     wingPending.clear();
+    currencyPending.clear();
     pending.clear();
   },
 };
