@@ -13,6 +13,8 @@ All notable changes to Skyline Admin Console are documented here. The format fol
 - All self-hosted XYSky plugins, including `admin-bridge`, `chat-commands`, `new-player-emotes`, `collectible-level-12`, wax yield, MOTD, chat filter, spam scoring/blocking and connection logging.
 - Plugin inventory and operational notes in `plugins/README.md`.
 - One-command plugin installer in `plugins/install.sh` with backups and service restart.
+- Consistent SQLite backup via the Python Backup API, with six-hour systemd timer and 14-file retention.
+- Daily `quick_check` and weekly full `integrity_check`/`foreign_key_check` systemd timers.
 - README section documenting the new-player bundle tables, SQLite triggers, whitebird outfit, random permanent wing and the direct-to-Home data path.
 - Full Chinese deployment runbook in `docs/deployment-zh.md`.
 - Dedicated Admin Bridge guide in `docs/bridge.md` with installation, authentication, action examples, extension steps and troubleshooting.

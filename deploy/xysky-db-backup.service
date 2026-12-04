@@ -1,0 +1,19 @@
+[Unit]
+Description=SkyLine SQLite consistent backup
+Documentation=file:///opt/xysky-admin/docs/deployment-zh.md
+After=sky-xysky.service
+ConditionPathExists=/opt/xysky/data/db/sky.db
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/bin/flock -n /run/xysky-db-backup.lock /usr/bin/python3 /opt/xysky-admin/scripts/db_maintenance.py --db /opt/xysky/data/db/sky.db backup --backup-dir /opt/xysky/backups/auto --retain 14
+Nice=10
+IOSchedulingClass=idle
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+NoNewPrivileges=true
+UMask=0077
+TimeoutStartSec=30min

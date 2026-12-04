@@ -1,0 +1,12 @@
+[Unit]
+Description=Run SkyLine SQLite full integrity check weekly
+
+[Timer]
+OnCalendar=Sun *-*-* 04:45:00
+Persistent=true
+RandomizedDelaySec=5m
+AccuracySec=1m
+Unit=xysky-db-integrity.service
+
+[Install]
+WantedBy=timers.target

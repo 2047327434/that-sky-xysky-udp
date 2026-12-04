@@ -48,6 +48,13 @@ plugins/connection-logger.js
 - 礼包仍直接写入 SQLite 官方表；这是当前实现的已知边界，后续可以迁移到注册事件 + 官方 Repository。
 - `new-player-emotes` v1.0.2 在连接和断开后多次重试动作等级修复。
 
+### 数据库加固
+
+- 新增 `scripts/db_maintenance.py`，使用 SQLite Backup API 生成一致性快照。
+- 新增 `xysky-db-backup.timer`，每 6 小时备份，默认保留 14 份。
+- 新增每日 `quick_check` 和每周完整 `integrity_check` / `foreign_key_check`。
+- 检查磁盘剩余空间，默认低于 10% 视为失败。
+
 ### 部署与新手礼包文档
 
 - README 增加新手大礼包配置表、SQLite 触发器、白鸟装扮、随机永久翼和“直接进遇境”的数据链路说明。

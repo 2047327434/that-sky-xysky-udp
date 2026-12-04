@@ -264,7 +264,49 @@ print('trigger', db.execute("select name from sqlite_master where type='trigger'
 PY
 ```
 
-## 10. 升级与回滚
+## 10. 数据库加固
+
+`scripts/db_maintenance.py` 只使用 Python 标准库和 SQLite Backup API，不需要安装 `sqlite3` 命令行。
+
+安装脚本和 systemd 单元：
+
+```bash
+sudo install -d -m 750 -o root -g root "$ADMIN_DIR/scripts"
+sudo install -m 755 scripts/db_maintenance.py "$ADMIN_DIR/scripts/db_maintenance.py"
+sudo cp deploy/xysky-db-*.service deploy/xysky-db-*.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now xysky-db-backup.timer xysky-db-check.timer xysky-db-integrity.timer
+```
+
+立即执行一次备份和检查：
+
+```bash
+sudo systemctl start xysky-db-backup.service
+sudo systemctl start xysky-db-check.service
+sudo journalctl -u xysky-db-backup.service -n 30 --no-pager
+sudo journalctl -u xysky-db-check.service -n 30 --no-pager
+```
+
+默认行为：
+
+| 单元 | 周期 | 作用 |
+| --- | --- | --- |
+| `xysky-db-backup.timer` | 每 6 小时 | 一致性备份到 `/opt/xysky/backups/auto`，保留 14 份 |
+| `xysky-db-check.timer` | 每天 04:30 | `quick_check` 和磁盘空间检查 |
+| `xysky-db-integrity.timer` | 每周日 04:45 | `integrity_check` 和 `foreign_key_check` |
+
+手动检查：
+
+```bash
+sudo python3 "$ADMIN_DIR/scripts/db_maintenance.py" --db /opt/xysky/data/db/sky.db check
+sudo python3 "$ADMIN_DIR/scripts/db_maintenance.py" --db /opt/xysky/data/db/sky.db check --full
+```
+
+备份不使用运行中的 `cp sky.db`，而是通过 SQLite Backup API 生成一致快照。恢复时仍应先停止账号服务，避免运行中的进程继续写入旧库。
+
+当前生产库已确认 `journal_mode=wal`、`synchronous=FULL`，不建议在服务运行时手工改这两个参数；它们由 XYSky 的数据库连接控制。数据库加固不能替代“所有业务写入走官方 API”的约束，Admin 和插件中的直连写入仍应逐步收敛。
+
+## 11. 升级与回滚
 
 升级前备份 Admin、插件和数据库：
 
@@ -286,7 +328,7 @@ sudo cp -a "$XYSKY_DIR/data/db/sky.db" "/opt/xysky/backups/upgrade-$STAMP-sky.db
 
 回滚时把备份目录中的 Admin 和插件恢复，重启两个服务。数据库回滚需要同时恢复 WAL/SHM 并确认没有服务占用，建议由有经验的人员执行。
 
-## 11. 常见问题
+## 12. 常见问题
 
 | 现象 | 处理 |
 | --- | --- |
@@ -298,7 +340,7 @@ sudo cp -a "$XYSKY_DIR/data/db/sky.db" "/opt/xysky/backups/upgrade-$STAMP-sky.db
 | 批量操作 503 | 查看 Admin 日志和可用内存；降低批次或低峰期执行 |
 | `database disk image is malformed` | 停止写入，先备份数据库，再做完整性检查和恢复；不要在服务运行时反复写坏库 |
 
-## 12. 部署检查清单
+## 13. 部署检查清单
 
 - [ ] 已备份 Admin、插件、数据库
 - [ ] Python 3.12 与 Node.js 22 可用
@@ -311,4 +353,6 @@ sudo cp -a "$XYSKY_DIR/data/db/sky.db" "/opt/xysky/backups/upgrade-$STAMP-sky.db
 - [ ] `/admin/` 和任务页面返回 200
 - [ ] `health` 返回正常
 - [ ] 新手礼包触发器和开关符合预期
+- [ ] `xysky-db-backup.timer` 已启用，存在最近一份 `quick_check=ok` 备份
+- [ ] `xysky-db-check.timer` 和 `xysky-db-integrity.timer` 已启用
 - [ ] 插件清单与版本已记录

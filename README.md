@@ -325,6 +325,8 @@ skyline-admin-console/
 │   └── settings.example.json    # 管理员认证配置样例
 ├── deploy/
 │   ├── xysky-admin.service      # systemd 单元
+│   ├── xysky-db-*.service       # SQLite 备份与完整性检查
+│   ├── xysky-db-*.timer         # 定时器
 │   └── nginx.conf.example       # TLS 反向代理样例
 ├── docs/
 │   ├── architecture.md          # 架构与信任边界
@@ -335,6 +337,7 @@ skyline-admin-console/
 ├── scripts/
 │   ├── bootstrap_settings.py    # 生成密码哈希和会话密钥
 │   ├── init_bridge_secret.py    # 生成桥接共享密钥
+│   ├── db_maintenance.py        # SQLite 一致性备份与完整性检查
 │   └── check.sh                 # 语法检查
 ├── .env.example
 ├── requirements.txt
@@ -716,6 +719,17 @@ curl -sS \
 ---
 
 ## 运维手册
+
+### 数据库加固
+
+仓库提供 `scripts/db_maintenance.py` 和 `deploy/xysky-db-*.service` / `.timer`：
+
+- 每 6 小时使用 SQLite Backup API 做一致性备份，默认保留 14 份。
+- 每天执行 `quick_check`，每周执行完整 `integrity_check` 和 `foreign_key_check`。
+- 备份写入 `/opt/xysky/backups/auto`，不会复制运行中的主库和 WAL。
+- 检查磁盘剩余空间，默认低于 10% 失败。
+
+部署和验证步骤见 [docs/deployment-zh.md](docs/deployment-zh.md)。
 
 ### 备份
 
