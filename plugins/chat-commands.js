@@ -423,6 +423,7 @@ function currencyDefinitions(api) {
       .filter(row => row && typeof row.dbField === 'string' && row.dbField)
       .map(row => ({
         field: row.dbField,
+        apiField: String(row.apiField || row.dbField),
         name: String(row.name || row.dbField),
         aliases: [row.dbField, ...(Array.isArray(row.alias) ? row.alias : [])]
           .map(value => String(value).toLowerCase())
@@ -466,11 +467,26 @@ function parseCurrencyAmount(raw) {
   return value;
 }
 
-async function readCurrencyValue(api, userId, field) {
+async function readCurrencyRow(api, userId) {
   const currency = await api.db.currencyRepository.getCurrency(userId);
-  const value = Number(currency && currency[field]);
+  if (!currency || typeof currency !== 'object') throw new Error('货币数据异常');
+  return currency;
+}
+
+async function readCurrencyValue(api, userId, field) {
+  const currency = await readCurrencyRow(api, userId);
+  const value = Number(currency[field]);
   if (!Number.isSafeInteger(value) || value < 0) throw new Error('货币数据异常');
   return value;
+}
+
+function currencyUpdatePayload(api, row) {
+  const payload = {};
+  for (const currency of currencyDefinitions(api)) {
+    const value = Number(row && row[currency.field]);
+    if (Number.isSafeInteger(value) && value >= 0) payload[currency.apiField] = value;
+  }
+  return payload;
 }
 
 async function rollbackCurrency(api, userId, field, amount) {
@@ -517,14 +533,25 @@ async function currencyCommand(api, userId, args) {
     if (before > CURRENCY_LIMIT || before + amount > CURRENCY_LIMIT) return RICH_MESSAGE;
 
     await api.db.currencyRepository.addCurrency(userId, currency.field, amount);
-    const after = await readCurrencyValue(api, userId, currency.field);
+    const afterRow = await readCurrencyRow(api, userId);
+    const after = Number(afterRow[currency.field]);
+    if (!Number.isSafeInteger(after) || after < 0) throw new Error('货币写入未生效');
     if (after > CURRENCY_LIMIT) {
       await rollbackCurrency(api, userId, currency.field, amount);
       api.logger.warn(`chat-commands currency cap rollback user=${userId} field=${currency.field} before=${before} amount=${amount} after=${after}`);
       return RICH_MESSAGE;
     }
-    api.logger.info(`chat-commands currency grant user=${userId} field=${currency.field} amount=${amount} before=${before} after=${after}`);
-    return `🟩 已领取 ${amount} ${currency.name}｜当前 ${after}`;
+    let pushed = false;
+    try {
+      pushed = api.ws.sendToUser(userId, {
+        type: 'inbox_attachment',
+        update_currency: currencyUpdatePayload(api, afterRow)
+      });
+    } catch (error) {
+      api.logger.warn(`chat-commands currency ws push failed user=${userId} field=${currency.field} error=${error.message}`);
+    }
+    api.logger.info(`chat-commands currency grant user=${userId} field=${currency.field} amount=${amount} before=${before} after=${after} pushed=${pushed}`);
+    return `🟩 已领取 ${amount} ${currency.name}｜当前 ${after}${pushed ? '，已实时到账' : '，重新进入游戏后显示'}`;
   } catch (error) {
     api.logger.warn(`chat-commands currency grant failed user=${userId} field=${currency.field} error=${error.message}`);
     return '🟥 货币领取失败，请稍后再试';
@@ -535,7 +562,7 @@ async function currencyCommand(api, userId, args) {
 
 module.exports = {
   name: 'chat-commands',
-  version: '1.7.0',
+  version: '1.8.0',
   init(api) {
     loadState(api);
     loadBundleWingNames(api);
@@ -583,7 +610,7 @@ module.exports = {
       reply(api, event, text);
     }, { priority: 5 });
 
-    api.logger.info('chat-commands v1.7.0 enabled: 光翼上限 141（128 基础 + 13 永久），货币上限 99999');
+    api.logger.info('chat-commands v1.8.0 enabled: 光翼上限 141（128 基础 + 13 永久），货币上限 99999，货币到账走官方 WS inbox_attachment');
   },
   dispose() {
     lastCommandAt.clear();
