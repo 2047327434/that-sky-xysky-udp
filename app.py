@@ -1349,51 +1349,14 @@ def create_app(config=None):
         expected_hash = request.form.get('height_hash', '')
         if re.fullmatch(r'[0-9a-f]{64}', expected_hash) is None:
             abort(400)
-        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
-        database = Path(app.config['DATABASE'])
         try:
-            with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=5)) as writer, writer:
-                writer.execute('BEGIN IMMEDIATE')
-                online = writer.execute('SELECT is_online,last_seen FROM player_status WHERE user_id=?', (user_id,)).fetchone()
-                if online and online[0] and online[1] >= int(time.time()) - ONLINE_WINDOW_SECONDS:
-                    flash('玩家当前在线。请先退出游戏后再修改身高，避免客户端旧外观覆盖后台设置。', 'error')
-                    return redirect(url_for('user_detail', user_id=user_id))
-                row = writer.execute('SELECT outfit_data FROM outfits WHERE user_id=?', (user_id,)).fetchone()
-                if not row or not row[0]:
-                    abort(404)
-                if not hmac.compare_digest(hashlib.sha256(row[0].encode('utf-8')).hexdigest(), expected_hash):
-                    flash('玩家外观数据已发生变化，请刷新后重新填写身高。', 'error')
-                    return redirect(url_for('user_detail', user_id=user_id))
-                outfit = json.loads(row[0])
-                if not isinstance(outfit, dict):
-                    abort(400)
-                if not isinstance(outfit.get('height'), (int, float)) or isinstance(outfit.get('height'), bool):
-                    abort(400)
-                outfit['height'] = height
-                fd, backup_name = tempfile.mkstemp(prefix='sky-admin-height-', suffix='.sqlite3', dir=database.parent)
-                os.close(fd)
-                try:
-                    with closing(sqlite3.connect(backup_name, timeout=5)) as backup:
-                        db().backup(backup)
-                        if backup.execute('PRAGMA quick_check').fetchall() != [('ok',)]:
-                            raise sqlite3.DatabaseError('身高修改备份完整性检查失败')
-                    os.chmod(backup_name, 0o600)
-                    changed = writer.execute(
-                        'UPDATE outfits SET outfit_data=?, updated_at=? WHERE user_id=?',
-                        (json.dumps(outfit, ensure_ascii=False, allow_nan=False), int(time.time()), user_id),
-                    ).rowcount
-                    if changed != 1:
-                        raise sqlite3.DatabaseError('身高更新目标行数异常')
-                    insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'height', '修改玩家身高', {'height': height})
-                except (OSError, sqlite3.Error, ValueError):
-                    Path(backup_name).unlink(missing_ok=True)
-                    raise
-        except (OSError, sqlite3.Error):
-            app.logger.exception('管理员更新玩家身高失败 user_id=%s', user_id)
-            flash('身高保存失败，未提交修改。请检查数据库与备份目录后重试。', 'error')
+            official_call('height-set', {'userId': user_id, 'height': height, 'expectedHash': expected_hash})
+        except RuntimeError as error:
+            app.logger.warning('管理员通过官方接口更新身高失败 user_id=%s error=%s', user_id, error)
+            flash(f'身高保存失败：{error}', 'error')
             return redirect(url_for('user_detail', user_id=user_id))
-        app.logger.info('管理员更新玩家身高 user_id=%s height=%s backup=%s', user_id, height, Path(backup_name).name)
-        flash('身高已保存。客户端读取外观数据后会生效；请重新登录游戏查看。', 'success')
+        app.logger.info('管理员通过官方接口更新玩家身高 user_id=%s height=%s', user_id, height)
+        flash('身高已通过官方接口保存；请重新登录游戏查看。', 'success')
         return redirect(url_for('user_detail', user_id=user_id))
 
     @app.post('/admin/user/<user_id>/scale')
@@ -1413,55 +1376,22 @@ def create_app(config=None):
         expected_hash = request.form.get('scale_hash', '')
         if re.fullmatch(r'[0-9a-f]{64}', expected_hash) is None:
             abort(400)
-        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
-        database = Path(app.config['DATABASE'])
         try:
-            with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=5)) as writer, writer:
-                writer.execute('BEGIN IMMEDIATE')
-                online = writer.execute('SELECT is_online,last_seen FROM player_status WHERE user_id=?', (user_id,)).fetchone()
-                if online and online[0] and online[1] >= int(time.time()) - ONLINE_WINDOW_SECONDS:
-                    flash('玩家当前在线。请先退出游戏后再修改体型，避免客户端旧外观覆盖后台设置。', 'error')
-                    return redirect(url_for('user_detail', user_id=user_id))
-                row = writer.execute('SELECT outfit_data FROM outfits WHERE user_id=?', (user_id,)).fetchone()
-                if not row or not row[0]:
-                    abort(404)
-                if not hmac.compare_digest(hashlib.sha256(row[0].encode('utf-8')).hexdigest(), expected_hash):
-                    flash('玩家外观数据已发生变化，请刷新后重新填写体型值。', 'error')
-                    return redirect(url_for('user_detail', user_id=user_id))
-                outfit = json.loads(row[0])
-                if not isinstance(outfit, dict):
-                    abort(400)
-                if not isinstance(outfit.get('scale'), (int, float)) or isinstance(outfit.get('scale'), bool):
-                    abort(400)
-                refreshversion = outfit.get('refreshversion', 0)
-                if not isinstance(refreshversion, int) or isinstance(refreshversion, bool):
-                    abort(400)
-                outfit['scale'] = scale
-                outfit['refreshversion'] = refreshversion + 1
-                fd, backup_name = tempfile.mkstemp(prefix='sky-admin-scale-', suffix='.sqlite3', dir=database.parent)
-                os.close(fd)
-                try:
-                    with closing(sqlite3.connect(backup_name, timeout=5)) as backup:
-                        db().backup(backup)
-                        if backup.execute('PRAGMA quick_check').fetchall() != [('ok',)]:
-                            raise sqlite3.DatabaseError('体型修改备份完整性检查失败')
-                    os.chmod(backup_name, 0o600)
-                    changed = writer.execute(
-                        'UPDATE outfits SET outfit_data=?, updated_at=? WHERE user_id=?',
-                        (json.dumps(outfit, ensure_ascii=False, allow_nan=False), int(time.time()), user_id),
-                    ).rowcount
-                    if changed != 1:
-                        raise sqlite3.DatabaseError('体型更新目标行数异常')
-                    insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'scale', '修改玩家体型', {'scale': scale})
-                except (OSError, sqlite3.Error, ValueError):
-                    Path(backup_name).unlink(missing_ok=True)
-                    raise
-        except (OSError, sqlite3.Error):
-            app.logger.exception('管理员更新玩家体型失败 user_id=%s', user_id)
-            flash('体型保存失败，未提交修改。请检查数据库与备份目录后重试。', 'error')
+            data = official_call('player-data', {'userId': user_id})
+            raw_outfit = (data or {}).get('outfit') or {}
+            outfit_raw = raw_outfit.get('outfit_data', raw_outfit.get('outfitData')) if isinstance(raw_outfit, dict) else None
+            outfit = json.loads(outfit_raw) if isinstance(outfit_raw, str) else outfit_raw
+            if not isinstance(outfit, dict):
+                abort(404)
+            outfit['scale'] = scale
+            outfit['refreshversion'] = int(outfit.get('refreshversion', 0)) + 1
+            official_call('outfit-save', {'userId': user_id, 'outfit': outfit})
+        except (RuntimeError, ValueError, TypeError) as error:
+            app.logger.warning('管理员通过官方接口更新体型失败 user_id=%s error=%s', user_id, error)
+            flash(f'体型保存失败：{error}', 'error')
             return redirect(url_for('user_detail', user_id=user_id))
-        app.logger.info('管理员更新玩家体型 user_id=%s scale=%s backup=%s', user_id, scale, Path(backup_name).name)
-        flash('体型值已保存；请重新登录游戏查看效果。', 'success')
+        app.logger.info('管理员通过官方接口更新玩家体型 user_id=%s scale=%s', user_id, scale)
+        flash('体型值已通过官方接口保存；请重新登录游戏查看效果。', 'success')
         return redirect(url_for('user_detail', user_id=user_id))
 
     @app.post('/admin/user/<user_id>/friend/<friend_id>')
@@ -1476,21 +1406,22 @@ def create_app(config=None):
         }
         if len(user_id) > 128 or len(friend_id) > 128 or user_id == friend_id or action not in updates:
             abort(400)
-        field, value, message = updates[action]
-        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
-        with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
-            writer.execute('BEGIN IMMEDIATE')
-            changed = writer.execute(
-                f'UPDATE friendships SET {field}=? WHERE (user_id=? AND friend_id=?) OR (user_id=? AND friend_id=?)',
-                (value, user_id, friend_id, friend_id, user_id),
-            ).rowcount
-            if changed:
-                for affected_user in dict.fromkeys((user_id, friend_id)):
-                    insert_admin_audit(writer, affected_user, app.config['ADMIN_USER'], 'friendship', '修改好友关系',
-                                       {'friend_id': friend_id if affected_user == user_id else user_id, 'action': action})
-        if not changed:
-            abort(404)
-        app.logger.info('管理员更新好友关系 user_id=%s action=%s', user_id, action)
+        operations = {
+            'block': ('block', {'blocked': True}),
+            'unblock': ('block', {'blocked': False}),
+            'remove': ('delete', {}),
+            'restore': ('restore', {}),
+        }
+        operation, extra = operations[action]
+        message = updates[action][2]
+        try:
+            official_call('friend-operation', {'userId': user_id, 'friendId': friend_id,
+                                               'action': operation, **extra})
+        except RuntimeError as error:
+            app.logger.warning('管理员通过官方接口更新好友关系失败 user_id=%s action=%s error=%s', user_id, action, error)
+            flash(f'好友关系保存失败：{error}', 'error')
+            return redirect(url_for('user_detail', user_id=user_id))
+        app.logger.info('管理员通过官方接口更新好友关系 user_id=%s action=%s', user_id, action)
         flash(message, 'success')
         return redirect(url_for('user_detail', user_id=user_id))
 
@@ -1809,20 +1740,15 @@ def create_app(config=None):
             selected = next((item for item in catalog if item.get('name') == item_name), None)
             if len(user_id) > 128 or selected is None:
                 abort(400)
-            path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
-            with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
-                writer.execute('BEGIN IMMEDIATE')
-                if writer.execute('SELECT 1 FROM users WHERE user_id=?', (user_id,)).fetchone() is None:
-                    flash('玩家不存在。', 'error')
-                    return redirect(url_for('items'))
-                changed = writer.execute(
-                    "INSERT OR IGNORE INTO item_unlocks(user_id, unlock_id, unlock_type, source, ack) VALUES (?, ?, 'outfit', 'admin_panel', 1)",
-                    (user_id, item_name),
-                ).rowcount
-                if changed:
-                    insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'item_grant', '发放装扮', {'item': item_name})
-            app.logger.info('管理员发放装扮 user_id=%s item=%s inserted=%d', user_id, item_name, changed)
-            flash('装扮解锁记录已添加。' if changed else '玩家已有该解锁记录。', 'success')
+            try:
+                official_call('unlock', {'userId': user_id, 'unlockId': item_name,
+                                         'unlockType': selected.get('type', 'outfit'), 'operation': 'add'})
+            except RuntimeError as error:
+                app.logger.warning('管理员通过官方接口发放装扮失败 user_id=%s item=%s error=%s', user_id, item_name, error)
+                flash(f'装扮发放失败：{error}', 'error')
+                return redirect(url_for('items'))
+            app.logger.info('管理员通过官方接口发放装扮 user_id=%s item=%s', user_id, item_name)
+            flash('装扮解锁已通过官方接口添加。', 'success')
             return redirect(url_for('items'))
         query = request.args.get('search', '').strip()[:120]
         rows = [item for item in catalog if query and query.casefold() in (str(item.get('name', '')) + str(item.get('id', ''))).casefold()][:100]
@@ -1919,24 +1845,25 @@ def create_app(config=None):
         if any((slot, value) not in allowed for slot, value in ids.items()):
             flash('装扮 ID 与对应槽位不匹配，请使用当前版本物品目录中的 ID。', 'error')
             return redirect(url_for('user_detail', user_id=user_id))
-        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
-        with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
-            writer.execute('BEGIN IMMEDIATE')
-            row = writer.execute('SELECT outfit_data FROM outfits WHERE user_id=?', (user_id,)).fetchone()
-            if not row or not row[0]:
+        try:
+            data = official_call('player-data', {'userId': user_id})
+            raw_outfit = (data or {}).get('outfit') or {}
+            outfit_raw = raw_outfit.get('outfit_data', raw_outfit.get('outfitData')) if isinstance(raw_outfit, dict) else None
+            outfit = json.loads(outfit_raw) if isinstance(outfit_raw, str) else outfit_raw
+            if not isinstance(outfit, dict) or not all(isinstance(outfit.get(slot), dict) for slot in slots):
                 abort(404)
-            if not hmac.compare_digest(hashlib.sha256(row[0].encode('utf-8')).hexdigest(), request.form.get('outfit_hash', '')):
+            if not hmac.compare_digest(hashlib.sha256(outfit_raw if isinstance(outfit_raw, str) else json.dumps(outfit_raw, ensure_ascii=False)).hexdigest(), request.form.get('outfit_hash', '')):
                 flash('玩家装扮已发生变化，请刷新后重新填写。', 'error')
                 return redirect(url_for('user_detail', user_id=user_id))
-            outfit = json.loads(row[0])
-            if not isinstance(outfit, dict) or not all(isinstance(outfit.get(slot), dict) for slot in slots):
-                abort(400)
             for slot, value in ids.items():
                 outfit[slot]['id'] = value
-            writer.execute('UPDATE outfits SET outfit_data=?, updated_at=? WHERE user_id=?', (json.dumps(outfit, ensure_ascii=False), int(time.time()), user_id))
-            insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'outfit', '修改玩家装扮', {'slots': list(slots)})
-        app.logger.info('管理员更新玩家装扮 user_id=%s', user_id)
-        flash('装扮已写入；请重新登录确认，物品拥有状态不会自动变更。', 'success')
+            official_call('outfit-save', {'userId': user_id, 'outfit': outfit})
+        except (RuntimeError, ValueError, TypeError) as error:
+            app.logger.warning('管理员通过官方接口更新装扮失败 user_id=%s error=%s', user_id, error)
+            flash(f'装扮保存失败：{error}', 'error')
+            return redirect(url_for('user_detail', user_id=user_id))
+        app.logger.info('管理员通过官方接口更新玩家装扮 user_id=%s', user_id)
+        flash('装扮已通过官方接口保存；请重新登录确认。', 'success')
         return redirect(url_for('user_detail', user_id=user_id))
 
     @app.post('/admin/user/<user_id>/wings')
@@ -1951,36 +1878,22 @@ def create_app(config=None):
         expected_hash = request.form.get('wing_hash', '')
         if count < 0 or re.fullmatch(r'[0-9a-f]{64}', expected_hash) is None:
             abort(400)
-        path = Path(app.config['DATABASE']).resolve().as_uri()
-        with closing(sqlite3.connect(f'{path}?mode=rw', uri=True, timeout=5)) as writer, writer:
-            writer.execute('BEGIN IMMEDIATE')
-            if writer.execute('SELECT 1 FROM users WHERE user_id=?', (user_id,)).fetchone() is None:
-                abort(404)
-            wings = wing_inventory(writer, user_id)
-            if not hmac.compare_digest(wings['hash'], expected_hash):
-                flash('玩家光翼已发生变化，请刷新后重新填写。', 'error')
-                return redirect(url_for('user_detail', user_id=user_id))
-            if count > wings['maximum']:
-                flash(f"光翼数量须在 0 至 {wings['maximum']} 之间。", 'error')
-                return redirect(url_for('user_detail', user_id=user_id))
-            current = wings['count']
-            if count < current:
-                names = sorted(wings['active'], key=lambda name: (name.startswith('s_'), name))[:current - count]
-                writer.executemany('UPDATE wing_buffs SET collected=0 WHERE user_id=? AND name=?',
-                                   ((user_id, name) for name in names))
-            elif count > current:
-                names = sorted(wings['available'] - wings['active'],
-                               key=lambda name: (name not in wings['existing'], name))[:count - current]
-                now = int(time.time())
-                writer.executemany(
-                    'INSERT INTO wing_buffs(user_id,name,collected,deposited,deposit_id,last_conversion,collected_at) '
-                    'VALUES (?,?,1,0,0,?,?) ON CONFLICT(user_id,name) DO UPDATE SET collected=1,collected_at=excluded.collected_at',
-                    ((user_id, name, now, now) for name in names),
-                )
-            if count != current:
-                insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'wings', '修改玩家光翼数量', {'previous': current, 'current': count})
-        app.logger.info('管理员更新玩家光翼 user_id=%s previous=%d current=%d', user_id, current, count)
-        flash(f'光翼数量已保存为 {count}。请退出游戏后重新登录查看；若游戏仍显示旧值，请刷新账号服务缓存。', 'success')
+        wings = wing_inventory(db(), user_id)
+        if not hmac.compare_digest(wings['hash'], expected_hash):
+            flash('玩家光翼已发生变化，请刷新后重新填写。', 'error')
+            return redirect(url_for('user_detail', user_id=user_id))
+        if count > wings['maximum']:
+            flash(f"光翼数量须在 0 至 {wings['maximum']} 之间。", 'error')
+            return redirect(url_for('user_detail', user_id=user_id))
+        try:
+            official_call('wing-set', {'userId': user_id, 'count': count,
+                                       'names': sorted(wings['available'] - wings['active'])})
+        except RuntimeError as error:
+            app.logger.warning('管理员通过官方接口更新光翼失败 user_id=%s error=%s', user_id, error)
+            flash(f'光翼保存失败：{error}', 'error')
+            return redirect(url_for('user_detail', user_id=user_id))
+        app.logger.info('管理员通过官方接口更新玩家光翼 user_id=%s current=%d', user_id, count)
+        flash(f'光翼数量已通过官方接口保存为 {count}。请重新登录查看。', 'success')
         return redirect(url_for('user_detail', user_id=user_id))
 
     @app.post('/admin/user/<user_id>/currency')
@@ -1996,22 +1909,17 @@ def create_app(config=None):
             abort(400)
         if any(value < 0 or value > 2_147_483_647 for value in values + previous):
             abort(400)
-        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
-        with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
-            writer.execute('BEGIN IMMEDIATE')
-            row = writer.execute('SELECT candles, hearts, wax, season_candle, prestige FROM currency WHERE user_id=?', (user_id,)).fetchone()
-            if row is None:
-                abort(404)
-            if list(row) != previous:
-                flash('玩家货币已发生变化，请刷新后重新填写。', 'error')
-                return redirect(url_for('user_detail', user_id=user_id))
-            writer.execute('UPDATE currency SET candles=?, hearts=?, wax=?, season_candle=?, prestige=?, updated_at=? WHERE user_id=?',
-                           (*values, int(time.time()), user_id))
-            changes = {field: {'previous': old, 'current': new} for field, old, new in zip(fields, previous, values) if old != new}
-            if changes:
-                insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'currency', '修改玩家货币', changes)
-        app.logger.info('管理员更新玩家货币 user_id=%s', user_id)
-        flash('货币已写入数据库。游戏服务缓存可能保留旧值，服务重启后才能确认生效。', 'success')
+        changes = {field: {'previous': old, 'current': new} for field, old, new in zip(fields, previous, values) if old != new}
+        try:
+            for field, old, new in zip(fields, previous, values):
+                if old != new:
+                    official_call('currency', {'userId': user_id, 'field': field, 'operation': 'set', 'amount': new})
+        except RuntimeError as error:
+            app.logger.warning('管理员通过官方接口更新货币失败 user_id=%s error=%s', user_id, error)
+            flash(f'货币保存失败：{error}', 'error')
+            return redirect(url_for('user_detail', user_id=user_id))
+        app.logger.info('管理员通过官方接口更新玩家货币 user_id=%s fields=%s', user_id, ','.join(changes))
+        flash('货币已通过官方接口保存。', 'success')
         return redirect(url_for('user_detail', user_id=user_id))
 
     @app.post('/admin/user/<user_id>/ban')
@@ -2024,20 +1932,17 @@ def create_app(config=None):
             hours = 0
         if len(user_id) > 128 or not reason or len(reason) > 200 or not 1 <= hours <= 8760:
             abort(400)
-        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
-        with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
-            writer.execute('BEGIN IMMEDIATE')
-            if writer.execute('SELECT 1 FROM users WHERE user_id=?', (user_id,)).fetchone() is None:
-                abort(404)
-            expires_at = int(time.time()) + hours * 3600
-            writer.execute(
-                "INSERT INTO infractions (user_id, infraction_type, reason, status, expires_at, access_type, client_reason, total_points) "
-                "VALUES (?, 'ban', ?, 'active', ?, 'login', ?, 0)",
-                (user_id, reason, expires_at, reason),
-            )
-            insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'ban', '设置登录限制', {'hours': hours, 'expires_at': expires_at})
-        app.logger.info('管理员设置登录限制 user_id=%s duration_hours=%d', user_id, hours)
-        flash('登录限制已写入；现有连接是否立即断开取决于游戏服务。', 'success')
+        expires_at = int(time.time()) + hours * 3600
+        try:
+            official_call('infraction-create', {'userId': user_id, 'infractionType': 'ban', 'reason': reason,
+                                                'expiresAt': expires_at,
+                                                'extra': {'access_type': 'login', 'client_reason': reason, 'total_points': 0}})
+        except RuntimeError as error:
+            app.logger.warning('管理员通过官方接口设置登录限制失败 user_id=%s error=%s', user_id, error)
+            flash(f'登录限制保存失败：{error}', 'error')
+            return redirect(url_for('user_detail', user_id=user_id))
+        app.logger.info('管理员通过官方接口设置登录限制 user_id=%s duration_hours=%d', user_id, hours)
+        flash('登录限制已通过官方接口保存。', 'success')
         return redirect(url_for('user_detail', user_id=user_id))
 
     @app.post('/admin/user/<user_id>/unban/<int:infraction_id>')
@@ -2045,19 +1950,14 @@ def create_app(config=None):
     def unban_user(user_id, infraction_id):
         if len(user_id) > 128:
             abort(404)
-        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
-        with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
-            writer.execute('BEGIN IMMEDIATE')
-            changed = writer.execute(
-                "UPDATE infractions SET status='revoked' WHERE id=? AND user_id=? AND access_type='login' AND status='active'",
-                (infraction_id, user_id),
-            ).rowcount
-            if changed:
-                insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'unban', '解除登录限制', {'infraction_id': infraction_id})
-        if not changed:
-            abort(404)
-        app.logger.info('管理员解除登录限制 user_id=%s infraction_id=%d', user_id, infraction_id)
-        flash('登录限制已解除；如客户端仍被限制，请重新登录。', 'success')
+        try:
+            official_call('infraction-revoke', {'id': infraction_id})
+        except RuntimeError as error:
+            app.logger.warning('管理员通过官方接口解除登录限制失败 user_id=%s error=%s', user_id, error)
+            flash(f'解除登录限制失败：{error}', 'error')
+            return redirect(url_for('user_detail', user_id=user_id))
+        app.logger.info('管理员通过官方接口解除登录限制 user_id=%s infraction_id=%d', user_id, infraction_id)
+        flash('登录限制已通过官方接口解除。', 'success')
         return redirect(url_for('user_detail', user_id=user_id))
 
     magic_broadcast_signer = URLSafeTimedSerializer(app.secret_key, salt='xysky-magic-mail-preview')
@@ -2229,22 +2129,17 @@ def create_app(config=None):
             if not recipient or len(recipient) > 128 or not subject or len(subject) > 120 or not body or len(body) > 4000 or not 1 <= days <= 365:
                 flash('请填写有效的玩家 ID、标题、正文和 1 至 365 天的有效期。', 'error')
                 return redirect(url_for('mail'))
-            path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
-            with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
-                writer.execute('BEGIN IMMEDIATE')
-                if writer.execute('SELECT 1 FROM users WHERE user_id=?', (recipient,)).fetchone() is None:
-                    flash('找不到该玩家，邮件未发送。', 'error')
-                    return redirect(url_for('mail'))
-                now = int(time.time())
-                writer.execute(
-                    'INSERT INTO messages (message_id, to_user_id, from_user_id, message_type, subject, body, '
-                    'attachments, properties, sent_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                    (str(uuid.uuid4()), recipient, 'system', 'update', subject, body, '[]', '{}', now, now + days * 86400),
-                )
-                insert_admin_audit(writer, recipient, app.config['ADMIN_USER'], 'mail', '发送玩家邮件',
-                                   {'expires_at': now + days * 86400})
-            app.logger.info('管理员发送玩家邮件 user_id=%s', recipient)
-            flash('邮件已写入玩家收件箱；游戏内展示仍需客户端确认。', 'success')
+            now = int(time.time())
+            try:
+                official_call('message-send', {'toUserId': recipient, 'requestId': str(uuid.uuid4()),
+                                               'subject': subject, 'body': body,
+                                               'expiresAt': now + days * 86400})
+            except RuntimeError as error:
+                app.logger.warning('管理员通过官方接口发送玩家邮件失败 user_id=%s error=%s', recipient, error)
+                flash(f'邮件发送失败：{error}', 'error')
+                return redirect(url_for('mail'))
+            app.logger.info('管理员通过官方接口发送玩家邮件 user_id=%s', recipient)
+            flash('邮件已通过官方接口发送；游戏内展示仍需客户端确认。', 'success')
             return redirect(url_for('mail'))
         messages = connection.execute(
             'SELECT message_id, to_user_id, subject, sent_at, seen_at, expires_at FROM messages '

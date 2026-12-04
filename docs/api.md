@@ -70,8 +70,10 @@ X-Admin-Actor: <operator name>
 | `unlock` | 发放解锁项 |
 | `consumable` | 发放消耗品 |
 | `buff` | 添加 Buff |
+| `collectible-set` | 设置收集品等级，走 `collectibleRepository` |
+| `wing-set` | 设置光翼数量，走 `wingBuffRepository` |
 | `height-read` / `height-set` | 读取或设置身高 |
-| `outfit-save` | 保存外观 |
+| `outfit-save` | 保存外观，使用官方 JSON 字符串参数 |
 | `userdata-save` | 保存较新的玩家存档 |
 | `friend-operation` | 屏蔽、解除屏蔽、移除或恢复好友 |
 | `infraction-create` / `infraction-revoke` | 创建或撤销处罚 |

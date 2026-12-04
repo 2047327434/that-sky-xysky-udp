@@ -722,6 +722,17 @@ curl -sS \
 
 ## 运维手册
 
+### 官方 API 写入边界
+
+Admin 的玩家业务写入优先走 `admin-bridge`：
+
+- 身高、体型、外观、光翼
+- 货币、物品/收集品
+- 好友关系、登录限制/解封
+- 单人邮件、魔法、任务、活动和 WebSocket 通知
+
+仍保留的直连 SQLite 写入仅限 Admin 自有审计/趋势数据、新手礼包触发器初始化，以及尚未提供官方动作的会话失效、举报状态和部分批量维护流程。新增功能必须先在 `admin-bridge` 暴露官方动作，再由 Admin 调用。
+
 ### 数据库加固
 
 仓库提供 `scripts/db_maintenance.py` 和 `deploy/xysky-db-*.service` / `.timer`：

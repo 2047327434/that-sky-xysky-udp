@@ -5,7 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const secretFile = process.env.ADMIN_BRIDGE_SECRET_FILE || '/opt/xysky/data/server/admin_bridge.json';
 const files = new Set(['motd.json', 'build_version.json', 'shop.json', 'generic_shops.json', 'currency_defs.json', 'event_currency_defs.json', 'quest_defs.json', 'buff_defs.json', 'consumable_defs.json', 'relationship_abilities.json', 'pickup_definitions.json', 'pickup_emitters.generated.json', 'pickup_emitter_overrides.json', 'reward_rotation_defs.json', 'vote_groups.json', 'wax_yield.json']);
-const writes = new Set(['username', 'currency', 'unlock', 'consumable', 'buff', 'outfit-save', 'userdata-save', 'friend-operation', 'social-comments', 'message-send', 'message-broadcast', 'message-update', 'message-delete', 'infraction-create', 'infraction-revoke', 'quest-update', 'daily-config', 'daily-refresh', 'event-write', 'event-reload', 'static-write', 'ws-send', 'ws-broadcast', 'height-set', 'grant-currency-all', 'grant-spells-all']);
+const writes = new Set(['username', 'currency', 'unlock', 'consumable', 'buff', 'outfit-save', 'collectible-set', 'wing-set', 'userdata-save', 'friend-operation', 'social-comments', 'message-send', 'message-broadcast', 'message-update', 'message-delete', 'infraction-create', 'infraction-revoke', 'quest-update', 'daily-config', 'daily-refresh', 'event-write', 'event-reload', 'static-write', 'ws-send', 'ws-broadcast', 'height-set', 'grant-currency-all', 'grant-spells-all']);
 
 function string(value, name, max = 256, optional = false) {
   if (optional && (value === undefined || value === null || value === '')) return '';
@@ -134,47 +134,29 @@ module.exports = {
       },
       'height-read': async b => {
         const id = await userExists(uid(b));
-        try {
-          const outfit = await db.playerDataRepository.getOutfit(id);
-          const raw = outfit && (outfit.outfit_data ?? outfit.outfitData ?? null);
-          const data = typeof raw === 'string' ? JSON.parse(raw) : raw;
-          if (data && typeof data === 'object') return { height: data.height ?? null, path: 'official' };
-        } catch (error) { api.logger.warn('official outfit read failed: ' + error.message); }
-        const { DatabaseSync } = require('node:sqlite');
-        const database = new DatabaseSync('/opt/xysky/data/db/sky.db');
-        try {
-          const row = database.prepare('SELECT outfit_data FROM outfits WHERE user_id = ?').get(id);
-          if (!row) throw new Error('玩家没有外观记录');
-          const data = JSON.parse(row.outfit_data);
-          return { height: data.height ?? null, path: 'database' };
-        } finally { database.close(); }
+        const outfit = await db.playerDataRepository.getOutfit(id);
+        const raw = outfit && (outfit.outfit_data ?? outfit.outfitData ?? null);
+        const data = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (!data || typeof data !== 'object') throw new Error('玩家没有外观记录，请先让玩家登录生成外观');
+        return { height: data.height ?? null, path: 'official' };
       },
       'height-set': async b => {
         const id = await userExists(uid(b));
         const raw = Number(b.height);
         if (!Number.isFinite(raw) || raw < -3 || raw > 3) throw new Error('身高超出允许范围');
         const value = Math.round(raw * 1000) / 1000;
-        try {
-          const outfit = await db.playerDataRepository.getOutfit(id);
-          const raw = outfit && (outfit.outfit_data ?? outfit.outfitData ?? null);
-          const data = typeof raw === 'string' ? JSON.parse(raw) : raw;
-          if (data && typeof data === 'object') {
-            data.height = value;
-            await db.playerDataRepository.upsertOutfit(id, data);
-            return { height: value, path: 'official' };
-          }
-        } catch (error) { api.logger.warn('official outfit write failed: ' + error.message); }
-        const { DatabaseSync } = require('node:sqlite');
-        const database = new DatabaseSync('/opt/xysky/data/db/sky.db');
-        try {
-          database.exec('PRAGMA busy_timeout=3000');
-          const row = database.prepare('SELECT outfit_data FROM outfits WHERE user_id = ?').get(id);
-          if (!row) throw new Error('玩家没有外观记录，请先让玩家登录生成外观');
-          const data = JSON.parse(row.outfit_data);
-          data.height = value;
-          database.prepare('UPDATE outfits SET outfit_data = ?, updated_at = unixepoch() WHERE user_id = ?').run(JSON.stringify(data), id);
-          return { height: value, path: 'database' };
-        } finally { database.close(); }
+        const outfit = await db.playerDataRepository.getOutfit(id);
+        const rawOutfit = outfit && (outfit.outfit_data ?? outfit.outfitData ?? null);
+        const data = typeof rawOutfit === 'string' ? JSON.parse(rawOutfit) : rawOutfit;
+        if (!data || typeof data !== 'object') throw new Error('玩家没有外观记录，请先让玩家登录生成外观');
+        if (b.expectedHash) {
+          const raw = typeof rawOutfit === 'string' ? rawOutfit : JSON.stringify(rawOutfit);
+          const digest = crypto.createHash('sha256').update(raw).digest('hex');
+          if (digest !== b.expectedHash) throw new Error('玩家外观数据已发生变化，请刷新后重试');
+        }
+        data.height = value;
+        await db.playerDataRepository.upsertOutfit(id, JSON.stringify(data));
+        return { height: value, path: 'official' };
       },
       'player-data': async b => { const id = await userExists(uid(b)); return { buffs: await db.buffRepository.getActiveBuffsWithGiver(id), userdata: await db.playerDataRepository.getUserdata(id), outfit: await db.playerDataRepository.getOutfit(id), checkpoints: await db.playerDataRepository.getCheckpoints(id) }; },
       buff: async b => {
@@ -184,7 +166,28 @@ module.exports = {
         else throw new Error('无效 Buff 操作');
         return db.buffRepository.getActiveBuffsWithGiver(id);
       },
-      'outfit-save': async b => { const id = await userExists(uid(b)); await db.playerDataRepository.upsertOutfit(id, object(b.outfit, '外观')); return db.playerDataRepository.getOutfit(id); },
+      'outfit-save': async b => { const id = await userExists(uid(b)); await db.playerDataRepository.upsertOutfit(id, JSON.stringify(object(b.outfit, '外观'))); return db.playerDataRepository.getOutfit(id); },
+      'collectible-set': async b => {
+        const id = await userExists(uid(b)); const collectibleId = string(b.collectibleId, '收集品', 128);
+        const level = integer(b.level, '等级', 0, 2147483647); const permanentLevel = integer(b.permanentLevel, '永久等级', 0, 2147483647);
+        await db.collectibleRepository.upsertCollectible(id, collectibleId, 0, 0, level, permanentLevel);
+        return { collectibleId, level, permanentLevel };
+      },
+      'wing-set': async b => {
+        const id = await userExists(uid(b)); const count = integer(b.count, '光翼数量', 0, 10000);
+        const current = await db.wingBuffRepository.getWingBuffs(id);
+        const active = current.filter(row => row.collected && !row.deposited);
+        const requested = b.names === undefined ? [] : list(b.names, '光翼名称').map(name => string(name, '光翼名称', 128));
+        const known = new Set([...current.map(row => row.name), ...requested]);
+        const available = [...known].filter(name => !current.find(row => row.name === name && row.deposited));
+        if (count < active.length) {
+          for (const row of active.slice(0, active.length - count)) await db.wingBuffRepository.updateWingBuffFields(id, row.name, { collected: 0 });
+        } else if (count > active.length) {
+          const missing = available.filter(name => !active.some(row => row.name === name)).slice(0, count - active.length);
+          for (const name of missing) await db.wingBuffRepository.collectWingBuff(id, name, 1);
+        }
+        return { count, active: (await db.wingBuffRepository.getWingBuffs(id)).filter(row => row.collected && !row.deposited).length };
+      },
       'userdata-save': async b => { const id = await userExists(uid(b)); const time = integer(b.time, '存档时间', 1); const version = integer(b.version, '存档版本'); const current = await db.playerDataRepository.getUserdata(id); if (current && Number(current.time) >= time) throw new Error('时间不比当前存档新，未覆盖'); const result = await db.playerDataRepository.saveUserdataIfNewer(id, time, version, b.data); return { result: result ?? null, userdata: await db.playerDataRepository.getUserdata(id) }; },
       friends: async b => db.friendshipRepository.getFriends(await userExists(uid(b))),
       'friend-operation': async b => {
