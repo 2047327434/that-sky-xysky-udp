@@ -437,15 +437,25 @@ function currencyDefinitions(api) {
 function currencyHelpText(api) {
   const definitions = currencyDefinitions(api);
   if (!definitions.length) return '🟥 货币列表读取失败，请稍后再试';
+  const commonFields = ['candles', 'hearts', 'season_candle', 'prestige', 'wax', 'season_wax', 'event_candle'];
+  const common = commonFields
+    .map(field => definitions.find(row => row.field === field))
+    .filter(Boolean)
+    .map(row => row.name);
   return [
     '🟦 货币领取',
     '格式：/指令 货币 <货币名> <数量>',
     '示例：/指令 货币 爱心 500',
-    `上限：${CURRENCY_LIMIT}（领取前和领取后都不能超过）`,
-    '',
-    '可用货币：',
-    definitions.map(row => row.name).join('、')
+    `常用：${common.join('、')}`,
+    '完整列表：/指令 货币 全部',
+    `上限：${CURRENCY_LIMIT}（领取前和领取后都不能超过）`
   ].join('\n');
+}
+
+function currencyFullListText(api) {
+  const definitions = currencyDefinitions(api);
+  if (!definitions.length) return '🟥 货币列表读取失败，请稍后再试';
+  return `🟦 全部货币\n${definitions.map(row => row.name).join('、')}`;
 }
 
 function resolveCurrency(api, raw) {
@@ -500,6 +510,9 @@ async function rollbackCurrency(api, userId, field, amount) {
 
 async function currencyCommand(api, userId, args) {
   if (!args.length) return currencyHelpText(api);
+
+  if (args.length === 1 && (args[0] === '全部' || args[0] === '列表')) return currencyFullListText(api);
+  if (args.length === 1 && args[0] === '帮助') return currencyHelpText(api);
 
   const currency = resolveCurrency(api, args[0]);
   if (!currency) return `🟥 未找到货币「${safeText(args[0], 24)}」。发送 /指令 货币 查看可用货币`;
@@ -562,7 +575,7 @@ async function currencyCommand(api, userId, args) {
 
 module.exports = {
   name: 'chat-commands',
-  version: '1.8.0',
+  version: '1.8.1',
   init(api) {
     loadState(api);
     loadBundleWingNames(api);
@@ -610,7 +623,7 @@ module.exports = {
       reply(api, event, text);
     }, { priority: 5 });
 
-    api.logger.info('chat-commands v1.8.0 enabled: 光翼上限 141（128 基础 + 13 永久），货币上限 99999，货币到账走官方 WS inbox_attachment');
+    api.logger.info('chat-commands v1.8.1 enabled: 光翼上限 141（128 基础 + 13 永久），货币上限 99999，货币到账走官方 WS inbox_attachment');
   },
   dispose() {
     lastCommandAt.clear();

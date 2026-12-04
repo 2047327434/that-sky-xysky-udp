@@ -6,7 +6,7 @@ All notable changes to Skyline Admin Console are documented here. The format fol
 
 ### Added
 
-- `chat-commands` v1.8.0 currency claim commands: `/指令 货币`, `/指令 货币 <货币名>` and `/指令 货币 <货币名> <数量>`, with a full currency menu and a 99,999 balance cap.
+- `chat-commands` v1.8.1 currency claim commands: `/指令 货币`, `/指令 货币 <货币名>` and `/指令 货币 <货币名> <数量>`, with a concise help menu, `/指令 货币 全部` full list and a 99,999 balance cap.
 - Currency claims push the official `inbox_attachment.update_currency` WebSocket message after the repository write, so online clients update immediately without changing any WS interface.
 - `admin-bridge` maintenance action `currency-zero-all` for zeroing every currency field through the official repository.
 
