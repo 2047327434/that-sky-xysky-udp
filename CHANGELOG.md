@@ -2,6 +2,12 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
+## [Unreleased]
+
+### Fixed
+
+- Trend samples now read the online count from the official `online` bridge action instead of SQLite `player_status`; failed official reads skip the sample rather than writing a misleading zero.
+
 ## [2.1.1] - 2026-12-04
 
 ### Added

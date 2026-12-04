@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import http.client
 import json
+import logging
 import math
 import os
 import re
@@ -525,20 +526,31 @@ def ensure_admin_insights_schema(database):
         )''')
 
 
-def sample_admin_metrics(database='/opt/xysky/data/db/sky.db', now=None):
+def official_online_count(timeout=5):
+    try:
+        data = OfficialClient().call('online', timeout=timeout)
+        count = data.get('count') if isinstance(data, dict) else None
+        if isinstance(count, bool):
+            return None
+        count = int(count)
+        return count if count >= 0 else None
+    except (OfficialApiError, OSError, TypeError, ValueError, AttributeError) as error:
+        logging.getLogger(__name__).warning('官方在线人数采样失败: %s', error)
+        return None
+
+
+def sample_admin_metrics(database='/opt/xysky/data/db/sky.db', now=None, online_count=None):
     now = int(time.time()) if now is None else int(now)
     sample_at = now // 300 * 300
+    if online_count is None:
+        online_count = official_online_count()
+    if online_count is None:
+        logging.getLogger(__name__).warning('跳过趋势采样：官方在线人数不可用')
+        return None
     database = Path(database).resolve()
     with closing(sqlite3.connect(f'{database.as_uri()}?mode=rw', uri=True, timeout=3)) as reader:
         reader.execute('PRAGMA query_only=ON')
         user_count = reader.execute('SELECT COUNT(*) FROM users').fetchone()[0]
-        try:
-            online_count = reader.execute(
-                'SELECT COUNT(*) FROM player_status WHERE is_online=1 AND joinable=1 AND last_seen>=?',
-                (now - ONLINE_WINDOW_SECONDS,),
-            ).fetchone()[0]
-        except sqlite3.OperationalError:
-            online_count = 0
         totals = reader.execute(
             'SELECT COALESCE(SUM(candles),0),COALESCE(SUM(wax),0),'
             'COALESCE(SUM(season_candle),0),COALESCE(SUM(prestige),0) FROM currency'
