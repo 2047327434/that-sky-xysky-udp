@@ -36,6 +36,7 @@ All notable changes to Skyline Admin Console are documented here. The format fol
 
 ### Changed
 
+- Admin read connections now open the SQLite file with `mode=rw` plus `PRAGMA query_only=ON`, allowing SQLite to maintain WAL shared memory while still rejecting business writes.
 - Admin player height, scale, outfit, wing, currency, friend, ban/unban and single-mail actions now call the official bridge instead of writing the XYSky SQLite database directly.
 - `admin-bridge` height/outfit writes use the official JSON-string contract and no longer fall back to direct SQLite writes.
 - Added official `collectible-set` and `wing-set` bridge actions.

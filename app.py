@@ -341,7 +341,7 @@ class MonitorSampler:
                     result[key] = database.with_name(database.name + suffix).stat().st_size
                 except FileNotFoundError:
                     pass
-            with closing(sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True, timeout=0.25)) as connection:
+            with closing(sqlite3.connect(database.resolve().as_uri() + '?mode=rw', uri=True, timeout=0.25)) as connection:
                 connection.execute('PRAGMA query_only=ON')
                 result['user_count'] = connection.execute('SELECT COUNT(*) FROM users').fetchone()[0]
                 try:
@@ -529,7 +529,8 @@ def sample_admin_metrics(database='/opt/xysky/data/db/sky.db', now=None):
     now = int(time.time()) if now is None else int(now)
     sample_at = now // 300 * 300
     database = Path(database).resolve()
-    with closing(sqlite3.connect(f'{database.as_uri()}?mode=ro', uri=True, timeout=3)) as reader:
+    with closing(sqlite3.connect(f'{database.as_uri()}?mode=rw', uri=True, timeout=3)) as reader:
+        reader.execute('PRAGMA query_only=ON')
         user_count = reader.execute('SELECT COUNT(*) FROM users').fetchone()[0]
         try:
             online_count = reader.execute(
@@ -630,7 +631,7 @@ def create_app(config=None):
     def db():
         if 'db' not in g:
             path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
-            g.db = sqlite3.connect(f'file:{path}?mode=ro', uri=True, timeout=3)
+            g.db = sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)
             g.db.row_factory = sqlite3.Row
             g.db.execute('PRAGMA query_only=ON')
         return g.db
@@ -2261,7 +2262,8 @@ def create_app(config=None):
             app.logger.exception('读取任务定义失败')
         try:
             path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
-            with closing(sqlite3.connect(f'file:{path}?mode=ro', uri=True, timeout=3)) as connection:
+            with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as connection:
+                connection.execute('PRAGMA query_only=ON')
                 rows = connection.execute(
                     'SELECT user_id, COALESCE(username, \'\') FROM users '
                     'ORDER BY COALESCE(last_login, 0) DESC LIMIT 300'
