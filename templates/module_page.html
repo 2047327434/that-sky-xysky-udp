@@ -29,6 +29,8 @@
       {% for item in query.fields %}
       {% if item.type == 'hidden' %}
       <input type="hidden" name="{{ item.name }}" value="{{ item.value }}">
+      {% elif item.type == 'player' %}
+      <div class="field"><label for="q-{{ item.name }}">{{ item.label }}</label><input id="q-{{ item.name }}" name="{{ item.name }}" list="q-list-{{ item.name }}" value="{{ item.value }}" placeholder="搜索玩家名或输入玩家 ID" autocomplete="off"><datalist id="q-list-{{ item.name }}">{% for value, label in ops_choices.players %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</datalist></div>
       {% else %}
       <div class="field"><label for="q-{{ item.name }}">{{ item.label }}</label><input id="q-{{ item.name }}" name="{{ item.name }}" type="{{ item.type|default('text') }}" value="{{ item.value }}"></div>
       {% endif %}

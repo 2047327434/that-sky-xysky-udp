@@ -1,0 +1,54 @@
+# 插件清单
+
+这些插件运行在 XYSky 账号服务进程内。将需要的 `.js` 文件放到 `/opt/xysky/plugins/`，重启 `sky-xysky` 后由插件宿主加载。
+
+插件没有沙箱。只安装审核过的代码；不要把桥接密钥、管理员密码或玩家隐私写入插件文件。
+
+## 文件说明
+
+| 文件 | 版本 | 说明 |
+| --- | --- | --- |
+| `admin-bridge.js` | 2.0.0 | Admin 官方 API 桥接层，必须与 Flask Admin 配合 |
+| `chat-commands.js` | 1.6.0 | `/指令` 聊天命令集，含在线、公告、时间、资料、签到、身高、光翼 |
+| `new-player-emotes.js` | 1.0.2 | 新手礼包玩家动作菜单等级修复，连接/断开后重试 |
+| `collectible-level-12.js` | 1.0.0 | 一次性维护插件，把已有的 `level=6/permanent_level=12` 收集品写成 12/12 |
+| `wax-yield.js` | 4.0.0 | 烛火倍率配置和结算 |
+| `motd-manager.js` | 1.0.0 | MOTD 文件管理 |
+| `chat-filter.js` | 1.0.0 | 聊天过滤 |
+| `spam-scorer.js` | 1.0.0 | 垃圾消息评分 |
+| `spam-blocker.js` | 1.0.0 | 垃圾消息拦截 |
+| `connection-logger.js` | 1.0.0 | 连接日志 |
+
+## 安装
+
+```bash
+sudo install -m 640 -o root -g skyline plugins/admin-bridge.js /opt/xysky/plugins/admin-bridge.js
+sudo install -m 640 -o root -g skyline plugins/chat-commands.js /opt/xysky/plugins/chat-commands.js
+sudo install -m 640 -o root -g skyline plugins/new-player-emotes.js /opt/xysky/plugins/new-player-emotes.js
+```
+
+其他插件按需安装。安装后：
+
+```bash
+sudo systemctl restart sky-xysky
+journalctl -u sky-xysky -n 100 --no-pager | grep -E "Load [0-9]+ Plugins|Plugin:"
+```
+
+## 依赖文件
+
+| 插件 | 依赖 |
+| --- | --- |
+| `admin-bridge.js` | `/opt/xysky/data/server/admin_bridge.json` 共享密钥 |
+| `chat-commands.js` | `/opt/xysky/data/server/chat_commands_checkin.json` 签到状态、`motd.json` |
+| `new-player-emotes.js` | `/opt/xysky/data/db/sky.db`、`/opt/xysky/data/clients/CollectibleDefs.json` |
+| `collectible-level-12.js` | `/opt/xysky/data/db/sky.db`、`/opt/xysky/backups/` |
+| `wax-yield.js` | `/opt/xysky/data/server/wax_yield.json` |
+
+## 使用注意
+
+- `admin-bridge` 默认只应通过 `127.0.0.1:18080` 被 Admin 调用，不要暴露公网。
+- `chat-commands` 的回复通过 `api.ws.sendChat` 以玩家身份发回本人；不能用 payload 改聊天颜色。
+- `new-player-emotes` 只处理 `new_player_bundle_grants` 中的玩家，且使用官方 `saveUserdataIfNewer` 写入。
+- `collectible-level-12` 是一次性维护插件；没有匹配行时不会重复修改，但会保留在插件列表中。不需要时移除文件并重启账号服务。
+- `wax-yield` 修改倍率后只影响后续普通烛火拾取。
+- 所有插件升级前先备份 `/opt/xysky/plugins/`，低峰期重启，确认 `Load N Plugins` 和健康状态。

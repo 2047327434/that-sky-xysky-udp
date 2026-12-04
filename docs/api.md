@@ -1,5 +1,7 @@
 # Admin Bridge API
 
+安装、认证、常用示例和扩展方法请先阅读 [bridge.md](bridge.md)。
+
 ## 1. 端点
 
 ```text
@@ -55,7 +57,7 @@ X-Admin-Actor: <operator name>
 | `catalog-currency` | 货币字段目录 |
 | `catalog-spells` | 魔法目录 |
 | `event` | 活动文档、元数据和日程 |
-| `event-preview` | 校验并预览活动文档 |
+| `event-preview` | 校验并预览活动文档；`at` 为毫秒时间戳，省略时使用当前时间 |
 | `static-read` | 读取白名单静态数据文件 |
 | `daily-config` | 每日任务配置 |
 
@@ -77,7 +79,7 @@ X-Admin-Actor: <operator name>
 | `message-send` | 单条玩家消息 |
 | `message-broadcast` | 全服消息 |
 | `message-update` / `message-delete` | 更新或删除消息 |
-| `quest-update` | 修改任务进度 |
+| `quest-update` | 修改任务进度；可同时传 `progress`、`status`、`userData` |
 | `daily-config` / `daily-refresh` | 更新或刷新每日任务 |
 | `event-write` / `event-reload` | 写入或重载活动文档 |
 | `static-write` | 写入白名单静态文件，要求 revision 指纹 |

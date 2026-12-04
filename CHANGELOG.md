@@ -2,6 +2,39 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
+## [2.1.0] - 2026-12-04
+
+### Added
+
+- Visual daily quest editor with selectable difficulty and multi-select quest lists for today and tomorrow.
+- Searchable player pickers, quest pickers and progress input in task administration forms.
+- Natural Beijing time picker for event preview; the backend converts it to the official millisecond timestamp.
+- Complete production Admin source, templates, static assets, tests, trend sampler and unlock preset in the repository.
+- All self-hosted XYSky plugins, including `admin-bridge`, `chat-commands`, `new-player-emotes`, `collectible-level-12`, wax yield, MOTD, chat filter, spam scoring/blocking and connection logging.
+- Plugin inventory and operational notes in `plugins/README.md`.
+- Dedicated Admin Bridge guide in `docs/bridge.md` with installation, authentication, action examples, extension steps and troubleshooting.
+- Chinese release notes in `docs/release-2.1.0-zh.md`.
+
+### Changed
+
+- The new-player bundle trigger is rebuilt on application startup so updated trigger definitions take effect.
+- New players receive one additional random permanent wing (`s_xxxx`).
+- Quest updates can set progress without requiring a raw user-data JSON payload.
+- Event preview accepts an operator-friendly local date/time instead of a raw epoch value.
+- Admin retains `.env` path, bridge host/port and session configuration while matching the production feature set.
+
+### Fixed
+
+- Daily quest administration no longer requires editing raw configuration JSON for common changes.
+- Task progress player lookup no longer requires manually pasting a UUID.
+- Event preview no longer requires manually calculating milliseconds.
+- New-player emote repair retries after connect and disconnect to handle late userdata writes.
+
+### Security
+
+- Bridge documentation explicitly covers loopback-only deployment, shared-secret handling, audit logging, batch limits and the absence of plugin sandboxing.
+- Repository ignores production settings, bridge secrets, TLS material, databases, logs, backups and runtime state.
+
 ## [2.0.0] - 2026-12-04
 
 ### Added

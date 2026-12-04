@@ -172,14 +172,12 @@
       <p class="panel__subtitle settings-form__note">身高值主要改变纵向身高。保存后请重新登录查看效果。</p>
       <button class="button button--primary" type="submit">保存身高</button>
     </form>
-    {% if outfit_scale is not none %}
     <form method="post" action="{{ url_for('update_scale', user_id=user.user_id) }}" class="settings-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="scale_hash" value="{{ scale_hash }}">
       <div class="field"><label for="player-scale">体型值（scale）</label><input id="player-scale" name="scale" type="number" min="-0.09" max="0.09" step="any" value="{{ outfit_scale }}" required></div>
-      <p class="panel__subtitle settings-form__note">游戏资料显示，scale 是原始体型参数，会按比例影响身高和宽度，不是宽度单位。允许范围为 -0.09 至 +0.09（依据现有玩家数据）；保存后请重新登录验证。</p>
+      <p class="panel__subtitle settings-form__note">scale 是原始体型参数，会按比例影响身高和宽度，不是宽度单位。允许范围为 -0.09 至 +0.09（依据现有玩家数据）；保存后请重新登录验证。</p>
       <button class="button button--primary" type="submit">保存体型</button>
     </form>
-    {% else %}<p class="panel__subtitle settings-form__note">当前玩家外观数据没有可编辑的 scale 字段。</p>{% endif %}
   </section>
   <section class="panel">
     <h2>装扮</h2><p class="panel__subtitle">填写对应槽位的物品 ID。保存装扮和发放物品是独立操作。</p>

@@ -18,7 +18,8 @@ Skyline Admin Console 为 XYSky 兼容服务端提供独立的运营入口。项
 | 季节排期编辑器 | `season_editor.py` | 解析和修改 `season.yaml`，校验时间窗、任务集合和商店事件 |
 | 管理模板 | `templates/` | 服务端渲染的 Jinja 页面 |
 | 静态资源 | `static/` | 样式、轮询、图表和交互脚本 |
-| 账号服务插件 | `plugins/admin-bridge.js` | 在 XYSky 插件层暴露动作式 API，调用官方 Repository、staticData、dailyQuest、eventEngine 和 WebSocket API |
+| 账号服务插件 | `plugins/` | `admin-bridge` 暴露动作式官方 API；其余插件负责聊天命令、新手动作修复、烛火倍率、MOTD、过滤、垃圾评分和连接日志 |
+| 桥接说明 | `docs/bridge.md` | 安装、认证、动作示例、扩展方法和安全边界 |
 | 部署模板 | `deploy/` | systemd 与 Nginx 示例 |
 
 ## 3. 请求路径
@@ -71,8 +72,10 @@ Browser
 仓库不包含以下内容：
 
 - 玩家数据库、WAL/SHM、聊天记录、举报和审计记录
-- 游戏资源、物品目录、本地化文件、解锁预设
+- 游戏资源、物品目录和本地化文件
+- `unlock_preset.json` 是运营侧解锁名称配置，不含玩家数据；它随 Admin 源码发布
 - 账号服务二进制、插件运行时和 `node_modules`
+- 生产插件配置、桥接密钥和运行状态
 - TLS 私钥、证书、桥接密钥、管理员密码哈希
 - 生产日志、备份、导出文件和监控历史
 

@@ -40,6 +40,8 @@ def env_int(name, default):
         return int(os.environ.get(name, default))
     except (TypeError, ValueError):
         return default
+
+
 from official_client import OfficialClient, OfficialApiError
 
 
@@ -54,6 +56,7 @@ SERVICES = (
 )
 PAGE_SIZE = 20
 ONLINE_WINDOW_SECONDS = 120
+BEIJING_TZ = timezone(timedelta(hours=8))
 MONITOR_UNITS = (
     ('sky-xysky', '账号服务'),
     ('sky-xysky-udp', '实时游戏服务 A'),
@@ -444,7 +447,8 @@ def ensure_new_player_bundle_schema(database):
         writer.execute('CREATE TABLE IF NOT EXISTS new_player_bundle_wings (name TEXT PRIMARY KEY)')
         writer.execute('CREATE TABLE IF NOT EXISTS new_player_bundle_collectibles (collectible_id TEXT PRIMARY KEY, max_level INTEGER NOT NULL)')
         writer.execute('CREATE TABLE IF NOT EXISTS new_player_bundle_grants (user_id TEXT PRIMARY KEY, outfit_applied INTEGER NOT NULL DEFAULT 0)')
-        writer.execute('''CREATE TRIGGER IF NOT EXISTS new_player_bundle_after_user_insert
+        writer.execute('DROP TRIGGER IF EXISTS new_player_bundle_after_user_insert')
+        writer.execute('''CREATE TRIGGER new_player_bundle_after_user_insert
             AFTER INSERT ON users
             WHEN COALESCE((SELECT enabled FROM new_player_bundle_settings WHERE id=1),0)=1
             BEGIN
@@ -455,6 +459,11 @@ def ensure_new_player_bundle_schema(database):
                     SELECT NEW.user_id,unlock_id,unlock_type,'status_service',1,unixepoch() FROM new_player_bundle_world;
                 INSERT OR IGNORE INTO wing_buffs(user_id,name,collected,deposited,deposit_id,last_conversion,collected_at)
                     SELECT NEW.user_id,name,1,0,0,unixepoch(),unixepoch() FROM new_player_bundle_wings;
+                INSERT OR IGNORE INTO wing_buffs(user_id,name,collected,deposited,deposit_id,last_conversion,collected_at)
+                    VALUES (NEW.user_id,
+                        's_' || char(97 + abs(random() % 26)) || char(97 + abs(random() % 26)) ||
+                        char(97 + abs(random() % 26)) || char(97 + abs(random() % 26)),
+                        1,0,0,unixepoch(),unixepoch());
                 INSERT OR IGNORE INTO collectibles(user_id,collectible_id,used,carrying,level,permanent_level,updated_at)
                     SELECT NEW.user_id,collectible_id,0,0,max_level,max_level,unixepoch() FROM new_player_bundle_collectibles;
                 UPDATE outfits SET outfit_data=json_set(outfit_data,'$.hair.id',298050356,'$.mask.id',570479295),updated_at=unixepoch()
@@ -2322,8 +2331,18 @@ def create_app(config=None):
         return {'name': name, 'label': label, 'kind': kind, 'default': default,
                 'options': options or [], 'choices': choices}
 
+    def parse_local_datetime(raw, with_milliseconds=False):
+        try:
+            value = datetime.fromisoformat(raw)
+        except ValueError as error:
+            raise ValueError('时间格式无效，请重新选择') from error
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=BEIJING_TZ)
+        timestamp = int(value.timestamp())
+        return timestamp * 1000 if with_milliseconds else timestamp
+
     def load_choices():
-        result = {'items': [], 'consumables': [], 'buffs': [], 'quests': [], 'currencies': [], 'unlock_types': []}
+        result = {'items': [], 'consumables': [], 'buffs': [], 'quests': [], 'players': [], 'currencies': [], 'unlock_types': []}
         try:
             rows = json.loads(Path(app.config['ITEM_CATALOG']).read_text(encoding='utf-8'))
             result['items'] = [(str(r['id']), f"{r.get('name')} · {r.get('type', '')}") for r in rows if r.get('id') is not None]
@@ -2342,9 +2361,20 @@ def create_app(config=None):
             app.logger.exception('读取 Buff 定义失败')
         try:
             rows = json.loads(Path(app.config['QUEST_DEFS']).read_text(encoding='utf-8'))['get_quest_defs']
-            result['quests'] = [(str(r['id']), f"{r['id']} · {r.get('category', '')}") for r in rows if r.get('id')]
+            result['quests'] = [(str(r['id']), f"{r['id']} · {r.get('name') or r.get('category', '')}") for r in rows if r.get('id')]
         except (OSError, ValueError, TypeError, KeyError):
             app.logger.exception('读取任务定义失败')
+        try:
+            path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
+            with closing(sqlite3.connect(f'file:{path}?mode=ro', uri=True, timeout=3)) as connection:
+                rows = connection.execute(
+                    'SELECT user_id, COALESCE(username, \'\') FROM users '
+                    'ORDER BY COALESCE(last_login, 0) DESC LIMIT 300'
+                ).fetchall()
+            result['players'] = [(str(row[0]), f"{row[1] or '未命名'} · {str(row[0])[:8]}")
+                                for row in rows if row[0]]
+        except (OSError, sqlite3.Error):
+            app.logger.exception('读取玩家列表失败')
         try:
             rows = json.loads(Path(app.config['CURRENCY_DEFS']).read_text(encoding='utf-8'))['currencies']
             result['currencies'] = [(r['dbField'], f"{r.get('name') or r['dbField']}（{r['dbField']}）") for r in rows if r.get('dbField')]
@@ -2355,27 +2385,27 @@ def create_app(config=None):
     choices = load_choices()
 
     OFFICIAL_FORMS = {
-        'user': {'label': '玩家资料与在线状态', 'fields': [field('userId', '玩家 ID')]},
+        'user': {'label': '玩家资料与在线状态', 'fields': [field('userId', '玩家', 'player')]},
         'online': {'label': '在线玩家列表', 'fields': []},
         'currency': {'label': '货币增加 / 扣除 / 设置', 'fields': [
-            field('userId', '玩家 ID'), field('operation', '操作', 'select', 'add', ['add', 'deduct', 'set']),
+            field('userId', '玩家', 'player'), field('operation', '操作', 'select', 'add', ['add', 'deduct', 'set']),
             field('field', '货币字段', 'select', 'candles', choices='currencies'), field('amount', '数量', 'number', '1'),
             field('value', '设置值（仅 set）', 'number', '')]},
         'unlock': {'label': '物品解锁发放 / 移除', 'fields': [
-            field('userId', '玩家 ID'), field('operation', '操作', 'select', 'add', ['add', 'delete']),
+            field('userId', '玩家', 'player'), field('operation', '操作', 'select', 'add', ['add', 'delete']),
             field('unlockId', '物品（可搜索名称）', 'datalist', choices='items'), field('unlockType', '解锁类型', 'text', 'outfit'),
             field('source', '来源', 'text', 'admin')]},
         'consumable': {'label': '消耗品发放 / 设置 / 扣除', 'fields': [
-            field('userId', '玩家 ID'), field('operation', '操作', 'select', 'add', ['add', 'set', 'remove']),
+            field('userId', '玩家', 'player'), field('operation', '操作', 'select', 'add', ['add', 'set', 'remove']),
             field('consumableId', '消耗品（可搜索名称）', 'datalist', choices='consumables'), field('amount', '数量', 'number', '1')]},
         'buff': {'label': '玩家 Buff 授予 / 移除', 'fields': [
-            field('userId', '玩家 ID'), field('operation', '操作', 'select', 'add', ['add', 'delete']),
+            field('userId', '玩家', 'player'), field('operation', '操作', 'select', 'add', ['add', 'delete']),
             field('buffId', 'Buff（可搜索名称）', 'datalist', choices='buffs'), field('activeUntil', '生效至（秒时间戳）', 'number', ''),
             field('cooldownUntil', '冷却至（秒时间戳）', 'number', '')]},
         'messages': {'label': '玩家站内消息列表', 'fields': [
-            field('userId', '玩家 ID'), field('limit', '条数', 'number', '50'), field('offset', '偏移', 'number', '0')]},
+            field('userId', '玩家', 'player'), field('limit', '条数', 'number', '50'), field('offset', '偏移', 'number', '0')]},
         'message-send': {'label': '发送站内消息', 'fields': [
-            field('toUserId', '收件玩家 ID'), field('requestId', '请求 ID（唯一）'), field('subject', '标题'), field('body', '正文', 'textarea'),
+            field('toUserId', '收件玩家', 'player'), field('requestId', '请求 ID（唯一）'), field('subject', '标题'), field('body', '正文', 'textarea'),
             field('messageType', '消息类型', 'text', 'update'), field('expiresAt', '过期时间（秒时间戳）', 'number', '')]},
         'message-update': {'label': '更新站内消息', 'fields': [
             field('messageId', '消息 ID'), field('subject', '标题'), field('body', '正文', 'textarea'),
@@ -2385,22 +2415,22 @@ def create_app(config=None):
             field('userId', '目标玩家 ID（留空则广播）'), field('excludeUserId', '排除玩家 ID'),
             field('message', '消息 JSON', 'json', '{\n  "type": "notice",\n  "text": ""\n}')]},
         'chat-messages': {'label': '官方聊天记录查询', 'fields': [
-            field('userId', '玩家 ID'), field('fromMs', '起始毫秒', 'number', ''), field('toMs', '结束毫秒', 'number', ''),
+            field('userId', '玩家', 'player'), field('fromMs', '起始毫秒', 'number', ''), field('toMs', '结束毫秒', 'number', ''),
             field('limit', '条数', 'number', '50'), field('offset', '偏移', 'number', '0')]},
         'chat-violation': {'label': '写入聊天违规记录', 'fields': [
-            field('messageId', '消息 ID'), field('fromUserId', '发送者 ID'),
+            field('messageId', '消息 ID'), field('fromUserId', '发送者', 'player'),
             field('originalMessage', '原始消息', 'textarea'), field('blocked', '是否拦截', 'select', 'true', ['true', 'false']),
             field('violationReason', '违规原因'), field('violationWords', '违规词（逗号分隔）', 'lines')]},
         'reports': {'label': '举报列表与统计', 'fields': [
             field('limit', '条数', 'number', '50'), field('offset', '偏移', 'number', '0')]},
         'infractions': {'label': '违规记录列表（可填玩家 ID 筛选）', 'fields': [field('userId', '玩家 ID（可选）')]},
         'infraction-create': {'label': '创建违规 / 处罚记录', 'fields': [
-            field('userId', '玩家 ID'), field('infractionType', '类型', 'text', 'warning'),
+            field('userId', '玩家', 'player'), field('infractionType', '类型', 'text', 'warning'),
             field('reason', '原因'), field('expiresAt', '到期时间（秒时间戳）', 'number', '')]},
         'infraction-revoke': {'label': '撤销违规记录', 'fields': [field('id', '记录 ID', 'number')]},
-        'friends': {'label': '玩家好友列表', 'fields': [field('userId', '玩家 ID')]},
+        'friends': {'label': '玩家好友列表', 'fields': [field('userId', '玩家', 'player')]},
         'friend-operation': {'label': '好友关系操作', 'fields': [
-            field('userId', '玩家 ID'), field('friendId', '好友 ID'),
+            field('userId', '玩家', 'player'), field('friendId', '好友', 'player'),
             field('operation', '操作', 'select', 'restore', ['add', 'delete', 'restore', 'block', 'level', 'abilities']),
             field('nickname', '备注名'), field('level', '关系等级', 'number', ''), field('abilities', '能力 ID（逗号分隔）', 'lines')]},
         'social-feeds': {'label': '社交动态列表', 'fields': [
@@ -2409,15 +2439,18 @@ def create_app(config=None):
         'social-state': {'label': '社交动态状态修改', 'fields': [
             field('socialFeedId', '动态 ID'), field('state', '状态', 'text', 'hidden')]},
         'quests': {'label': '玩家任务查询', 'fields': [
-            field('userId', '玩家 ID'), field('limit', '条数', 'number', '100')]},
+            field('userId', '玩家', 'player'), field('limit', '条数', 'number', '100')]},
         'quest-update': {'label': '更新玩家任务状态', 'fields': [
-            field('userId', '玩家 ID'), field('questId', '任务（可搜索 ID）', 'datalist', choices='quests'), field('status', '状态', 'text', 'completed'),
-            field('userData', '用户数据 JSON', 'json', '{}')]},
+            field('userId', '玩家', 'player'), field('questId', '任务（可搜索名称或 ID）', 'datalist', choices='quests'),
+            field('progress', '进度（可选；填写后同时更新进度）', 'number', ''),
+            field('status', '状态', 'datalist', 'completed', ['active', 'completed', 'claimed']),
+            field('userData', '任务数据 JSON（高级，可留空）', 'json', '{}')]},
         'daily': {'label': '每日任务安排', 'fields': []},
         'daily-config': {'label': '更新每日任务配置', 'fields': [field('config', '配置 JSON', 'json', '{}')]},
         'event': {'label': '活动日程与配置', 'fields': []},
         'event-preview': {'label': '预览活动配置', 'fields': [
-            field('doc', '活动文档 JSON', 'json', '{}'), field('at', '预览时间（毫秒）', 'number', '')]},
+            field('doc', '活动文档 JSON', 'json', '{}'),
+            field('at', '预览时间（北京时间，留空为现在）', 'datetime-ms', '')]},
         'event-write': {'label': '写入活动配置', 'fields': [field('doc', '活动文档 JSON', 'json', '{}')]},
         'static-read': {'label': '读取静态数据', 'fields': [
             field('filename', '文件', 'select', 'motd.json', list(STATIC_FILE_CHOICES))]},
@@ -2425,15 +2458,15 @@ def create_app(config=None):
             field('filename', '文件', 'select', 'motd.json', list(STATIC_FILE_CHOICES)),
             field('data', '文件内容 JSON', 'json', '{}')]},
         'username': {'label': '修改玩家用户名', 'fields': [
-            field('userId', '玩家 ID'), field('username', '新用户名')]},
-        'currency-read': {'label': '查询玩家货币', 'fields': [field('userId', '玩家 ID')]},
+            field('userId', '玩家', 'player'), field('username', '新用户名')]},
+        'currency-read': {'label': '查询玩家货币', 'fields': [field('userId', '玩家', 'player')]},
         'inventory': {'label': '查询物品与消耗品', 'fields': [
-            field('userId', '玩家 ID'), field('limit', '条数', 'number', '50'), field('offset', '偏移', 'number', '0')]},
-        'player-data': {'label': '查询 Buff 与存档', 'fields': [field('userId', '玩家 ID')]},
+            field('userId', '玩家', 'player'), field('limit', '条数', 'number', '50'), field('offset', '偏移', 'number', '0')]},
+        'player-data': {'label': '查询 Buff 与存档', 'fields': [field('userId', '玩家', 'player')]},
         'outfit-save': {'label': '保存玩家外观', 'fields': [
-            field('userId', '玩家 ID'), field('outfit', '外观 JSON', 'json', '{}')]},
+            field('userId', '玩家', 'player'), field('outfit', '外观 JSON', 'json', '{}')]},
         'userdata-save': {'label': '保存玩家存档', 'fields': [
-            field('userId', '玩家 ID'), field('time', '存档时间（秒）', 'number', ''),
+            field('userId', '玩家', 'player'), field('time', '存档时间（秒）', 'number', ''),
             field('version', '存档版本', 'number', '1'), field('data', '存档 JSON', 'json', '{}')]},
         'social-comments': {'label': '社交动态评论开关', 'fields': [
             field('socialFeedId', '动态 ID'), field('enabled', '允许评论', 'select', 'true', ['true', 'false'])]},
@@ -2443,7 +2476,7 @@ def create_app(config=None):
             field('requestId', '请求 ID（唯一）'), field('subject', '标题'), field('body', '正文', 'textarea'),
             field('expiresAt', '过期时间（秒时间戳）', 'number', '')]},
         'messages-status': {'label': '消息已读与领取状态', 'fields': [
-            field('userId', '玩家 ID'), field('limit', '条数', 'number', '50')]},
+            field('userId', '玩家', 'player'), field('limit', '条数', 'number', '50')]},
         'ws-broadcast': {'label': '全服 WebSocket 广播', 'fields': [
             field('excludeUserId', '排除玩家 ID'),
             field('message', '消息 JSON', 'json', '{\n  "type": "notice",\n  "text": ""\n}')]},
@@ -2457,6 +2490,8 @@ def create_app(config=None):
                 continue
             if item['name'] in ('blocked', 'enabled'):
                 payload[item['name']] = raw == 'true'
+            elif item['kind'] in ('datetime', 'datetime-ms'):
+                payload[item['name']] = parse_local_datetime(raw, item['kind'] == 'datetime-ms')
             elif item['kind'] == 'number':
                 payload[item['name']] = int(float(raw))
             elif item['kind'] == 'json':
@@ -2914,21 +2949,59 @@ def create_app(config=None):
                                ledger_count=len(granted), last_run_text=last_run_text,
                                users_error=user_error)
 
-    @app.get('/admin/tasks/daily')
+    DAILY_DIFFICULTIES = [('easy', '简单'), ('fair', '标准'), ('hard', '困难')]
+
+    @app.route('/admin/tasks/daily', methods=['GET', 'POST'])
     @login_required
     def tasks_daily():
         data, error = official_safe('daily')
+        config = dict((data or {}).get('config') or {})
         schedule = (data or {}).get('schedule') or {}
         dates = (data or {}).get('dates') or {}
         if isinstance(dates, dict):
-            date_value = next(iter(dates.values()), '—')
+            today = dates.get('todayStr', '—')
+            tomorrow = dates.get('tomorrowStr', '—')
         elif isinstance(dates, list) and dates:
-            date_value = dates[0]
+            today = dates[0]
+            tomorrow = dates[1] if len(dates) > 1 else '—'
         else:
-            date_value = '—'
-        cards = [{'label': '每日任务', 'value': len(schedule.get('quests', []) if isinstance(schedule, dict) else []), 'hint': '官方 dailyQuest'},
-                 {'label': '北京时间日期', 'value': date_value, 'hint': '官方时间基准'}]
-        return module_page('每日任务', '官方 dailyQuest 配置与阵容。', cards=cards, ops=['daily', 'daily-config', 'daily-refresh'], note=error)
+            today = tomorrow = '—'
+        if request.method == 'POST':
+            if error:
+                flash(f'读取每日任务配置失败：{error}', 'error')
+                return redirect(url_for('tasks_daily'))
+            difficulty_values = {value for value, _ in DAILY_DIFFICULTIES}
+            today_difficulty = request.form.get('todayDifficulty', '').strip()
+            tomorrow_difficulty = request.form.get('tomorrowDifficulty', '').strip()
+            if today_difficulty not in difficulty_values or tomorrow_difficulty not in difficulty_values:
+                flash('请选择有效的每日任务难度。', 'error')
+                return redirect(url_for('tasks_daily'))
+            known_quests = {value for value, _ in choices['quests']}
+            today_quests = [value for value in request.form.getlist('todayCustomQuests') if value in known_quests]
+            tomorrow_quests = [value for value in request.form.getlist('tomorrowCustomQuests') if value in known_quests]
+            config['todayDifficulty'] = today_difficulty
+            config['todayCustomQuests'] = today_quests
+            config['tomorrowDifficulty'] = tomorrow_difficulty
+            config['tomorrowCustomQuests'] = tomorrow_quests
+            try:
+                official_call('daily-config', {'config': config})
+            except RuntimeError as save_error:
+                flash(f'保存每日任务配置失败：{save_error}', 'error')
+                return redirect(url_for('tasks_daily'))
+            app.logger.info('管理员更新每日任务配置 today=%s tomorrow=%s', today_difficulty, tomorrow_difficulty)
+            flash('每日任务配置已保存；如需立即生成今天的阵容，可执行“刷新每日任务阵容”。', 'success')
+            return redirect(url_for('tasks_daily'))
+        quest_ids = {value for value, _ in choices['quests']}
+        today_quests = [value for value in (config.get('todayCustomQuests') or []) if value in quest_ids]
+        tomorrow_quests = [value for value in (config.get('tomorrowCustomQuests') or []) if value in quest_ids]
+        difficulty_options = list(DAILY_DIFFICULTIES)
+        for value in (config.get('todayDifficulty'), config.get('tomorrowDifficulty')):
+            if value and value not in {item[0] for item in difficulty_options}:
+                difficulty_options.append((value, value))
+        return render_template('tasks_daily.html', today=today, tomorrow=tomorrow,
+                               config=config, quests=choices['quests'],
+                               today_quests=today_quests, tomorrow_quests=tomorrow_quests,
+                               difficulties=difficulty_options, schedule=schedule, error=error)
 
     @app.get('/admin/tasks/progress')
     @login_required
@@ -2940,7 +3013,7 @@ def create_app(config=None):
         table = {'headers': ['任务 ID', '任务名', '状态', '进度'], 'rows': [[row.get('quest_id'), row.get('quest_name') or '—', row.get('status') or '—', row.get('progress') if row.get('progress') is not None else '—'] for row in rows]} if rows else None
         return module_page('任务进度', '官方 quest Repository 任务实例与进度。',
                            cards=[{'label': '任务实例', 'value': len(rows), 'hint': '官方 getPlayerQuests'}], table=table,
-                           query={'action': url_for('tasks_progress'), 'fields': [{'name': 'player', 'label': '玩家 ID', 'value': player}]},
+                           query={'action': url_for('tasks_progress'), 'fields': [{'name': 'player', 'label': '玩家', 'value': player, 'type': 'player'}]},
                            ops=['quests', 'quest-update'], note=error)
 
     @app.get('/admin/tasks/events')

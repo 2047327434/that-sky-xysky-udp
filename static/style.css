@@ -237,6 +237,7 @@ dd { margin-top: 2px; color: #3f5b4d; font-size: 12px; font-weight: 700; overflo
 /* Responsive */
 @media (max-width: 1050px) { .admin-layout { grid-template-columns: 218px minmax(0,1fr); } .user-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } .stats-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 760px) {
+  .settings-form__row { grid-template-columns: minmax(0, 1fr); }
   .admin-layout { display: block; overflow-x: clip; }
   .sidebar { position: fixed; left: 0; top: 0; z-index: 60; width: min(310px,86vw); height: 100dvh; transform: translateX(-103%); visibility: hidden; transition: transform .25s, visibility .25s; box-shadow: 18px 0 48px rgba(32,82,56,.18); }
   .sidebar__close { display: block; }
@@ -323,6 +324,7 @@ dd { margin-top: 2px; color: #3f5b4d; font-size: 12px; font-weight: 700; overflo
 .inline-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
 .filter-form { padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft); }
 .settings-form { display: grid; gap: 12px; margin-top: 12px; }
+.settings-form__row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .settings-form__note { color: var(--faint); font-size: 11px; }
 .confirm-line { display: flex; align-items: flex-start; gap: 9px; padding: 11px 13px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface-soft); color: #536b5d; font-size: 12px; }
 .confirm-line input { margin-top: 3px; }

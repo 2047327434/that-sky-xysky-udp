@@ -4,7 +4,7 @@
 
 Skyline Admin Console 将玩家运营、活动排期、社交审核、消息通知、服务监控和官方插件能力整合到一个可审计的 Web 界面中。管理后台不直接暴露 XYSky 账号服务，而是通过本机 `admin-bridge` 插件调用官方 Repository、staticData、dailyQuest、eventEngine 和 WebSocket API。
 
-- 当前版本：`2.0.0`
+- 当前版本：`2.1.0`
 - 管理后台：Flask 3 + Gunicorn
 - 桥接插件：`admin-bridge` v2.0.0
 - 许可：AGPL-3.0
@@ -39,7 +39,9 @@ Skyline Admin Console 将玩家运营、活动排期、社交审核、消息通�
   - [8. 配置 HTTPS 反向代理](#8-配置-https-反向代理)
   - [9. 验证部署](#9-验证部署)
 - [配置参考](#配置参考)
+- [桥接层使用](#桥接层使用)
 - [Admin Bridge API](#admin-bridge-api)
+- [2.1.0 发布说明](docs/release-2.1.0-zh.md)
 - [安全模型](#安全模型)
 - [运维手册](#运维手册)
 - [故障排查](#故障排查)
@@ -96,7 +98,10 @@ XYSky 账号服务提供玩家数据、任务、活动、聊天、消息和 WebS
 
 ### 任务与活动
 
-- 每日任务配置与进度
+- 每日任务可视化编辑：今天/明天难度选择、任务多选，不再手写配置 JSON
+- 任务进度查询支持玩家名或 ID 搜索
+- 任务状态更新支持进度、状态建议和可选高级 JSON
+- 活动预览使用北京时间选择器，自动转换为官方毫秒时间戳
 - 季节排期看板：进行中、即将开始、已排期、未排期
 - 季节时间窗、任务集合和商店事件联动
 - 保存前 YAML diff 预览
@@ -171,12 +176,24 @@ flowchart LR
 ```text
 skyline-admin-console/
 ├── app.py                       # Flask 应用、路由、监控和业务编排
+├── trend_sampler.py             # 趋势采样器
+├── unlock_preset.json           # 新手礼包解锁名称预设
 ├── official_client.py           # 本机 admin-bridge 客户端
 ├── season_editor.py             # 季节配置解析、预览和安全写入
 ├── templates/                   # Jinja 页面
 ├── static/                      # CSS 与浏览器脚本
 ├── plugins/
-│   └── admin-bridge.js          # XYSky 插件，动作式官方 API 桥接
+│   ├── admin-bridge.js          # 官方 API 桥接层
+│   ├── chat-commands.js         # /指令聊天命令
+│   ├── new-player-emotes.js     # 新手礼包动作等级修复
+│   ├── collectible-level-12.js  # 一次性收集品等级维护
+│   ├── wax-yield.js             # 烛火倍率
+│   ├── motd-manager.js          # MOTD 管理
+│   ├── chat-filter.js           # 聊天过滤
+│   ├── spam-scorer.js           # 垃圾消息评分
+│   ├── spam-blocker.js          # 垃圾消息拦截
+│   ├── connection-logger.js     # 连接日志
+│   └── README.md                # 插件清单与安装说明
 ├── config/
 │   └── settings.example.json    # 管理员认证配置样例
 ├── deploy/
@@ -184,7 +201,9 @@ skyline-admin-console/
 │   └── nginx.conf.example       # TLS 反向代理样例
 ├── docs/
 │   ├── architecture.md          # 架构与信任边界
-│   └── api.md                   # 桥接 API 参考
+│   ├── api.md                   # 桥接 API 参考
+│   ├── bridge.md                # 桥接层安装、调用、扩展与排障
+│   └── release-2.1.0-zh.md      # 2.1.0 中文发布说明
 ├── scripts/
 │   ├── bootstrap_settings.py    # 生成密码哈希和会话密钥
 │   ├── init_bridge_secret.py    # 生成桥接共享密钥
@@ -490,6 +509,19 @@ curl -I https://admin.example.com/admin/login
 
 ---
 
+## 桥接层使用
+
+`admin-bridge` 运行在 XYSky 账号服务进程内，用本机 HTTP 动作接口调用官方 Repository、staticData、dailyQuest、eventEngine 和 WebSocket API。
+
+最小使用流程：
+
+1. 把 `plugins/admin-bridge.js` 安装到 `/opt/xysky/plugins/`。
+2. 用 `scripts/init_bridge_secret.py` 生成 `/opt/xysky/data/server/admin_bridge.json`。
+3. 重启 `sky-xysky`，确认日志出现 `admin-bridge`。
+4. 用 `curl -X POST` 携带 `X-Admin-Bridge-Secret` 调用 `health`。
+
+完整安装、认证、动作示例、扩展方法和安全边界见 [docs/bridge.md](docs/bridge.md)。插件清单见 [plugins/README.md](plugins/README.md)。
+
 ## Admin Bridge API
 
 桥接端点为：
@@ -516,7 +548,7 @@ curl -sS \
   http://127.0.0.1:18080/plugin/admin-bridge/users-search
 ```
 
-完整动作、响应结构和批量限制见 [docs/api.md](docs/api.md)。
+完整动作、响应结构和批量限制见 [docs/api.md](docs/api.md)；安装与使用流程见 [docs/bridge.md](docs/bridge.md)。
 
 关键约束：
 

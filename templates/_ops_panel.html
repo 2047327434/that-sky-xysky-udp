@@ -21,8 +21,14 @@
             {% else %}{% for value, label in ops_choices[item.choices] %}<option value="{{ value }}"{% if value|string == item.default %} selected{% endif %}>{{ label }}</option>{% endfor %}{% endif %}
           </select>
           {% elif item.kind == 'datalist' %}
-          <input id="ops-{{ action }}-{{ item.name }}" name="{{ item.name }}" list="ops-list-{{ action }}-{{ item.name }}" placeholder="输入名称或 ID 搜索" autocomplete="off">
-          <datalist id="ops-list-{{ action }}-{{ item.name }}">{% for value, label in ops_choices[item.choices] %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</datalist>
+          <input id="ops-{{ action }}-{{ item.name }}" name="{{ item.name }}" list="ops-list-{{ action }}-{{ item.name }}" value="{{ item.default }}" placeholder="输入名称或 ID 搜索" autocomplete="off">
+          <datalist id="ops-list-{{ action }}-{{ item.name }}">{% if item.options %}{% for option in item.options %}<option value="{{ option }}"></option>{% endfor %}{% else %}{% for value, label in ops_choices[item.choices] %}<option value="{{ value }}">{{ label }}</option>{% endfor %}{% endif %}</datalist>
+          {% elif item.kind == 'player' %}
+          <input id="ops-{{ action }}-{{ item.name }}" name="{{ item.name }}" list="ops-list-{{ action }}-{{ item.name }}" placeholder="搜索玩家名或输入玩家 ID" autocomplete="off">
+          <datalist id="ops-list-{{ action }}-{{ item.name }}">{% for value, label in ops_choices.players %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</datalist>
+          {% elif item.kind in ('datetime', 'datetime-ms') %}
+          <input id="ops-{{ action }}-{{ item.name }}" type="datetime-local" step="60" name="{{ item.name }}" value="{{ item.default }}">
+          <small>北京时间（UTC+8）</small>
           {% elif item.kind == 'number' %}
           <input id="ops-{{ action }}-{{ item.name }}" type="number" name="{{ item.name }}" value="{{ item.default }}">
           {% else %}
