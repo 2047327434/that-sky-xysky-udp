@@ -7,6 +7,7 @@ All notable changes to Skyline Admin Console are documented here. The format fol
 ### Added
 
 - `chat-commands` v1.7.0 currency claim commands: `/指令 货币`, `/指令 货币 <货币名>` and `/指令 货币 <货币名> <数量>`, with a full currency menu and a 99,999 balance cap.
+- `admin-bridge` maintenance action `currency-zero-all` for zeroing every currency field through the official repository.
 
 ### Fixed
 

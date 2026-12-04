@@ -67,6 +67,7 @@ X-Admin-Actor: <operator name>
 | --- | --- |
 | `username` | 修改玩家名称 |
 | `currency` | 修改货币 |
+| `currency-zero-all` | 维护动作：通过官方 Repository 将全部玩家所有货币归零 |
 | `unlock` | 发放解锁项 |
 | `consumable` | 发放消耗品 |
 | `buff` | 添加 Buff |

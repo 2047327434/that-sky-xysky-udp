@@ -297,6 +297,28 @@ module.exports = {
         const rows = Array.isArray(defs) ? defs : (defs && defs.get_consumable_defs) || [];
         return rows.filter(row => row && row.category === 'spell' && Number.isSafeInteger(row.id)).map(row => ({ id: row.id, name: row.name || String(row.id) }));
       },
+      'currency-zero-all': async () => {
+        const memory = availableMemoryMb();
+        if (memory !== null && memory < 150) throw new Error(`可用内存仅 ${memory}MB，已停止货币归零`);
+        const fields = (await handlers['catalog-currency']()).map(row => row.field);
+        const users = await db.userRepository.getAllWithCurrency(['candles']);
+        let operations = 0; const failures = [];
+        for (const user of users) {
+          const current = await db.currencyRepository.getCurrency(user.user_id);
+          for (const field of fields) {
+            const value = Number(current && current[field]);
+            if (!Number.isSafeInteger(value) || value <= 0) continue;
+            try {
+              const removed = await db.currencyRepository.deductCurrency(user.user_id, field, value);
+              if (removed === false) throw new Error('deduct returned false');
+              operations += 1;
+            } catch (error) {
+              if (failures.length < 20) failures.push(`${user.user_id.slice(0, 8)}/${field}:${error.message}`);
+            }
+          }
+        }
+        return { users: users.length, fields: fields.length, operations, failures, complete: failures.length === 0, mode: 'zero' };
+      },
       'grant-currency-all': async b => {
         const memory = availableMemoryMb();
         if (memory !== null && memory < 180) throw new Error(`可用内存仅 ${memory}MB，已停止批量发放`);
