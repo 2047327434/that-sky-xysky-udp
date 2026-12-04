@@ -22,6 +22,10 @@ const HEIGHT_PATTERN = /^[+-]?(?:\d{1,2}(?:\.\d{1,3})?|\.\d{1,3})$/;
 const DAY_MS = 86400000;
 const CURRENCY_LIMIT = 99999;
 const RICH_MESSAGE = '你已经非常富有了，下辈子都花不完了宝贝儿';
+const CURRENCY_LABELS = {
+  season_candle: '季节蜡烛',
+  season_wax: '季节蜡'
+};
 
 let state = { checkins: {} };
 const lastCommandAt = new Map();
@@ -424,8 +428,9 @@ function currencyDefinitions(api) {
       .map(row => ({
         field: row.dbField,
         apiField: String(row.apiField || row.dbField),
-        name: String(row.name || row.dbField),
-        aliases: [row.dbField, ...(Array.isArray(row.alias) ? row.alias : [])]
+        name: CURRENCY_LABELS[row.dbField] || String(row.name || row.dbField),
+        aliases: [row.dbField, row.name, CURRENCY_LABELS[row.dbField], ...(Array.isArray(row.alias) ? row.alias : [])]
+          .filter(Boolean)
           .map(value => String(value).toLowerCase())
       }));
   } catch (error) {
@@ -576,7 +581,7 @@ async function currencyCommand(api, userId, args) {
 
 module.exports = {
   name: 'chat-commands',
-  version: '1.8.2',
+  version: '1.8.3',
   init(api) {
     loadState(api);
     loadBundleWingNames(api);
@@ -624,7 +629,7 @@ module.exports = {
       reply(api, event, text);
     }, { priority: 5 });
 
-    api.logger.info('chat-commands v1.8.2 enabled: 光翼上限 141（128 基础 + 13 永久），货币上限 99999，货币到账走官方 WS inbox_attachment');
+    api.logger.info('chat-commands v1.8.3 enabled: 光翼上限 141（128 基础 + 13 永久），货币上限 99999，货币到账走官方 WS inbox_attachment');
   },
   dispose() {
     lastCommandAt.clear();
