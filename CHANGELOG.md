@@ -2,6 +2,20 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
+## [2.1.1] - 2026-12-04
+
+### Added
+
+- Chinese deployment runbook in `docs/deployment-zh.md`, covering Admin, bridge, plugins, systemd, Nginx, verification and rollback.
+- Consistent SQLite backups through the Python Backup API, with a six-hour systemd timer and 14-file retention.
+- Daily `quick_check` monitoring and weekly full `integrity_check`/`foreign_key_check` timers.
+- Plugin README guidance for the one-command `plugins/install.sh` installer.
+
+### Changed
+
+- README now documents the new-player bundle implementation, the standalone plugin directory and the database hardening workflow.
+- Repository version marker updated to `2.1.1`.
+
 ## [2.1.0] - 2026-12-04
 
 ### Added

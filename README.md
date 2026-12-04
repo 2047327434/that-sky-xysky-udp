@@ -4,7 +4,7 @@
 
 Skyline Admin Console 将玩家运营、活动排期、社交审核、消息通知、服务监控和官方插件能力整合到一个可审计的 Web 界面中。管理后台不直接暴露 XYSky 账号服务，而是通过本机 `admin-bridge` 插件调用官方 Repository、staticData、dailyQuest、eventEngine 和 WebSocket API。
 
-- 当前版本：`2.1.0`
+- 当前版本：`2.1.1`
 - 管理后台：Flask 3 + Gunicorn
 - 桥接插件：`admin-bridge` v2.0.0
 - 许可：AGPL-3.0
@@ -44,6 +44,7 @@ Skyline Admin Console 将玩家运营、活动排期、社交审核、消息通�
 - [配置参考](#配置参考)
 - [桥接层使用](#桥接层使用)
 - [Admin Bridge API](#admin-bridge-api)
+- [2.1.1 发布说明](docs/release-2.1.1-zh.md)
 - [2.1.0 发布说明](docs/release-2.1.0-zh.md)
 - [安全模型](#安全模型)
 - [运维手册](#运维手册)
@@ -333,7 +334,8 @@ skyline-admin-console/
 │   ├── api.md                   # 桥接 API 参考
 │   ├── bridge.md                # 桥接层安装、调用、扩展与排障
 │   ├── deployment-zh.md         # 完整中文部署流程
-│   └── release-2.1.0-zh.md      # 2.1.0 中文发布说明
+│   ├── release-2.1.0-zh.md      # 2.1.0 中文发布说明
+│   └── release-2.1.1-zh.md      # 2.1.1 中文发布说明
 ├── scripts/
 │   ├── bootstrap_settings.py    # 生成密码哈希和会话密钥
 │   ├── init_bridge_secret.py    # 生成桥接共享密钥
