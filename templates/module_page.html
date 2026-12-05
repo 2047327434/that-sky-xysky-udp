@@ -50,6 +50,21 @@
   </section>
   {% endif %}
 
+  {% if actions %}
+  <section class="panel module-toolbar">
+    <div class="panel__header"><div><p class="section-kicker">OPERATIONS</p><h2>快捷操作</h2></div></div>
+    <div class="module-actions">
+      {% for action in actions %}
+      <form method="post" action="{{ action.url }}" class="module-action">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% for key, value in action.params.items() %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+        <button class="button button--outline" type="submit"{% if action.confirm %} onclick="return confirm('{{ action.confirm }}')"{% endif %}>{{ action.label }}</button>
+      </form>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
   {% for extra in tables %}{% if extra %}
   <section class="panel">
     <div class="monitor-table-wrap"><table class="monitor-table"><thead><tr>{% for header in extra.headers %}<th scope="col">{{ header }}</th>{% endfor %}</tr></thead><tbody>

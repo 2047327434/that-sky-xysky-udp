@@ -2007,17 +2007,12 @@ def create_app(config=None):
         event = next((row for row in (item or {}).get('events') or [] if row.get('id') == target['id']), None)
         if event is None:
             return False
-        try:
-            actual = datetime.fromisoformat(str(event.get('at')))
-            if actual.tzinfo is None:
-                actual = actual.replace(tzinfo=timezone(timedelta(hours=8)))
-            same_start = int(actual.timestamp()) == int(target['start'].timestamp())
-            same_duration = int(event.get('duration')) == int(target['duration'])
-        except (TypeError, ValueError):
+        written = season_editor.event_snapshot(text, params.get('selected'))
+        if written is None:
             return False
-        same_enabled = flag(event.get('enabled')) == (target['enabled'] is not False)
-        return same_start and same_duration and same_enabled
-
+        loaded = {'anchor': event.get('anchor'), 'offset': event.get('offset'),
+                  'at': event.get('at'), 'duration': int(event.get('duration') or 0)}
+        return written == loaded
     @app.get('/admin/tasks/seasons')
     @login_required
     def seasons():
@@ -2169,20 +2164,30 @@ def create_app(config=None):
             if reload_ok:
                 record_season_reload(path.name, path.stat().st_mtime)
                 app.logger.info('管理员修改季节排期 action=%s selected=%s backup=%s reload_ok=True', params['action'], params['selected'], backup.name)
-                flash('配置已保存并备份，事件引擎已热重载，无需重启账号服务。', 'success')
+                flash('配置已保存并备份，事件引擎已重载。', 'success')
             else:
-                restart_ok = False
+                restored = False
                 try:
-                    result = subprocess.run(['systemctl', 'restart', 'sky-xysky'], capture_output=True, timeout=190)
-                    check = subprocess.run(['systemctl', 'is-active', '--quiet', 'sky-xysky'], capture_output=True, timeout=5) if result.returncode == 0 else None
-                    restart_ok = check is not None and check.returncode == 0
-                except (OSError, subprocess.TimeoutExpired):
-                    app.logger.exception('季节配置已保存，但账号服务重载出错')
-                app.logger.info('管理员修改季节排期 action=%s selected=%s backup=%s reload_ok=False restart_ok=%s reload_error=%s', params['action'], params['selected'], backup.name, restart_ok, reload_error)
-                if restart_ok:
-                    flash('热重载校验未通过，已重启账号服务并加载新季节。', 'success')
+                    fd, temp = tempfile.mkstemp(prefix='.season-rollback-', dir=path.parent)
+                    try:
+                        os.fchmod(fd, path.stat().st_mode & 0o777)
+                        with os.fdopen(fd, 'w', encoding='utf-8') as output:
+                            output.write(text)
+                            output.flush()
+                            os.fsync(output.fileno())
+                        os.replace(temp, path)
+                    finally:
+                        if os.path.exists(temp):
+                            os.unlink(temp)
+                    official_call('event-reload', {}, timeout=15)
+                    restored = True
+                except (OSError, RuntimeError):
+                    app.logger.exception('季节配置重载失败，回滚配置也失败')
+                app.logger.info('管理员修改季节排期 action=%s selected=%s backup=%s reload_ok=False rollback=%s reload_error=%s', params['action'], params['selected'], backup.name, restored, reload_error)
+                if restored:
+                    flash('事件引擎未接受新配置，已回滚到保存前内容并重新加载；请检查事件日志。', 'error')
                 else:
-                    flash('配置已保存并备份，但热重载和账号服务重启均失败，客户端仍使用旧季节。', 'error')
+                    flash('事件引擎未接受新配置，回滚也失败，请人工检查 season.yaml 与事件日志。', 'error')
         except (OSError, ValueError) as exc:
             app.logger.error('季节配置保存失败: %s', type(exc).__name__)
             flash('季节配置保存失败，请检查配置及权限。', 'error')
@@ -3981,6 +3986,7 @@ def create_app(config=None):
         if selected_range not in ranges:
             abort(400)
         player = request.args.get('player', '').strip()[:128]
+        keyword = request.args.get('q', '').strip()[:120]
         try:
             page = max(1, int(request.args.get('page', '1')))
         except ValueError:
@@ -4006,6 +4012,10 @@ def create_app(config=None):
                 if player:
                     where += ' AND (sender_id=? OR recipient_id=?)'
                     params.extend((player, player))
+                if keyword:
+                    escaped = keyword.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+                    where += " AND message LIKE ? ESCAPE '\\'"
+                    params.append(f'%{escaped}%')
                 filtered_total = archive.execute(f'SELECT COUNT(*) FROM chat_archive {where}', params).fetchone()[0]
                 pages = max(1, math.ceil(filtered_total / 50))
                 page = min(page, pages)
@@ -4027,8 +4037,9 @@ def create_app(config=None):
                 if 'no such table' not in str(error).lower():
                     app.logger.warn('chat archive read failed: %s', error)
         return render_template('chat_messages.html', messages=rows, selected_range=selected_range,
-                               player=player, page=page, pages=pages, filtered_total=filtered_total,
-                               count_in_range=count_in_range, total=total, latest_sent_at=latest_sent_at)
+                               player=player, keyword=keyword, page=page, pages=pages,
+                               filtered_total=filtered_total, count_in_range=count_in_range,
+                               total=total, latest_sent_at=latest_sent_at)
 
     @app.get('/admin/chat-moderation')
     @login_required

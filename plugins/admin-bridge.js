@@ -6,10 +6,11 @@ const crypto = require('node:crypto');
 const secretFile = process.env.ADMIN_BRIDGE_SECRET_FILE || '/opt/xysky/data/server/admin_bridge.json';
 const chatArchiveFile = process.env.CHAT_ARCHIVE_DB || '/opt/xysky-admin/state/chat_archive.db';
 const moderationTermsFile = process.env.MODERATION_TERMS_FILE || '/opt/xysky-admin/moderation_terms.json';
+const SYSTEM_BROADCAST_USER_ID = process.env.SYSTEM_BROADCAST_USER_ID || '00000000-0000-0000-0000-000000000001';
 let ChatDatabaseSync = null;
 try { ({ DatabaseSync: ChatDatabaseSync } = require('node:sqlite')); } catch {}
 const files = new Set(['motd.json', 'build_version.json', 'shop.json', 'generic_shops.json', 'currency_defs.json', 'event_currency_defs.json', 'quest_defs.json', 'buff_defs.json', 'consumable_defs.json', 'relationship_abilities.json', 'pickup_definitions.json', 'pickup_emitters.generated.json', 'pickup_emitter_overrides.json', 'reward_rotation_defs.json', 'vote_groups.json', 'wax_yield.json']);
-const writes = new Set(['username', 'currency', 'unlock', 'consumable', 'buff', 'outfit-save', 'collectible-set', 'wing-set', 'userdata-save', 'friend-operation', 'social-comments', 'social-state', 'progress-operation', 'unlock-batch', 'session-revoke-all', 'magic-send', 'message-send', 'message-broadcast', 'message-update', 'message-delete', 'infraction-create', 'infraction-revoke', 'quest-update', 'daily-config', 'daily-refresh', 'event-write', 'event-reload', 'static-write', 'ws-send', 'ws-broadcast', 'height-set', 'grant-currency-all', 'grant-spells-all']);
+const writes = new Set(['username', 'currency', 'unlock', 'consumable', 'buff', 'outfit-save', 'collectible-set', 'wing-set', 'userdata-save', 'friend-operation', 'social-comments', 'social-state', 'progress-operation', 'unlock-batch', 'session-revoke-all', 'magic-send', 'message-send', 'message-broadcast', 'message-update', 'message-delete', 'infraction-create', 'infraction-revoke', 'quest-update', 'quest-reset', 'quest-collect', 'quest-expire', 'quest-fail-dailies', 'player-tasks-reset', 'player-tasks-expire', 'season-progress', 'daily-config', 'daily-refresh', 'event-write', 'event-reload', 'static-write', 'ws-send', 'ws-broadcast', 'system-send', 'system-broadcast', 'height-set', 'grant-currency-all', 'grant-spells-all']);
 
 function string(value, name, max = 256, optional = false) {
   if (optional && (value === undefined || value === null || value === '')) return '';
@@ -92,6 +93,17 @@ function readModerationTerms() {
   const rows = Array.isArray(data) ? data : (Array.isArray(data.terms) ? data.terms : []);
   return rows.filter(row => row && typeof row.term === 'string' && row.term.trim()
     && ['P0', 'P1', 'P2'].includes(row.severity));
+}
+
+function decorateQuest(row) {
+  if (!row) return row;
+  const out = { ...row };
+  let stats = {};
+  try { stats = row.stats ? JSON.parse(row.stats) : {}; } catch {}
+  out.statsParsed = stats;
+  const requirements = Array.isArray(stats.completion_requirements) ? stats.completion_requirements : [];
+  out.completion = requirements.map(r => `${r.stat_type}=${r.value}`).join(', ');
+  return out;
 }
 
 module.exports = {
@@ -441,20 +453,98 @@ module.exports = {
         return b.userId ? db.socialFeedRepository.getUserFeeds(await userExists(uid(b)), type, name, Date.now()) : db.socialFeedRepository.getCuratedFeeds(type, name, Date.now(), limit);
       },
       'social-comments': async b => { const id = string(b.socialFeedId, '动态 ID', 160); await db.socialFeedRepository.updateFeedCommentsEnabled(id, boolean(b.enabled, '评论开关')); return db.socialFeedRepository.getFeedsByIds([id]); },
-      quests: async b => db.questRepository.getPlayerQuests(await userExists(uid(b)), pagination(b).limit),
+      quests: async b => { const id = await userExists(uid(b)); const rows = await db.questRepository.getPlayerQuests(id, pagination(b).limit); return rows.map(decorateQuest); },
+      'quest-detail': async b => { const id = await userExists(uid(b)); const quest = string(b.questId, '任务实例 ID', 128); const row = await db.questRepository.getQuest(quest, id); if (!row) throw new Error('任务不存在'); return decorateQuest(row); },
+      'quest-completions': async b => { const id = await userExists(uid(b)); const names = b.names === undefined ? [] : list(b.names, '任务名').map(value => string(value, '任务名', 128)); return { rows: await db.questRepository.getQuestCompletionSummaries(id, names, string(b.todayDate ?? '', '日期', 16, true)) }; },
+      'quest-reset': async b => { const id = await userExists(uid(b)); const quest = string(b.questId, '任务实例 ID', 128); const status = string(b.status, '状态', 32); const current = await db.questRepository.getQuest(quest, id); if (!current) throw new Error('任务不存在'); await db.questRepository.updateQuestStatus(quest, id, status); return decorateQuest(await db.questRepository.getQuest(quest, id)); },
+      'quest-collect': async b => { const id = await userExists(uid(b)); const quest = string(b.questId, '任务实例 ID', 128); const current = await db.questRepository.getQuest(quest, id); if (!current) throw new Error('任务不存在'); await db.questRepository.markQuestCollected(quest, id, b.userData === undefined ? {} : object(b.userData, '任务数据')); return decorateQuest(await db.questRepository.getQuest(quest, id)); },
+      'quest-expire': async b => { const id = await userExists(uid(b)); await db.questRepository.expireActiveQuests(id, integer(b.nowSec ?? 0, '时间戳')); return { userId: id, expired: true }; },
+      'quest-fail-dailies': async b => { const id = await userExists(uid(b)); const lineup = b.lineup === undefined ? [] : list(b.lineup, '阵容').map(value => string(value, '任务名', 128)); await db.questRepository.failDailiesNotInLineup(id, lineup); return { userId: id, lineup: lineup.length }; },
+      'player-tasks-reset': async b => {
+        const id = await userExists(uid(b));
+        const rows = await db.questRepository.getPlayerQuests(id, 200);
+        const active = rows.filter(row => row.status === 'active');
+        for (const row of active) await db.questRepository.updateQuestStatus(row.quest_id, id, 'failed');
+        return { userId: id, reset: active.length, total: rows.length };
+      },
+      'player-tasks-expire': async b => {
+        const id = await userExists(uid(b));
+        const before = await db.questRepository.getPlayerQuests(id, 200);
+        await db.questRepository.expireActiveQuests(id, integer(b.nowSec ?? 0, '时间戳'));
+        const after = await db.questRepository.getPlayerQuests(id, 200);
+        const expired = before.filter(row => row.status === 'active').length - after.filter(row => row.status === 'active').length;
+        return { userId: id, expired: Math.max(0, expired) };
+      },
       'quest-update': async b => {
         const id = await userExists(uid(b)); const quest = string(b.questId, '任务 ID', 128); const current = await db.questRepository.getQuest(quest, id); if (!current) throw new Error('任务不存在');
         if (b.progress !== undefined) await db.questRepository.updateQuestProgressFull(quest, id, integer(b.progress, '进度'), string(b.status, '状态', 64), object(b.userData ?? {}, '任务数据'));
         else await db.questRepository.updateQuestState(quest, id, string(b.status, '状态', 64), object(b.userData ?? {}, '任务数据'));
-        return db.questRepository.getQuest(quest, id);
+        return decorateQuest(await db.questRepository.getQuest(quest, id));
       },
       daily: async () => ({ config: await api.dailyQuest.getConfig(), schedule: await api.dailyQuest.getSchedule(), dates: await api.dailyQuest.getBeijingDateStrings() }),
+      'daily-schedule': async () => {
+        const schedule = await api.dailyQuest.getSchedule();
+        const dates = await api.dailyQuest.getBeijingDateStrings();
+        const raw = (schedule && schedule.quest_schedule) || [];
+        const defs = api.staticData.getQuestDefs();
+        const rows = Array.isArray(defs) ? defs : (defs && defs.get_quest_defs) || [];
+        const infoById = {};
+        for (const def of rows) {
+          if (!def || !def.id) continue;
+          const stats = Array.isArray(def.completion_stats_types) ? def.completion_stats_types : [];
+          const values = Array.isArray(def.completion_stats_values) ? def.completion_stats_values : [];
+          infoById[def.id] = { category: def.category || '', landmark: def.landmark || '', completion: stats.map((s, i) => `${s}=${values[i] ?? '?'}`).join(', ') };
+        }
+        return { todayStr: dates && dates.todayStr, tomorrowStr: dates && dates.tomorrowStr, rows: raw.map(item => ({ quest_id: item.quest_id, ...(infoById[item.quest_id] || {}), epoch: item.epoch })) };
+      },
+      'daily-stats': async () => {
+        const schedule = await api.dailyQuest.getSchedule();
+        const raw = (schedule && schedule.quest_schedule) || [];
+        const names = [...new Set(raw.map(item => String(item.quest_id)))];
+        if (!names.length) return { rows: [] };
+        const placeholders = names.map(() => '?').join(',');
+        const grouped = await api.database.prepare(`SELECT quest_name, status, COUNT(*) AS c FROM quests WHERE quest_name IN (${placeholders}) GROUP BY quest_name, status`).all(...names);
+        const byName = {};
+        for (const row of grouped) {
+          const name = String(row.quest_name);
+          byName[name] = byName[name] || {};
+          byName[name][String(row.status)] = Number(row.c);
+        }
+        return { rows: names.map(name => ({ quest_id: name, active: byName[name]?.active || 0, completed: byName[name]?.completed || 0, claimed: byName[name]?.claimed || 0, failed: byName[name]?.failed || 0 })) };
+      },
       'daily-config': async b => { await api.dailyQuest.setConfig(object(b.config, '每日配置')); return api.dailyQuest.getConfig(); },
       'daily-refresh': async () => { await api.dailyQuest.refreshDailyQuestConfig(); await api.dailyQuest.materializeLineup(); return api.dailyQuest.getSchedule(); },
       event: async () => ({ meta: await api.eventEngine.meta(), schedule: await api.eventEngine.getSchedule(Date.now()), doc: await api.eventEngine.readDoc() }),
+      'event-schedule-at': async b => { const at = integer(b.at ?? Date.now(), '毫秒时间戳'); return { serverTime: at, schedule: await api.eventEngine.getSchedule(at) }; },
+      'event-preview-schedule': async b => {
+        const at = integer(b.at ?? Date.now(), '毫秒时间戳');
+        const schedule = await api.eventEngine.getSchedule(at);
+        const source = (schedule && schedule.event_schedule) || {};
+        const baseTime = Number(source.base_time || 0);
+        const events = Array.isArray(source.events) ? source.events : [];
+        const normalizeStart = value => {
+          const raw = Number(value);
+          if (!Number.isFinite(raw)) return null;
+          if (raw >= 100000000000) return Math.trunc(raw);
+          if (raw >= 1000000000) return Math.trunc(raw * 1000);
+          return Math.trunc((baseTime + raw) * 1000);
+        };
+        return {
+          at,
+          validUntil: Number(source.valid_until || 0),
+          events: events.map(event => {
+            const starts = (Array.isArray(event.when) ? event.when : []).map(normalizeStart).filter(value => value !== null);
+            const duration = Number(event.duration || 0);
+            const active = starts.some(start => start <= at && (duration >= 99999999 || at < start + duration * 60000));
+            const upcoming = !active && starts.some(start => start > at);
+            return { name: String(event.name || ''), duration, starts, status: active ? 'active' : (upcoming ? 'upcoming' : 'ended') };
+          }),
+        };
+      },
       'event-preview': async b => ({ validation: await api.eventEngine.validateDoc(object(b.doc, '活动文档')), preview: await api.eventEngine.previewDoc(b.doc, integer(b.at ?? Date.now(), '预览毫秒')) }),
-      'event-write': async b => { const doc = object(b.doc, '活动文档'); const validation = await api.eventEngine.validateDoc(doc); if (validation === false || validation?.valid === false || validation?.ok === false || (validation?.errors?.length)) throw new Error('活动文档未通过校验'); await api.eventEngine.writeDoc(doc); await api.eventEngine.reload(); return { validation: validation ?? null, meta: await api.eventEngine.meta() }; },
+      'event-write': async b => { throw new Error('多文件事件配置不支持整份保存，请直接编辑各 events/*.yml 文件后 reload'); },
       'event-reload': async () => { await api.eventEngine.reload(); return api.eventEngine.meta(); },
+      'season-progress': async b => { const id = await userExists(uid(b)); const seasonId = string(b.seasonId, '季节 ID', 64); await db.seasonRepository.completeSeasonProgress(id, seasonId); return { userId: id, seasonId, completed: true }; },
       'static-read': async b => { const filename = string(b.filename, '文件', 128); if (!files.has(filename)) throw new Error('文件不在白名单'); return { filename, data: await api.staticData.loadDataFile(filename) }; },
       'static-write': async b => {
         const filename = string(b.filename, '文件', 128); if (!files.has(filename)) throw new Error('文件不在白名单'); if (b.data === undefined || b.data === null || typeof b.data !== 'object') throw new Error('文件数据必须为 JSON 对象或数组');
@@ -571,6 +661,23 @@ module.exports = {
       },
       'ws-send': async b => { const id = await userExists(uid(b)); const sent = api.ws.sendToUser(id, object(b.message, '通知')); if (!sent) throw new Error('玩家不在线或发送失败'); return { delivered: true, userId: id }; },
       'ws-broadcast': async b => { const ids = api.ws.getOnlineUserIds(); if (!ids.length) throw new Error('没有在线玩家，未发送'); const sent = api.ws.broadcast(object(b.message, '通知'), string(b.excludeUserId, '排除玩家', 128, true) || undefined); return { delivered: sent, online: ids.length }; },
+      'system-broadcast': async b => {
+        const text = string(b.message ?? b.msg ?? b.text, '广播内容', 2000);
+        if (!await db.userRepository.getUser(SYSTEM_BROADCAST_USER_ID)) throw new Error('系统公告账号不存在，请先停机创建');
+        const ids = api.ws.getOnlineUserIds();
+        if (!ids.length) throw new Error('没有在线玩家，未发送');
+        const sent = api.ws.sendChat(SYSTEM_BROADCAST_USER_ID, { msg: text, lvl: 'Unknown', ch: 'general', recordable: false });
+        if (!sent) throw new Error('广播未送达');
+        return { delivered: sent, online: ids.length, senderId: SYSTEM_BROADCAST_USER_ID };
+      },
+      'system-send': async b => {
+        const text = string(b.message ?? b.msg ?? b.text, '通知内容', 2000);
+        const targetId = await userExists(string(b.userId, '玩家 ID', 128));
+        if (!await db.userRepository.getUser(SYSTEM_BROADCAST_USER_ID)) throw new Error('系统公告账号不存在，请先停机创建');
+        const sent = api.ws.sendChat(SYSTEM_BROADCAST_USER_ID, { msg: text, lvl: 'Unknown', ch: 'general', toUserId: targetId, recordable: false });
+        if (!sent) throw new Error('玩家不在线或发送失败');
+        return { delivered: true, userId: targetId, senderId: SYSTEM_BROADCAST_USER_ID };
+      },
     };
     api.route('POST /plugin/admin-bridge/:action', async (req, res) => {
       if (!authorize(req)) return res.status(401).json({ ok: false, error: 'unauthorized' });

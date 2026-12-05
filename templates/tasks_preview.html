@@ -1,0 +1,66 @@
+{% extends 'base.html' %}
+{% block title %}活动预览{% endblock %}
+{% block content %}
+<div class="page-stack module-page">
+  <section class="page-intro">
+    <div>
+      <p class="eyebrow">EVENT PREVIEW</p>
+      <h1>活动预览</h1>
+      <p class="page-intro__description">查看指定北京时间下，游戏实际会启用哪些活动。这里只读，不修改活动配置。</p>
+    </div>
+  </section>
+
+  {% if error %}<p class="flash flash--error">读取活动安排失败：{{ error }}</p>{% endif %}
+
+  <section class="panel module-toolbar">
+    <form method="get" action="{{ url_for('tasks_preview') }}" class="module-query">
+      <div class="field">
+        <label for="preview-at">查看时间</label>
+        <input id="preview-at" name="at" type="datetime-local" value="{{ selected_at }}" step="60" required>
+        <small>北京时间（UTC+8）。默认是现在；选择未来时间可检查活动是否按计划生效。</small>
+      </div>
+      <button class="button button--primary" type="submit">查看这个时间点</button>
+    </form>
+  </section>
+
+  <section class="module-cards">
+    <article class="module-card"><span>查看时间</span><strong>{{ selected_text }}</strong><small>北京时间</small></article>
+    <article class="module-card"><span>正在生效</span><strong>{{ active_count }}</strong><small>活动</small></article>
+    <article class="module-card"><span>即将开始</span><strong>{{ upcoming_count }}</strong><small>活动</small></article>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header">
+      <div><p class="section-kicker">ACTIVE EVENTS</p><h2>这个时间点正在生效</h2>
+        <p class="panel__subtitle">这些活动会被游戏当前排期判定为开启。</p></div>
+    </div>
+    <div class="monitor-table-wrap">
+      <table class="monitor-table">
+        <thead><tr><th>活动名称</th><th>开始时间</th><th>持续时间</th></tr></thead>
+        <tbody>
+          {% for row in active_rows %}<tr><td>{{ row.name }}</td><td>{{ row.start }}</td><td>{{ row.duration }}</td></tr>
+          {% else %}<tr><td colspan="3" class="monitor-empty">这个时间点没有正在生效的活动</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header">
+      <div><p class="section-kicker">UPCOMING EVENTS</p><h2>之后即将开始</h2>
+        <p class="panel__subtitle">这些活动已经排入官方日程，但开始时间晚于你选择的时间。</p></div>
+    </div>
+    <div class="monitor-table-wrap">
+      <table class="monitor-table">
+        <thead><tr><th>活动名称</th><th>开始时间</th><th>持续时间</th></tr></thead>
+        <tbody>
+          {% for row in upcoming_rows %}<tr><td>{{ row.name }}</td><td>{{ row.start }}</td><td>{{ row.duration }}</td></tr>
+          {% else %}<tr><td colspan="3" class="monitor-empty">没有找到即将开始的活动</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <p class="module-note">活动配置是多个 YAML 文件，不能在这里直接保存整份 JSON。需要修改排期时，请编辑对应的 events/*.yml 文件，然后回到活动日程页执行“重新加载活动配置”。</p>
+</div>
+{% endblock %}

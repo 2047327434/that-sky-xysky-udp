@@ -2,6 +2,34 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
+## [2.8.0] - 2026-12-06
+
+### Added
+
+- `plugins/account-link.js`: game-side Huawei account binding on `POST /account/link_external`, a route the upstream server does not implement. Validates the player session through `sessionRepository`, verifies the Huawei `id_token` against JWKS (RS256, `iss`, `aud`, `exp`), rejects conflicting binds, and writes through `userBindRepository`.
+- Bridge actions for daily quest operations: `daily-stats`, `daily-schedule`, `player-tasks-reset`, `player-tasks-expire`, `quest-detail`, `quest-completions`, `quest-reset`, `quest-collect`, `quest-expire`, `quest-fail-dailies`.
+- Bridge actions for event operations: `event-schedule-at`, `event-preview-schedule`, plus `season-progress`.
+- Chat archive keyword search on `/admin/chat-messages` (`q`), with escaping for `\`, `%` and `_` and keyword preservation across pages.
+- `docs/huawei-login-zh.md` covering official Huawei login flows, the binding contract, validation chain and troubleshooting.
+
+### Changed
+
+- Daily quest page shows the current lineup with per-task active/completed/claimed/failed counts and a regenerate button.
+- Quest progress page shows quest names, type, status, completion requirements and expiry, and exposes one-click reset/expire buttons instead of raw forms.
+- Event schedule and event preview pages became operational views: choose a Beijing time and read active / upcoming / ended events.
+- Season schedule now follows the upstream format: `anchors` with `anchor` + `offset` + `duration` in minutes, every `season_apXX` collection stays enabled, and saving only touches the target season's anchor, main window and shop event.
+- Season save reloads the event engine and rolls the file back when the engine rejects the result, instead of restarting the account service.
+
+### Fixed
+
+- Operation results no longer stay on every page: the result panel consumes the session value once.
+- Season reload verification compares `anchor`/`offset`/`duration` snapshots instead of requiring `at`.
+- `event-write` now fails with an explicit message, since multi-file event config cannot be saved as one document.
+
+### Removed
+
+- The `season_finalize` response rewrite experiment, which made clients reject requests as illegal.
+
 ## [2.7.0] - 2026-12-05
 
 ### Added

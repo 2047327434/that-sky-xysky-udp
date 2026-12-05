@@ -41,10 +41,11 @@
     </details>
     {% endfor %}
   </div>
-  {% if session.get('ops_result') %}
-  <div class="ops-result ops-result--{{ 'ok' if session['ops_result'].ok else 'error' }}">
-    <strong>{{ session['ops_result'].label }}：{{ '成功' if session['ops_result'].ok else '失败' }}</strong>
-    <pre>{{ (session['ops_result'].data if session['ops_result'].ok else session['ops_result'].error)|tojson(indent=2) }}</pre>
+  {% set ops_result = session.pop('ops_result', None) %}
+  {% if ops_result %}
+  <div class="ops-result ops-result--{{ 'ok' if ops_result.ok else 'error' }}">
+    <strong>{{ ops_result.label }}：{{ '成功' if ops_result.ok else '失败' }}</strong>
+    <pre>{{ (ops_result.data if ops_result.ok else ops_result.error)|tojson(indent=2) }}</pre>
   </div>
   {% endif %}
 </section>

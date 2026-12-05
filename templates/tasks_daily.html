@@ -8,6 +8,10 @@
       <h1>每日任务</h1>
       <p class="page-intro__description">直接选择今天和明天的难度与任务，不再手写配置 JSON。时间按北京时间计算。</p>
     </div>
+    <form method="post" action="{{ url_for('tasks_daily_refresh') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="button button--primary" type="submit" onclick="return confirm('确定要重新生成今日每日任务阵容吗？')">重新生成今日阵容</button>
+    </form>
   </section>
 
   {% if error %}<p class="flash flash--error">{{ error }}</p>{% endif %}
@@ -19,6 +23,34 @@
     <article class="module-card"><span>今天自定义任务</span><strong>{{ today_quests|length }}</strong><small>已启用</small></article>
     <article class="module-card"><span>明天自定义任务</span><strong>{{ tomorrow_quests|length }}</strong><small>已启用</small></article>
   </section>
+
+  {% if lineup_rows %}
+  <section class="panel">
+    <div class="panel__header">
+      <div><p class="section-kicker">CURRENT LINEUP</p><h2>当前任务阵容与完成率</h2>
+        <p class="panel__subtitle">实际生效的任务及完成情况；任务名来自任务定义。</p></div>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>任务</th><th>地点</th><th>完成条件</th><th>进行中</th><th>已完成</th><th>已领取</th><th>已失败</th></tr></thead>
+        <tbody>
+          {% for row in lineup_rows %}
+          {% set stat = stats_rows|selectattr('quest_id', 'equalto', row.quest_id)|first %}
+          <tr>
+            <td>{{ row.quest_id }}</td>
+            <td>{{ row.landmark or '—' }}</td>
+            <td>{{ row.completion or '—' }}</td>
+            <td>{{ (stat.active if stat else 0) }}</td>
+            <td>{{ (stat.completed if stat else 0) }}</td>
+            <td>{{ (stat.claimed if stat else 0) }}</td>
+            <td>{{ (stat.failed if stat else 0) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
 
   <section class="panel">
     <div class="panel__header">

@@ -1,0 +1,61 @@
+{% extends 'base.html' %}
+{% block title %}活动日程{% endblock %}
+{% block content %}
+<div class="page-stack module-page">
+  <section class="page-intro">
+    <div>
+      <p class="eyebrow">EVENT SCHEDULE</p>
+      <h1>活动日程</h1>
+      <p class="page-intro__description">查看活动引擎在指定北京时间下的实际状态。这里用于日常巡检；需要检查其他时间请使用上方时间选择。</p>
+    </div>
+    <form method="post" action="{{ url_for('official_operation', action='event-reload') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
+      <button class="button button--outline" type="submit">重新加载活动配置</button>
+    </form>
+  </section>
+
+  {% if error %}<p class="flash flash--error">读取活动安排失败：{{ error }}</p>{% endif %}
+
+  <section class="panel module-toolbar">
+    <form method="get" action="{{ url_for('tasks_events') }}" class="module-query">
+      <div class="field">
+        <label for="schedule-at">查看时间</label>
+        <input id="schedule-at" name="at" type="datetime-local" value="{{ selected_at }}" step="60" required>
+        <small>北京时间（UTC+8）。默认是现在；选择未来时间可以提前检查排期。</small>
+      </div>
+      <button class="button button--primary" type="submit">刷新日程</button>
+    </form>
+  </section>
+
+  <section class="module-cards">
+    <article class="module-card"><span>查看时间</span><strong>{{ selected_text }}</strong><small>北京时间</small></article>
+    <article class="module-card"><span>正在生效</span><strong>{{ active_count }}</strong><small>活动</small></article>
+    <article class="module-card"><span>即将开始</span><strong>{{ upcoming_count }}</strong><small>活动</small></article>
+    <article class="module-card"><span>已结束</span><strong>{{ ended_count }}</strong><small>历史排期</small></article>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">ACTIVE</p><h2>正在生效</h2><p class="panel__subtitle">当前时间点客户端会使用的活动。</p></div></div>
+    <div class="monitor-table-wrap"><table class="monitor-table"><thead><tr><th>活动名称</th><th>开始时间</th><th>持续时间</th></tr></thead><tbody>
+      {% for row in active_rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="3" class="monitor-empty">没有正在生效的活动</td></tr>{% endfor %}
+    </tbody></table></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">UPCOMING</p><h2>即将开始</h2><p class="panel__subtitle">已排入活动引擎、但开始时间晚于所选时间的活动。</p></div></div>
+    <div class="monitor-table-wrap"><table class="monitor-table"><thead><tr><th>活动名称</th><th>开始时间</th><th>持续时间</th></tr></thead><tbody>
+      {% for row in upcoming_rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="3" class="monitor-empty">没有即将开始的活动</td></tr>{% endfor %}
+    </tbody></table></div>
+  </section>
+
+  <details class="panel panel-disclosure">
+    <summary>查看已结束活动（最多显示 100 条）</summary>
+    <div class="monitor-table-wrap"><table class="monitor-table"><thead><tr><th>活动名称</th><th>开始时间</th><th>持续时间</th></tr></thead><tbody>
+      {% for row in ended_rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="3" class="monitor-empty">没有已结束活动</td></tr>{% endfor %}
+    </tbody></table></div>
+  </details>
+
+  <p class="module-note">修改活动配置请到服务器上的 events/*.yml 文件进行结构化编辑，然后点击“重新加载活动配置”。本页只负责查看实际生效结果，不直接修改排期。</p>
+</div>
+{% endblock %}

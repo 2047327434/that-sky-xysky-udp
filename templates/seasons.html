@@ -12,7 +12,7 @@
     <div>
       <p class="eyebrow">SEASON SCHEDULE</p>
       <h1 id="page-title">季节排期</h1>
-      <p class="page-intro__description">直接维护 season.yaml 的季节窗口、任务集合与商店事件，保存后优先热重载事件引擎，失败才重启账号服务。</p>
+      <p class="page-intro__description">按 season.yaml 的官方写法维护季节窗口：锚点 + 偏移 + 分钟时长；保存后由事件引擎重载，未通过则回滚。</p>
     </div>
     <a class="button button--outline" href="#season-editor">调整排期</a>
   </section>
@@ -88,7 +88,7 @@
           <button class="button button--quiet button--compact" type="button" data-days="30">30 天</button>
           <button class="button button--quiet button--compact" type="button" data-days="70">70 天</button>
         </div>
-        <p class="panel__subtitle settings-form__note">保存会同时切换到该季节的任务集合，并结束与其重叠的其他季节窗口。先预览差异；保存后优先热重载，失败才重启账号服务。</p>
+        <p class="panel__subtitle settings-form__note">保存只写入该季节的锚点、主事件窗口和商店事件，不改动其他季节与任务集合。先预览差异；保存后由事件引擎重载，未通过会自动回滚。</p>
         <button class="button button--primary" type="submit">预览排期</button>
       </form>
       {% if scheduled_items %}
@@ -104,7 +104,7 @@
               {% endfor %}
             </select>
           </div>
-          <p class="panel__subtitle settings-form__note">清空会关闭该季节主事件、其商店事件及对应任务集合。</p>
+          <p class="panel__subtitle settings-form__note">清空会缩短该季节主事件与其商店事件的时长，使其在当前时刻结束；任务集合开关不变。</p>
           <button class="button button--outline" type="submit">预览清空</button>
         </form>
       </details>
