@@ -48,6 +48,7 @@ Skyline Admin Console 将玩家运营、活动排期、社交审核、消息通�
 - [配置参考](#配置参考)
 - [桥接层使用](#桥接层使用)
 - [Admin Bridge API](#admin-bridge-api)
+- [2.9.0 发布说明](docs/release-2.9.0-zh.md)
 - [2.8.0 发布说明](docs/release-2.8.0-zh.md)
 - [2.5.0 发布说明](docs/release-2.5.0-zh.md)
 - [2.4.0 发布说明](docs/release-2.4.0-zh.md)

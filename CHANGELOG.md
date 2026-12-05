@@ -2,7 +2,7 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
-## [Unreleased]
+## [2.9.0] - 2026-12-06
 
 ### Added
 

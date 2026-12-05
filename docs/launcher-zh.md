@@ -74,6 +74,8 @@ Admin
 
 code 一次性，使用后立即失效；过期 120 秒。
 
+> 只有第一次请求会拿到 JSON。若客户端或 WebView 自动跟随 302，那次自动请求就会消耗 code 并拿到 JSON；壳里拦截跳转后再自己拉取也同样只能取一次。测试脚本如果“先让 urllib 跟随、再手动 GET”，会看到 400，这是预期行为。
+
 ## 数据表（`ADMIN_STATE_DB`）
 
 ```sql
@@ -164,6 +166,21 @@ Launcher ← 便于脚本与自测
 | 解析响应 | 必须从 JSON 取到 `id`，`token` 取不到时回退 `signature`，另取 `alias` |
 
 壳里 `WebLogin` 的判定逻辑是：拦截跳转到 redirect URL 后，自己用 HTTP 拉一次该地址，把响应体当 JSON 解析；`id` 为空即判定登录失败。所以返回必须是 JSON，不能是 HTML 页面。
+
+## 部署要求
+
+启动器壳里的登录 URL 写死 `https://`，所以后台必须能通过 HTTPS 访问：
+
+```nginx
+location /launcher/ {
+    proxy_pass https://127.0.0.1:8443;
+    proxy_ssl_verify off;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto https;
+}
+```
+
+同时 `/admin/`、`/static/` 也要能到后台。游戏流量（`/account/*`、WebSocket）仍走原入口，不受影响。
 
 ## 验证步骤
 
