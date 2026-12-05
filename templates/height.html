@@ -22,7 +22,7 @@
   </section>
 
   <section class="panel">
-    <div class="panel__header"><div><p class="section-kicker">HEIGHT PRESET</p><h2>选择身高号数</h2><p class="panel__subtitle">选中后提交，保存到官方玩家外观数据；其他外观字段保持不变。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">HEIGHT PRESET</p><h2>选择身高号数</h2><p class="panel__subtitle">选中后提交即保存；其他外观字段保持不变。</p></div></div>
     <form method="post" action="{{ url_for('player_height_save') }}" class="settings-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="player" value="{{ player }}">

@@ -41,7 +41,7 @@
   </section>
 
   <section class="panel">
-    <div class="panel__header"><div><p class="section-kicker">CREATE PUNISHMENT</p><h2>创建处罚</h2><p class="panel__subtitle">原因和处罚类型均为预置选项；时长按小时或天选择，提交后由官方 infractionRepository 写入。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">CREATE PUNISHMENT</p><h2>创建处罚</h2><p class="panel__subtitle">原因和处罚类型均为预置选项；时长按小时或天选择，提交后立即生效。</p></div></div>
     <form class="inline-fields filter-form" method="post" action="{{ url_for('create_infraction') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="field"><label for="infraction-player">玩家</label><input id="infraction-player" name="userId" list="infraction-player-list" placeholder="搜索玩家名或输入玩家 ID" autocomplete="off" required><datalist id="infraction-player-list">{% for player_id, label in ops_choices.players %}<option value="{{ player_id }}">{{ label }}</option>{% endfor %}</datalist></div>
@@ -53,7 +53,7 @@
   </section>
 
   <section class="panel">
-    <div class="panel__header"><div><p class="section-kicker">ACTIVE BANS</p><h2>封禁中账号 <span class="queue-count">{{ stats.activeBans }}</span></h2><p class="panel__subtitle">当前 {{ stats.uniqueBanUsers }} 个账号，共 {{ stats.activeBans }} 条生效封禁；解除操作通过官方接口撤销。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">ACTIVE BANS</p><h2>封禁中账号 <span class="queue-count">{{ stats.activeBans }}</span></h2><p class="panel__subtitle">当前 {{ stats.uniqueBanUsers }} 个账号，共 {{ stats.activeBans }} 条生效封禁；解除操作会撤销处罚并解除玩家登录限制。</p></div></div>
     {% for ban in active_bans %}
     <article class="moderation-card">
       <div class="moderation-card__heading">

@@ -19,7 +19,7 @@
     <article class="overview-kpi">
       <span class="overview-kpi__label">用户总数</span>
       <strong id="overview-users">{{ summary.user_count }}</strong>
-      <span class="overview-kpi__meta">官方用户 Repository</span>
+      <span class="overview-kpi__meta">已注册账号</span>
     </article>
     <article class="overview-kpi overview-kpi--green">
       <span class="overview-kpi__label">有效在线</span>
@@ -32,9 +32,9 @@
       <span class="overview-kpi__meta" id="overview-qwd-meta">健康 {{ qwd_healthy|default('—', true) }}/{{ qwd_nodes|default('—', true) }} · {{ qwd_rooms }} 房间</span>
     </article>
     <article class="overview-kpi {{ 'overview-kpi--alert' if not official_ok else '' }}" id="overview-official-card">
-      <span class="overview-kpi__label">官方桥接</span>
+      <span class="overview-kpi__label">账号服务</span>
       <strong id="overview-official">{{ '正常' if official_ok else '异常' }}</strong>
-      <span class="overview-kpi__meta">XYSky admin-bridge</span>
+      <span class="overview-kpi__meta">服务连接状态</span>
     </article>
   </section>
 

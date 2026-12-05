@@ -2,7 +2,7 @@
 {% block title %}统一发放{% endblock %}
 {% block content %}
 <div class="page-stack">
-  <section class="page-intro"><div><a class="back-link" href="{{ url_for('economy') }}">← 返回货币与奖励</a><h1>统一发放</h1><p class="page-intro__description">通过官方 currency / consumable Repository 为玩家增加货币与魔法。可选择只补发新注册玩家，或对全员发放。操作不可自动撤销，执行前请核对清单。</p></div></section>
+  <section class="page-intro"><div><a class="back-link" href="{{ url_for('economy') }}">← 返回货币与奖励</a><h1>统一发放</h1><p class="page-intro__description">为玩家增加货币与魔法。可选择只补发新注册玩家，或对全员发放。操作不可自动撤销，执行前请核对清单。</p></div></section>
 
   <section class="panel bulk-warning"><strong>执行前须知</strong><span>本次为“增加”发放，不会覆盖玩家现有余额；发放记录会写入后台状态文件，用于判断“新注册”范围。</span></section>
 
@@ -45,7 +45,7 @@
     </section>
 
     <section class="panel">
-      <div class="panel__header"><div><p class="section-kicker">SPELLS</p><h2>魔法清单（{{ spells|length }}）</h2><p class="panel__subtitle">官方 consumable_defs 中 category=spell 的条目，默认全选。</p></div><div class="field bulk-amount"><label for="amount-spell">每人数量</label><input id="amount-spell" type="number" name="amount_spell" min="1" max="1000" value="99" required></div></div>
+      <div class="panel__header"><div><p class="section-kicker">SPELLS</p><h2>魔法清单（{{ spells|length }}）</h2><p class="panel__subtitle">魔法类消耗品条目，默认全选。</p></div><div class="field bulk-amount"><label for="amount-spell">每人数量</label><input id="amount-spell" type="number" name="amount_spell" min="1" max="1000" value="99" required></div></div>
       <div class="bulk-checklist bulk-checklist--spells">
         {% for item in spells %}
         <label class="bulk-item"><input type="checkbox" name="spells" value="{{ item.id }}" checked><span><b>{{ item.name }}</b><small>{{ item.id }}</small></span></label>
@@ -66,9 +66,9 @@
     <dl class="module-cards">
       <article class="module-card"><span>发放范围</span><strong>{{ '仅新注册' if result.mode == 'new' else '全员' }}</strong><small>覆盖 {{ result.users }} 人</small></article>
       <article class="module-card"><span>货币类型</span><strong>{{ result.currency_fields }}</strong><small>每种 +{{ result.amount_currency }}</small></article>
-      <article class="module-card"><span>货币写入次数</span><strong>{{ result.currency_ops }}</strong><small>官方 Repository</small></article>
+      <article class="module-card"><span>货币写入次数</span><strong>{{ result.currency_ops }}</strong><small>实际写入</small></article>
       <article class="module-card"><span>魔法种类</span><strong>{{ result.spells }}</strong><small>每种 +{{ result.amount_spell }}</small></article>
-      <article class="module-card"><span>魔法写入次数</span><strong>{{ result.spell_ops }}</strong><small>官方 Repository</small></article>
+      <article class="module-card"><span>魔法写入次数</span><strong>{{ result.spell_ops }}</strong><small>实际写入</small></article>
     </dl>
   </section>
   {% endif %}

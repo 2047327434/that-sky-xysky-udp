@@ -1349,7 +1349,7 @@ def create_app(config=None):
             'qwd_rooms': len(rooms),
             'qwd_healthy': qwd.get('healthy'),
             'qwd_nodes': qwd.get('nodes'),
-            'online_source': '官方 WebSocket 在线连接',
+            'online_source': '实时在线',
             'monitor': snapshot,
         }
 
@@ -1844,7 +1844,7 @@ def create_app(config=None):
             flash(f'身高保存失败：{error}', 'error')
             return redirect(url_for('user_detail', user_id=user_id))
         app.logger.info('管理员通过官方接口更新玩家身高 user_id=%s height=%s', user_id, height)
-        flash('身高已通过官方接口保存；请重新登录游戏查看。', 'success')
+        flash('身高已保存；请重新登录游戏查看。', 'success')
         return redirect(url_for('user_detail', user_id=user_id))
 
     @app.post('/admin/user/<user_id>/scale')
@@ -1879,7 +1879,7 @@ def create_app(config=None):
             flash(f'体型保存失败：{error}', 'error')
             return redirect(url_for('user_detail', user_id=user_id))
         app.logger.info('管理员通过官方接口更新玩家体型 user_id=%s scale=%s', user_id, scale)
-        flash('体型值已通过官方接口保存；请重新登录游戏查看效果。', 'success')
+        flash('体型值已保存；请重新登录游戏查看效果。', 'success')
         return redirect(url_for('user_detail', user_id=user_id))
 
     @app.post('/admin/user/<user_id>/friend/<friend_id>')
@@ -1919,7 +1919,7 @@ def create_app(config=None):
         if len(user_id) > 128 or len(session_id) > 128:
             abort(404)
         if xysky_service_active():
-            flash('单会话失效目前没有官方仓库方法，需停机维护；可改用“失效全部会话”走官方接口。', 'error')
+            flash('单会话失效需要停机维护；可改用“失效全部会话”。', 'error')
             return redirect(url_for('user_detail', user_id=user_id))
         path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
         with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
@@ -2202,7 +2202,7 @@ def create_app(config=None):
                 abort(400)
             enabled = enabled_value == '1'
             if xysky_service_active():
-                flash('注册礼包使用自定义触发器和数据表，官方插件 API 未暴露这些表；请停机维护后修改。', 'error')
+                flash('注册礼包功能需要停机维护后修改。', 'error')
                 return redirect(url_for('items'))
             try:
                 candidates = unlock_candidates()
@@ -2241,7 +2241,7 @@ def create_app(config=None):
                 flash(f'装扮发放失败：{error}', 'error')
                 return redirect(url_for('items'))
             app.logger.info('管理员通过官方接口发放装扮 user_id=%s item=%s', user_id, item_name)
-            flash('装扮解锁已通过官方接口添加。', 'success')
+            flash('装扮解锁已添加。', 'success')
             return redirect(url_for('items'))
         query = request.args.get('search', '').strip()[:120]
         rows = [item for item in catalog if query and query.casefold() in (str(item.get('name', '')) + str(item.get('id', ''))).casefold()][:100]
@@ -2324,7 +2324,7 @@ def create_app(config=None):
             flash(f'装扮保存失败：{error}', 'error')
             return redirect(url_for('user_detail', user_id=user_id))
         app.logger.info('管理员通过官方接口更新玩家装扮 user_id=%s', user_id)
-        flash('装扮已通过官方接口保存；请重新登录确认。', 'success')
+        flash('装扮已保存；请重新登录确认。', 'success')
         return redirect(url_for('user_detail', user_id=user_id))
 
     @app.post('/admin/user/<user_id>/wings')
@@ -2354,7 +2354,7 @@ def create_app(config=None):
             flash(f'光翼保存失败：{error}', 'error')
             return redirect(url_for('user_detail', user_id=user_id))
         app.logger.info('管理员通过官方接口更新玩家光翼 user_id=%s current=%d', user_id, count)
-        flash(f'光翼数量已通过官方接口保存为 {count}。请重新登录查看。', 'success')
+        flash(f'光翼数量已保存为 {count}。请重新登录查看。', 'success')
         return redirect(url_for('user_detail', user_id=user_id))
 
     @app.post('/admin/user/<user_id>/currency')
@@ -2380,7 +2380,7 @@ def create_app(config=None):
             flash(f'货币保存失败：{error}', 'error')
             return redirect(url_for('user_detail', user_id=user_id))
         app.logger.info('管理员通过官方接口更新玩家货币 user_id=%s fields=%s', user_id, ','.join(changes))
-        flash('货币已通过官方接口保存。', 'success')
+        flash('货币已保存。', 'success')
         return redirect(url_for('user_detail', user_id=user_id))
 
     @app.post('/admin/user/<user_id>/ban')
@@ -2403,7 +2403,7 @@ def create_app(config=None):
             flash(f'登录限制保存失败：{error}', 'error')
             return redirect(url_for('user_detail', user_id=user_id))
         app.logger.info('管理员通过官方接口设置登录限制 user_id=%s duration_hours=%d', user_id, hours)
-        flash('登录限制已通过官方接口保存。', 'success')
+        flash('登录限制已保存。', 'success')
         return redirect(url_for('user_detail', user_id=user_id))
 
     @app.post('/admin/user/<user_id>/unban/<int:infraction_id>')
@@ -2418,7 +2418,7 @@ def create_app(config=None):
             flash(f'解除登录限制失败：{error}', 'error')
             return redirect(url_for('user_detail', user_id=user_id))
         app.logger.info('管理员通过官方接口解除登录限制 user_id=%s infraction_id=%d', user_id, infraction_id)
-        flash('登录限制已通过官方接口解除。', 'success')
+        flash('登录限制已解除。', 'success')
         return redirect(url_for('user_detail', user_id=user_id))
 
     magic_broadcast_signer = URLSafeTimedSerializer(app.secret_key, salt='xysky-magic-mail-preview')
@@ -2588,7 +2588,7 @@ def create_app(config=None):
                 flash(f'邮件发送失败：{error}', 'error')
                 return redirect(url_for('mail'))
             app.logger.info('管理员通过官方接口发送玩家邮件 user_id=%s', recipient)
-            flash('邮件已通过官方接口发送；游戏内展示仍需客户端确认。', 'success')
+            flash('邮件已发送；游戏内展示仍需客户端确认。', 'success')
             return redirect(url_for('mail'))
         messages = connection.execute(
             'SELECT message_id, to_user_id, subject, sent_at, seen_at, expires_at FROM messages '
@@ -2914,7 +2914,7 @@ def create_app(config=None):
             [row['username'] or '未命名', row['user_id'], f"v{row['client_version']}" if row['client_version'] else '—',
              row['level_id'] or '—', row['last_login'] or '—', '在线' if row['is_online'] else '离线'] for row in rows],
                  'links': [url_for('player_profile', user_id=row['user_id']) for row in rows]}
-        return module_page('玩家搜索', '只读查询玩家库；玩家业务写入全部走官方插件接口。',
+        return module_page('玩家搜索', '只读查询玩家库，支持按 ID 或名称搜索。',
                            cards=[{'label': '玩家总数', 'value': total, 'hint': '只读统计'},
                                   {'label': '当前页', 'value': f'{page_no} / {pages}', 'hint': f'每页 {PAGE_SIZE} 条'}],
                            table=table, query={'action': url_for('players_list'), 'fields': [{'name': 'search', 'label': '搜索玩家', 'value': search, 'type': 'search'}]},
@@ -2926,7 +2926,7 @@ def create_app(config=None):
         player = player_arg()
         if player:
             return redirect(url_for('player_profile', user_id=player))
-        return module_page('玩家资料', '输入玩家 ID 后打开官方资料聚合页。',
+        return module_page('玩家资料', '输入玩家 ID 后查看完整资料。',
                            query={'action': url_for('players_profile_entry'), 'fields': [{'name': 'player', 'label': '玩家 ID', 'value': ''}]})
 
     @app.get('/admin/players/<user_id>')
@@ -2947,9 +2947,9 @@ def create_app(config=None):
             ['烛光', currency.get('wax', '—')], ['季节蜡烛', currency.get('season_candle', '—')],
             ['升华蜡烛', currency.get('prestige', '—')],
         ]}
-        return module_page('玩家资料', '官方 userRepository / playerStatusRepository 聚合资料。',
+        return module_page('玩家资料', '查看玩家账号、在线状态与基础资料。',
                            cards=[{'label': '玩家', 'value': user.get('username') or '未命名', 'hint': user_id},
-                                  {'label': '在线', 'value': '在线' if status.get('is_online') else '离线', 'hint': '官方 player_status'}],
+                                  {'label': '在线', 'value': '在线' if status.get('is_online') else '离线', 'hint': '实时状态'}],
                            table=table, back=url_for('players_list'),
                            ops=['user', 'username', 'currency'], note=error)
 
@@ -3012,8 +3012,8 @@ def create_app(config=None):
         rows = (data or {}).get('rows', [])
         table = {'headers': ['玩家', 'ID', '所在地图', '在线标记'], 'rows': [
             [row.get('username') or '未命名', row.get('user_id'), (row.get('status') or {}).get('level_id') or '—', '在线'] for row in rows]}
-        return module_page('在线状态', '官方 WebSocket 在线连接列表。',
-                           cards=[{'label': '在线连接', 'value': (data or {}).get('count', 0), 'hint': '官方 api.ws'}],
+        return module_page('在线状态', '当前在线玩家列表。',
+                           cards=[{'label': '在线连接', 'value': (data or {}).get('count', 0), 'hint': '实时连接'}],
                            table=table if rows else None, note=error or (data or {}).get('source'))
 
     @app.get('/admin/players/items')
@@ -3047,11 +3047,11 @@ def create_app(config=None):
             {'label': f'消耗品（{len(choices["consumables"])}）', 'url': url_for('player_items', catalog='consumables', player=player, q=search), 'active': kind == 'consumables'},
             {'label': f'Buff（{len(choices["buffs"])}）', 'url': url_for('player_items', catalog='buffs', player=player, q=search), 'active': kind == 'buffs'},
         ]
-        return module_page('物品 / 消耗品', '官方静态目录可搜索；发放走官方 itemUnlock / consumable Repository。',
-                           cards=[{'label': '目录条目', 'value': len(choices[kind]), 'hint': '来自官方静态数据'},
+        return module_page('物品 / 消耗品', '可搜索静态目录；发放物品与消耗品。',
+                           cards=[{'label': '目录条目', 'value': len(choices[kind]), 'hint': '内置目录'},
                                   {'label': '筛选结果', 'value': len(source), 'hint': f'第 {page_no} / {pages} 页'},
-                                  {'label': '玩家已载入解锁', 'value': len(unlocks), 'hint': '官方分页上限 50'},
-                                  {'label': '玩家消耗品记录', 'value': len(owned), 'hint': '官方分页上限 50'}],
+                                  {'label': '玩家已载入解锁', 'value': len(unlocks), 'hint': '分页上限 50'},
+                                  {'label': '玩家消耗品记录', 'value': len(owned), 'hint': '分页上限 50'}],
                            table=table, tabs=tabs,
                            query={'action': url_for('player_items'), 'fields': [
                                {'name': 'player', 'label': '玩家 ID', 'value': player},
@@ -3077,10 +3077,10 @@ def create_app(config=None):
             catalog = [(value, label) for value, label in catalog if needle in label.lower() or needle in value]
         table = {'headers': ['Buff 名称 / 定义', 'ID'], 'rows': [[label, value] for value, label in catalog[:60]]}
         active_table = {'headers': ['玩家生效 Buff', '生效至', '来源'], 'rows': [[row.get('buff_id'), row.get('active_until') or '—', row.get('giver_user_id') or '—'] for row in active]}
-        return module_page('Buff / 存档', '官方 buff / playerData Repository；目录来自官方 Buff 定义。',
-                           cards=[{'label': '生效中 Buff', 'value': len(active), 'hint': '官方 getActiveBuffsWithGiver'},
-                                  {'label': '官方 Buff 定义', 'value': len(choices['buffs']), 'hint': '可搜索'},
-                                  {'label': '存档版本', 'value': ((data or {}).get('userdata') or {}).get('version', '—'), 'hint': '官方 getUserdata'}],
+        return module_page('Buff / 存档', '查看玩家 Buff 与存档数据。',
+                           cards=[{'label': '生效中 Buff', 'value': len(active), 'hint': '当前生效'},
+                                  {'label': 'Buff 定义', 'value': len(choices['buffs']), 'hint': '可搜索'},
+                                  {'label': '存档版本', 'value': ((data or {}).get('userdata') or {}).get('version', '—'), 'hint': '存档数据'}],
                            tables=[active_table if active else None, table],
                            query={'action': url_for('player_buffs'), 'fields': [
                                {'name': 'player', 'label': '玩家 ID', 'value': player},
@@ -3114,11 +3114,11 @@ def create_app(config=None):
             finally:
                 if os.path.exists(temporary):
                     os.unlink(temporary)
-            flash('烛火倍率已保存，由官方 wax-yield 插件即时生效。', 'success')
+            flash('烛火倍率已保存，即时生效。', 'success')
             return redirect(url_for('economy'))
-        return module_page('货币与奖励', '官方 currency Repository 与 wax-yield 官方插件配置。',
-                           cards=[{'label': '烛火倍率', 'value': f'{multiplier}×', 'hint': '官方 wax-yield 插件配置'},
-                                  {'label': '货币写入', 'value': '官方接口', 'hint': 'currencyRepository'}],
+        return module_page('货币与奖励', '查看与调整货币，配置烛火倍率。',
+                           cards=[{'label': '烛火倍率', 'value': f'{multiplier}×', 'hint': '即时生效'},
+                                  {'label': '货币写入', 'value': '支持', 'hint': '实时到账'}],
                            form={'action': url_for('economy'), 'label': '烛火倍率', 'name': 'multiplier', 'value': multiplier},
                            links=[{'label': '全服统一发放', 'url': url_for('economy_bulk')}],
                            ops=['currency', 'currency-read'])
@@ -3355,8 +3355,8 @@ def create_app(config=None):
             data, error = official_safe('quests', {'userId': player, 'limit': 100})
         rows = data if isinstance(data, list) else []
         table = {'headers': ['任务 ID', '任务名', '状态', '进度'], 'rows': [[row.get('quest_id'), row.get('quest_name') or '—', row.get('status') or '—', row.get('progress') if row.get('progress') is not None else '—'] for row in rows]} if rows else None
-        return module_page('任务进度', '官方 quest Repository 任务实例与进度。',
-                           cards=[{'label': '任务实例', 'value': len(rows), 'hint': '官方 getPlayerQuests'}], table=table,
+        return module_page('任务进度', '查看玩家任务实例与进度。',
+                           cards=[{'label': '任务实例', 'value': len(rows), 'hint': '任务实例'}], table=table,
                            query={'action': url_for('tasks_progress'), 'fields': [{'name': 'player', 'label': '玩家', 'value': player, 'type': 'player'}]},
                            ops=['quests', 'quest-update'], note=error)
 
@@ -3365,14 +3365,14 @@ def create_app(config=None):
     def tasks_events():
         data, error = official_safe('event')
         meta = (data or {}).get('meta') or {}
-        cards = [{'label': '活动配置', 'value': meta.get('version', '—'), 'hint': '官方 eventEngine.meta'},
-                 {'label': '日程条目', 'value': len((data or {}).get('schedule') or []), 'hint': '官方 getSchedule'}]
-        return module_page('活动日程', '官方 eventEngine 只读日程与重载。', cards=cards, ops=['event', 'event-reload'], note=error)
+        cards = [{'label': '活动配置', 'value': meta.get('version', '—'), 'hint': '配置版本'},
+                 {'label': '日程条目', 'value': len((data or {}).get('schedule') or []), 'hint': '日程条目'}]
+        return module_page('活动日程', '查看活动日程，可重新加载配置。', cards=cards, ops=['event', 'event-reload'], note=error)
 
     @app.get('/admin/tasks/preview')
     @login_required
     def tasks_preview():
-        return module_page('活动预览', '先校验并预览，校验通过后才能写入官方活动文档。', ops=['event-preview', 'event-write'])
+        return module_page('活动预览', '先校验并预览，校验通过后才能写入活动文档。', ops=['event-preview', 'event-write'])
 
     @app.get('/admin/tasks/static')
     @login_required
@@ -3381,7 +3381,7 @@ def create_app(config=None):
         if filename not in STATIC_FILE_CHOICES:
             filename = 'motd.json'
         data, error = official_safe('static-read', {'filename': filename})
-        return module_page('静态数据', '官方 staticData 白名单文件读写；写入需校验指纹。',
+        return module_page('静态数据', '白名单文件读写；写入需校验指纹。',
                            cards=[{'label': '当前文件', 'value': filename, 'hint': 'data/server 白名单'},
                                   {'label': '数据指纹', 'value': ((data or {}).get('revision') or '—')[:12], 'hint': '写入前校验'}],
                            query={'action': url_for('tasks_static'), 'fields': [{'name': 'filename', 'label': '文件', 'value': filename}]},
@@ -3395,8 +3395,8 @@ def create_app(config=None):
             data, error = official_safe('friends', {'userId': player})
         rows = data if isinstance(data, list) else []
         table = {'headers': ['好友', 'ID', '备注', '等级', '拉黑'], 'rows': [[row.get('username') or '—', row.get('friend_id') or row.get('user_id'), row.get('custom_name') or '—', row.get('relationship_level') if row.get('relationship_level') is not None else '—', '是' if row.get('is_blocked') else '否'] for row in rows]} if rows else None
-        return module_page('好友关系', '官方 friendship Repository。',
-                           cards=[{'label': '好友数', 'value': len(rows), 'hint': '官方 getFriends'}], table=table,
+        return module_page('好友关系', '查看玩家好友关系。',
+                           cards=[{'label': '好友数', 'value': len(rows), 'hint': '好友数'}], table=table,
                            query={'action': url_for('social_friends'), 'fields': [{'name': 'player', 'label': '玩家 ID', 'value': player}]},
                            ops=['friends', 'friend-operation'], note=error)
 
@@ -3407,7 +3407,7 @@ def create_app(config=None):
         data, error = official_safe('social-feeds', {'poolType': pool_type, 'poolName': pool_name, 'limit': 50})
         rows = data if isinstance(data, list) else []
         items = [{'title': row.get('message') or '(无正文)', 'meta': f"{row.get('social_feed_id')} · 作者 {row.get('user_id') or row.get('author_id') or '—'}", 'badge': row.get('state')} for row in rows]
-        return module_page('社交动态', '官方 socialFeed Repository。官方未公开状态枚举，因此不提供猜测性隐藏操作。',
+        return module_page('社交动态', '查看社交动态；隐藏操作请在内容审核页处理。',
                            cards=[{'label': '当前动态', 'value': len(rows), 'hint': f'{pool_type}/{pool_name}'}], items=items,
                            query={'action': url_for('social_feeds_page'), 'fields': [{'name': 'pool_type', 'label': '池类型', 'value': pool_type}, {'name': 'pool_name', 'label': '池名称', 'value': pool_name}]},
                            ops=['social-feeds', 'social-comments', 'reports'], note=error)
@@ -3420,8 +3420,8 @@ def create_app(config=None):
             data, error = official_safe('chat-messages', {'userId': player, 'limit': 100})
         rows = (data or {}).get('rows', []) if isinstance(data, dict) else []
         table = {'headers': ['时间', '发送者', '接收者', '频道', '消息'], 'rows': [[row.get('created_at') or row.get('created_ms') or '—', row.get('from_user_id') or row.get('sender_id') or '—', row.get('to_user_id') or row.get('recipient_id') or '—', row.get('channel') or '—', (row.get('message') or '')[:80]] for row in rows]} if rows else None
-        return module_page('聊天记录', '官方 chatRepository：仅有效且可录制的聊天，需按玩家查询，单次最多 31 天。',
-                           cards=[{'label': '记录数', 'value': (data or {}).get('total', 0) if isinstance(data, dict) else 0, 'hint': '官方 getRecordableMessages'}],
+        return module_page('聊天记录', '仅有效且可录制的聊天；需按玩家查询，单次最多 31 天。',
+                           cards=[{'label': '记录数', 'value': (data or {}).get('total', 0) if isinstance(data, dict) else 0, 'hint': '可录制消息'}],
                            table=table, query={'action': url_for('social_chat'), 'fields': [{'name': 'player', 'label': '玩家 ID', 'value': player}]},
                            ops=['chat-messages', 'chat-violation'], note=error or (data or {}).get('source') if isinstance(data, dict) else error)
 
@@ -3431,10 +3431,10 @@ def create_app(config=None):
         data, error = official_safe('reports', {'limit': 50})
         player_reports = (data or {}).get('player', []) if isinstance(data, dict) else []
         social_reports_rows = (data or {}).get('social', []) if isinstance(data, dict) else []
-        cards = [{'label': '玩家举报', 'value': len(player_reports), 'hint': '官方 listPlayerReports'},
-                 {'label': '动态举报', 'value': len(social_reports_rows), 'hint': '官方 listSocialFeedReports'}]
+        cards = [{'label': '玩家举报', 'value': len(player_reports), 'hint': '举报数量'},
+                 {'label': '动态举报', 'value': len(social_reports_rows), 'hint': '举报数量'}]
         items = [{'title': row.get('message') or row.get('reason') or '(无说明)', 'meta': f"举报 #{row.get('id')} · 被举报 {row.get('offender_id') or '—'} · {row.get('state') or '—'}"} for row in player_reports[:20]]
-        return module_page('举报', '官方 reportRepository 列表与统计。', cards=cards, items=items,
+        return module_page('举报', '查看玩家举报列表与统计。', cards=cards, items=items,
                            ops=['reports', 'infraction-create'], note=error)
 
     @app.get('/admin/social/infractions')
@@ -3563,27 +3563,27 @@ def create_app(config=None):
     @app.get('/admin/messages/single')
     @login_required
     def messages_single():
-        return module_page('单人消息', '官方 messageRepository 管理端插入/更新/删除。请求 ID 用于幂等。', ops=['messages', 'message-send', 'message-update', 'message-delete'])
+        return module_page('单人消息', '插入 / 更新 / 删除玩家消息。请求 ID 用于幂等。', ops=['messages', 'message-send', 'message-update', 'message-delete'])
 
     @app.get('/admin/messages/broadcast')
     @login_required
     def messages_broadcast():
-        return module_page('全服邮件', '逐用户调用官方 adminInsertMessage 写入站内邮件；同一请求 ID 重复执行不会重复投递。', ops=['message-broadcast'])
+        return module_page('全服邮件', '向玩家逐人投递站内邮件；同一请求 ID 重复执行不会重复投递。', ops=['message-broadcast'])
 
     @app.get('/admin/messages/status')
     @login_required
     def messages_status():
-        return module_page('消息状态', '官方 getMessagesWithStatus：已读、领取状态。', ops=['messages-status'])
+        return module_page('消息状态', '查看消息已读与领取状态。', ops=['messages-status'])
 
     @app.get('/admin/notify/single')
     @login_required
     def notify_single():
-        return module_page('单人 WebSocket 通知', '通过官方 api.ws.sendToUser 发送，仅对在线连接生效。', ops=['ws-send'])
+        return module_page('单人 WebSocket 通知', '仅对在线连接生效。', ops=['ws-send'])
 
     @app.get('/admin/notify/broadcast')
     @login_required
     def notify_broadcast():
-        return module_page('全服广播', '通过官方 api.ws.broadcast 广播，可排除指定玩家。', ops=['ws-broadcast'])
+        return module_page('全服广播', '可排除指定玩家。', ops=['ws-broadcast'])
 
     @app.get('/admin/plugins')
     @login_required
@@ -3739,7 +3739,7 @@ def create_app(config=None):
             flash(f'公告保存失败：{error}', 'error')
             return render_template('motd.html', motd=text), 503
         app.logger.info('管理员通过官方静态数据接口更新登录前公告 length=%d', len(text))
-        flash('公告保存成功，官方 MOTD 缓存已刷新。', 'success')
+        flash('公告保存成功，即时生效。', 'success')
         return redirect(url_for('motd'))
 
     broadcast_signer = URLSafeTimedSerializer(app.secret_key, salt='xysky-broadcast-preview')
@@ -4131,7 +4131,7 @@ def create_app(config=None):
         audit_moderation(case['player_id'], 'chat_moderation_ban', '消息审核封禁玩家',
                          {'case_id': case_id, 'hours': hours, 'permanent': permanent, 'expires_at': expires_at, 'reason': reason})
         duration_text = '永久' if permanent else f'{hours} 小时'
-        flash(f'已通过官方接口封禁 {case["player_id"]}，时长 {duration_text}。', 'success')
+        flash(f'已封禁 {case["player_id"]}，时长 {duration_text}。', 'success')
         return redirect(url_for('chat_moderation_detail', case_id=case_id))
 
     @app.get('/admin/reports')
@@ -4245,7 +4245,7 @@ def create_app(config=None):
                 flash(f'封禁失败：{error}', 'error')
                 return redirect(url_for('reports'))
             decision = 'resolved'
-            message = '已通过官方接口创建登录限制，并将举报标记为已处理。'
+            message = '已创建登录限制，并将举报标记为已处理。'
         elif action == 'resolve':
             decision = 'resolved'
             message = '举报已标记为已处理。'

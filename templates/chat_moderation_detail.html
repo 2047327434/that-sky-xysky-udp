@@ -28,7 +28,7 @@
   </section>
   {% elif can_manage %}
   <section class="panel">
-    <div class="panel__header"><div><p class="section-kicker">REVIEW ACTION</p><h2>审核操作</h2><p class="panel__subtitle">封禁通过官方 admin-bridge 的 infraction-create 执行，不直接写入主数据库。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">REVIEW ACTION</p><h2>审核操作</h2><p class="panel__subtitle">封禁会限制玩家登录，请确认原因和时长后提交。</p></div></div>
     <div class="inline-fields">
       <form method="post" action="{{ url_for('chat_moderation_release', case_id=case.case_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button--quiet" type="submit">释放领取</button></form>
     </div>
@@ -42,7 +42,7 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="field"><label for="moderation-ban-reason">封禁原因</label><input id="moderation-ban-reason" name="reason" maxlength="200" required placeholder="例如：多次发布违规内容"></div>
       <div class="field"><label for="moderation-ban-hours">封禁时长</label><select id="moderation-ban-hours" name="hours"><option value="24">1 天</option><option value="168" selected>7 天</option><option value="720">30 天</option><option value="8760">365 天</option><option value="permanent">永久</option></select></div>
-      <button class="button button--danger" type="submit">通过官方接口封禁</button>
+      <button class="button button--danger" type="submit">确认封禁</button>
     </form>
   </section>
   {% elif claimed_by_other %}
