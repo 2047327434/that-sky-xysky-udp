@@ -9,6 +9,10 @@ CANVAS = Path(__import__('sys').argv[1] if len(__import__('sys').argv) > 1 else 
 build_config = CANVAS / 'app/src/main/java/com/tgc/sky/BuildConfig.java'
 web_login = CANVAS / 'app/src/main/java/git/artdeell/skymodloader/auth/WebLogin.java'
 twitch = CANVAS / 'app/src/main/java/git/artdeell/skymodloader/auth/Twitch.java'
+main_activity = CANVAS / 'app/src/main/java/git/artdeell/skymodloader/MainActivity.java'
+manifest = CANVAS / 'app/src/main/AndroidManifest.xml'
+launcher_activity_source = ROOT / 'tools/CanvasLauncherLoginActivity.java'
+launcher_activity_target = CANVAS / 'app/src/main/java/git/artdeell/skymodloader/LauncherLoginActivity.java'
 
 text = build_config.read_text()
 text, count = text.replace(
@@ -36,6 +40,31 @@ text, count = text.replace(
 assert count == 1
 web_login.write_text(text)
 
-twitch.write_text('''package git.artdeell.skymodloader.auth;\n\nimport com.tgc.sky.accounts.SystemAccountType;\n\npublic class Twitch extends WebLogin {\n    public Twitch() {\n        super("Launcher", SystemAccountType.kSystemAccountType_Twitch);\n    }\n}\n''')
+twitch.write_text('''package git.artdeell.skymodloader.auth;\n\nimport android.content.Context;\nimport android.content.SharedPreferences;\n\nimport com.tgc.sky.accounts.SystemAccountType;\n\npublic class Twitch extends WebLogin {\n    private static final String PREFS = "launcher_auth";\n\n    public Twitch() {\n        super("Launcher", loadToken(), SystemAccountType.kSystemAccountType_Twitch);\n    }\n\n    private static String loadToken() {\n        try {\n            Context context = git.artdeell.skymodloader.SMLApplication.deez();\n            if (context == null) return "";\n            SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);\n            return prefs.getString("token", "");\n        } catch (Throwable ignored) {\n            return "";\n        }\n    }\n}\n''')
 
-print('patched Canvas for yuhanghome.icu launcher OAuth and Twitch transport type')
+main = main_activity.read_text()
+needle = '    @Override\n    protected void onCreate(Bundle savedInstanceState) {\n'
+replacement = '''    private static final int LAUNCHER_LOGIN_REQUEST = 7311;\n\n    @Override\n    protected void onCreate(Bundle savedInstanceState) {\n'''
+assert needle in main
+main = main.replace(needle, replacement, 1)
+needle = '''        try {\n            GameRuntime.initialize(this::initializeGame);\n            startActivity(new Intent(this, GameActivity.class));\n'''
+replacement = '''        try {\n            if (!hasLauncherToken()) {\n                startActivityForResult(new Intent(this, LauncherLoginActivity.class), LAUNCHER_LOGIN_REQUEST);\n                return;\n            }\n            GameRuntime.initialize(this::initializeGame);\n            startActivity(new Intent(this, GameActivity.class));\n'''
+assert needle in main
+main = main.replace(needle, replacement, 1)
+needle = '''    private void initializeGame() throws Exception {\n'''
+replacement = '''    private boolean hasLauncherToken() {\n        String token = getSharedPreferences("launcher_auth", Context.MODE_PRIVATE).getString("token", "");\n        long expiresAt = getSharedPreferences("launcher_auth", Context.MODE_PRIVATE).getLong("expires_at", 0L);\n        return !token.isEmpty() && (expiresAt <= 0L || expiresAt * 1000L > System.currentTimeMillis());\n    }\n\n    @Override\n    protected void onActivityResult(int requestCode, int resultCode, Intent data) {\n        super.onActivityResult(requestCode, resultCode, data);\n        if (requestCode != LAUNCHER_LOGIN_REQUEST || resultCode != RESULT_OK) return;\n        recreate();\n    }\n\n    private void initializeGame() throws Exception {\n'''
+assert needle in main
+main = main.replace(needle, replacement, 1)
+main_activity.write_text(main)
+
+manifest_text = manifest.read_text()
+needle = '''        <activity\n            android:name=".ModManagerActivity"'''
+if needle not in manifest_text:
+    needle = '''        <activity\n            android:name=".elfmod.ModManagerActivity"'''
+assert needle in manifest_text
+manifest_text = manifest_text.replace(needle, '''        <activity\n            android:name=".LauncherLoginActivity"\n            android:exported="false"\n            android:screenOrientation="portrait" />\n\n''' + needle, 1)
+manifest.write_text(manifest_text)
+
+launcher_activity_target.write_text(launcher_activity_source.read_text())
+
+print('patched Canvas launcher pre-authentication and token injection')
