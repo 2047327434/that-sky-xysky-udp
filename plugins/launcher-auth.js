@@ -35,7 +35,11 @@ module.exports = {
       const type = String(body.type || '');
       if (!LAUNCHER_TYPES.has(type)) return next();
       const token = String(body.key || body.signature || body.session || req.headers['x-session-token'] || '');
-      if (!token) return next();
+      const tokenSource = body.key ? 'key' : (body.signature ? 'signature' : (body.session ? 'session' : (req.headers['x-session-token'] ? 'header' : 'none')));
+      if (!token) {
+        api.logger.warn(`launcher-auth rejected type=${type}: missing token source=${tokenSource}`);
+        return res.json({ result: 'not_found' });
+      }
 
       let session = null;
       try {
@@ -44,7 +48,11 @@ module.exports = {
         api.logger.warn('launcher-auth session lookup failed: ' + error.message);
         return next();
       }
-      if (!session) return next();
+      if (!session) {
+        const digest = crypto.createHash('sha256').update(token).digest('hex').slice(0, 12);
+        api.logger.warn(`launcher-auth rejected type=${type} source=${tokenSource} token_sha=${digest} body_keys=${Object.keys(body).sort().join(',')}`);
+        return res.json({ result: 'not_found' });
+      }
       const userId = String(session.user_id || '');
       if (!userId) return next();
       if (session.expires_at && Number(session.expires_at) * 1000 < Date.now()) return next();
