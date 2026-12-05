@@ -2789,13 +2789,31 @@ def create_app(config=None):
             field('progress', '进度（可选；填写后同时更新进度）', 'number', ''),
             field('status', '状态', 'datalist', 'completed', ['active', 'completed', 'claimed']),
             field('userData', '任务数据 JSON（高级，可留空）', 'json', '{}')]},
+        'quest-detail': {'label': '查询单个任务详情', 'fields': [
+            field('userId', '玩家', 'player'), field('questId', '任务实例 ID')]},
+        'quest-completions': {'label': '玩家任务完成历史', 'fields': [
+            field('userId', '玩家', 'player'), field('names', '任务名（逗号分隔）', 'lines')]},
+        'quest-reset': {'label': '重置任务状态', 'fields': [
+            field('userId', '玩家', 'player'), field('questId', '任务实例 ID'),
+            field('status', '目标状态', 'datalist', 'active', ['active', 'completed', 'claimed', 'failed'])]},
+        'quest-collect': {'label': '标记任务奖励已领取', 'fields': [
+            field('userId', '玩家', 'player'), field('questId', '任务实例 ID'),
+            field('userData', '任务数据 JSON（高级，可留空）', 'json', '{}')]},
+        'quest-expire': {'label': '清理玩家过期任务', 'fields': [field('userId', '玩家', 'player')]},
+        'quest-fail-dailies': {'label': '失败不在阵容的每日任务', 'fields': [
+            field('userId', '玩家', 'player'), field('lineup', '当日阵容任务名（逗号分隔）', 'lines')]},
+        'season-progress': {'label': '补季节进度', 'fields': [
+            field('userId', '玩家', 'player'), field('seasonId', '季节 ID（如 season_ap32）')]},
         'daily': {'label': '每日任务安排', 'fields': []},
+        'daily-schedule': {'label': '查看每日任务阵容', 'fields': []},
         'daily-config': {'label': '更新每日任务配置', 'fields': [field('config', '配置 JSON', 'json', '{}')]},
         'event': {'label': '活动日程与配置', 'fields': []},
+        'event-schedule-at': {'label': '查看指定时间的活动安排', 'fields': [
+            field('at', '时间（毫秒时间戳，留空为现在）', 'number', '')]},
         'event-preview': {'label': '预览活动配置', 'fields': [
             field('doc', '活动文档 JSON', 'json', '{}'),
             field('at', '预览时间（北京时间，留空为现在）', 'datetime-ms', '')]},
-        'event-write': {'label': '写入活动配置', 'fields': [field('doc', '活动文档 JSON', 'json', '{}')]},
+        'event-write': {'label': '写入活动配置（已禁用：多文件不支持整份保存）', 'fields': [field('doc', '活动文档 JSON', 'json', '{}')]},
         'static-read': {'label': '读取静态数据', 'fields': [
             field('filename', '文件', 'select', 'motd.json', list(STATIC_FILE_CHOICES))]},
         'static-write': {'label': '写入静态数据', 'fields': [
@@ -2824,6 +2842,11 @@ def create_app(config=None):
         'ws-broadcast': {'label': '全服 WebSocket 广播', 'fields': [
             field('excludeUserId', '排除玩家 ID'),
             field('message', '消息 JSON', 'json', '{\n  "type": "notice",\n  "text": ""\n}')]},
+        'system-broadcast': {'label': '全服公告广播', 'fields': [
+            field('message', '公告内容', 'textarea')]},
+        'system-send': {'label': '单人系统通知', 'fields': [
+            field('userId', '目标玩家', 'player'),
+            field('message', '通知内容', 'textarea')]},
     }
 
     def build_official_payload(action, form):
@@ -2880,11 +2903,12 @@ def create_app(config=None):
         except RuntimeError as error:
             return None, str(error)
 
-    def module_page(title, intro, *, ops=(), cards=None, table=None, items=None, note=None, query=None, form=None, back=None, links=None, tabs=None, tables=None, next_page=None):
+    def module_page(title, intro, *, ops=(), cards=None, table=None, items=None, note=None, query=None, form=None, back=None, links=None, tabs=None, tables=None, next_page=None, actions=None):
         return render_template('module_page.html', module_title=title, module_intro=intro,
                                ops_actions=list(ops), ops_title=f'{title} · 官方接口',
                                cards=cards or [], table=table, items=items or [], note=note,
-                               query=query, form=form, back=back, links=links or [], tabs=tabs, tables=tables or [], next_page=next_page)
+                               query=query, form=form, back=back, links=links or [], tabs=tabs, tables=tables or [], next_page=next_page,
+                               actions=[action for action in (actions or []) if action])
 
     def player_arg():
         return request.args.get('player', '').strip()[:128]
@@ -3294,6 +3318,8 @@ def create_app(config=None):
                                users_error=user_error)
 
     DAILY_DIFFICULTIES = [('easy', '简单'), ('fair', '标准'), ('hard', '困难')]
+    QUEST_STATUS_LABELS = {'active': '进行中', 'completed': '已完成', 'claimed': '已领取', 'failed': '已失败'}
+    QUEST_TYPE_LABELS = {'daily': '每日', 'event': '活动', 'season': '季节', 'world': '世界', 'side': '支线'}
 
     @app.route('/admin/tasks/daily', methods=['GET', 'POST'])
     @login_required
@@ -3302,6 +3328,10 @@ def create_app(config=None):
         config = dict((data or {}).get('config') or {})
         schedule = (data or {}).get('schedule') or {}
         dates = (data or {}).get('dates') or {}
+        schedule_data, schedule_error = official_safe('daily-schedule')
+        lineup_rows = (schedule_data or {}).get('rows') or []
+        stats_data, stats_error = official_safe('daily-stats')
+        stats_rows = (stats_data or {}).get('rows') or []
         if isinstance(dates, dict):
             today = dates.get('todayStr', '—')
             tomorrow = dates.get('tomorrowStr', '—')
@@ -3310,6 +3340,7 @@ def create_app(config=None):
             tomorrow = dates[1] if len(dates) > 1 else '—'
         else:
             today = tomorrow = '—'
+        today_lineup = [row for row in lineup_rows if (schedule_data or {}).get('todayStr') and row.get('epoch')]
         if request.method == 'POST':
             if error:
                 flash(f'读取每日任务配置失败：{error}', 'error')
@@ -3345,7 +3376,19 @@ def create_app(config=None):
         return render_template('tasks_daily.html', today=today, tomorrow=tomorrow,
                                config=config, quests=choices['quests'],
                                today_quests=today_quests, tomorrow_quests=tomorrow_quests,
-                               difficulties=difficulty_options, schedule=schedule, error=error)
+                               difficulties=difficulty_options, schedule=schedule, error=error,
+                               lineup_rows=lineup_rows, schedule_error=schedule_error,
+                               stats_rows=stats_rows, stats_error=stats_error)
+
+    @app.post('/admin/tasks/daily/refresh')
+    @login_required
+    def tasks_daily_refresh():
+        try:
+            official_call('daily-refresh', {}, timeout=30)
+            flash('已重新生成今日每日任务阵容。', 'success')
+        except RuntimeError as error:
+            flash(f'刷新失败：{error}', 'error')
+        return redirect(url_for('tasks_daily'))
 
     @app.get('/admin/tasks/progress')
     @login_required
@@ -3354,25 +3397,141 @@ def create_app(config=None):
         if player:
             data, error = official_safe('quests', {'userId': player, 'limit': 100})
         rows = data if isinstance(data, list) else []
-        table = {'headers': ['任务 ID', '任务名', '状态', '进度'], 'rows': [[row.get('quest_id'), row.get('quest_name') or '—', row.get('status') or '—', row.get('progress') if row.get('progress') is not None else '—'] for row in rows]} if rows else None
-        return module_page('任务进度', '查看玩家任务实例与进度。',
+        def _time(value):
+            if not value:
+                return '—'
+            try:
+                return time.strftime('%Y-%m-%d %H:%M', time.localtime(int(value)))
+            except (ValueError, TypeError, OSError):
+                return str(value)
+        table = None
+        if rows:
+            table = {'headers': ['任务名', '类型', '状态', '进度', '完成条件', '到期'], 'rows': [
+                [row.get('quest_name') or '—',
+                 QUEST_TYPE_LABELS.get(row.get('quest_type'), row.get('quest_type') or '—'),
+                 QUEST_STATUS_LABELS.get(row.get('status'), row.get('status') or '—'),
+                 row.get('progress') if row.get('progress') is not None else '—',
+                 row.get('completion') or '—',
+                 _time(row.get('expiry_time'))] for row in rows]}
+        return module_page('任务进度', '查看玩家任务实例、进度与完成条件。',
                            cards=[{'label': '任务实例', 'value': len(rows), 'hint': '任务实例'}], table=table,
                            query={'action': url_for('tasks_progress'), 'fields': [{'name': 'player', 'label': '玩家', 'value': player, 'type': 'player'}]},
-                           ops=['quests', 'quest-update'], note=error)
+                           ops=['quests', 'quest-detail', 'quest-completions'],
+                           note=error,
+                           actions=[
+                               {'label': '一键重置该玩家所有进行中任务', 'url': url_for('tasks_progress_reset'), 'params': {'player': player}, 'confirm': '确定要重置该玩家所有进行中任务吗？此操作不可撤销。'} if player else None,
+                               {'label': '一键清理该玩家过期任务', 'url': url_for('tasks_progress_expire'), 'params': {'player': player}} if player else None,
+                           ] if player else [])
+
+    @app.post('/admin/tasks/progress/reset')
+    @login_required
+    def tasks_progress_reset():
+        player = request.form.get('player', '').strip()
+        if not player or len(player) > 128:
+            abort(400)
+        try:
+            result = official_call('player-tasks-reset', {'userId': player})
+            count = result.get('reset', 0) if isinstance(result, dict) else 0
+            flash(f'已重置该玩家 {count} 个进行中任务。', 'success')
+        except RuntimeError as error:
+            flash(f'重置失败：{error}', 'error')
+        return redirect(url_for('tasks_progress', player=player))
+
+    @app.post('/admin/tasks/progress/expire')
+    @login_required
+    def tasks_progress_expire():
+        player = request.form.get('player', '').strip()
+        if not player or len(player) > 128:
+            abort(400)
+        try:
+            result = official_call('player-tasks-expire', {'userId': player})
+            count = result.get('expired', 0) if isinstance(result, dict) else 0
+            flash(f'已清理该玩家 {count} 个过期任务。', 'success')
+        except RuntimeError as error:
+            flash(f'清理失败：{error}', 'error')
+        return redirect(url_for('tasks_progress', player=player))
 
     @app.get('/admin/tasks/events')
     @login_required
     def tasks_events():
-        data, error = official_safe('event')
-        meta = (data or {}).get('meta') or {}
-        cards = [{'label': '活动配置', 'value': meta.get('version', '—'), 'hint': '配置版本'},
-                 {'label': '日程条目', 'value': len((data or {}).get('schedule') or []), 'hint': '日程条目'}]
-        return module_page('活动日程', '查看活动日程，可重新加载配置。', cards=cards, ops=['event', 'event-reload'], note=error)
+        raw_at = request.args.get('at', '').strip()
+        if raw_at:
+            try:
+                at = parse_local_datetime(raw_at, with_milliseconds=True)
+            except ValueError as error:
+                at = int(time.time() * 1000)
+                flash(str(error), 'error')
+        else:
+            at = int(time.time() * 1000)
+        data, error = official_safe('event-preview-schedule', {'at': at})
+        payload = data or {}
+        raw_events = payload.get('events') or []
+        active_events = [event for event in raw_events if event.get('status') == 'active']
+        upcoming_events = [event for event in raw_events if event.get('status') == 'upcoming']
+        ended_events = [event for event in raw_events if event.get('status') == 'ended']
+        def event_time(value):
+            if not value:
+                return '—'
+            try:
+                return datetime.fromtimestamp(int(value) / 1000, BEIJING_TZ).strftime('%Y-%m-%d %H:%M')
+            except (TypeError, ValueError, OSError):
+                return '—'
+        def event_duration(value):
+            if value is None or value >= 99999999:
+                return '长期'
+            if value >= 1440 and value % 1440 == 0:
+                return f'{value // 1440} 天'
+            return f'{value} 分钟'
+        def display_rows(events):
+            return [[event.get('name') or '—', event_time((event.get('starts') or [None])[0]), event_duration(event.get('duration'))] for event in events]
+        selected_at = datetime.fromtimestamp(at / 1000, BEIJING_TZ).strftime('%Y-%m-%dT%H:%M')
+        selected_text = datetime.fromtimestamp(at / 1000, BEIJING_TZ).strftime('%Y-%m-%d %H:%M')
+        return render_template('tasks_events.html', selected_at=selected_at, selected_text=selected_text,
+                               active_rows=display_rows(active_events), upcoming_rows=display_rows(upcoming_events),
+                               ended_rows=display_rows(ended_events[:100]), active_count=len(active_events),
+                               upcoming_count=len(upcoming_events), ended_count=len(ended_events), error=error)
 
     @app.get('/admin/tasks/preview')
     @login_required
     def tasks_preview():
-        return module_page('活动预览', '先校验并预览，校验通过后才能写入活动文档。', ops=['event-preview', 'event-write'])
+        raw_at = request.args.get('at', '').strip()
+        if raw_at:
+            try:
+                at = parse_local_datetime(raw_at, with_milliseconds=True)
+            except ValueError as error:
+                at = int(time.time() * 1000)
+                flash(str(error), 'error')
+        else:
+            at = int(time.time() * 1000)
+        data, error = official_safe('event-preview-schedule', {'at': at})
+        payload = data or {}
+        raw_events = payload.get('events') or []
+        active_events = [event for event in raw_events if event.get('status') == 'active']
+        upcoming_events = [event for event in raw_events if event.get('status') == 'upcoming']
+        def event_time(value):
+            if not value:
+                return '—'
+            try:
+                return datetime.fromtimestamp(int(value) / 1000, BEIJING_TZ).strftime('%Y-%m-%d %H:%M')
+            except (TypeError, ValueError, OSError):
+                return '—'
+        def event_duration(value):
+            if value is None or value >= 99999999:
+                return '长期'
+            if value >= 1440 and value % 1440 == 0:
+                return f'{value // 1440} 天'
+            return f'{value} 分钟'
+        def display_rows(events):
+            return [{
+                'name': event.get('name') or '—',
+                'start': event_time((event.get('starts') or [None])[0]),
+                'duration': event_duration(event.get('duration')),
+            } for event in events]
+        selected_at = datetime.fromtimestamp(at / 1000, BEIJING_TZ).strftime('%Y-%m-%dT%H:%M')
+        return render_template('tasks_preview.html', selected_at=selected_at,
+                               selected_text=datetime.fromtimestamp(at / 1000, BEIJING_TZ).strftime('%Y-%m-%d %H:%M'),
+                               active_rows=display_rows(active_events), upcoming_rows=display_rows(upcoming_events),
+                               active_count=len(active_events), upcoming_count=len(upcoming_events), error=error)
 
     @app.get('/admin/tasks/static')
     @login_required
@@ -3578,12 +3737,12 @@ def create_app(config=None):
     @app.get('/admin/notify/single')
     @login_required
     def notify_single():
-        return module_page('单人 WebSocket 通知', '仅对在线连接生效。', ops=['ws-send'])
+        return module_page('单人通知', '以系统公告身份向单个在线玩家发送聊天通知。', ops=['system-send'])
 
     @app.get('/admin/notify/broadcast')
     @login_required
     def notify_broadcast():
-        return module_page('全服广播', '可排除指定玩家。', ops=['ws-broadcast'])
+        return module_page('全服广播', '以系统公告身份向所有在线玩家发送聊天公告。', ops=['system-broadcast'])
 
     @app.get('/admin/plugins')
     @login_required
@@ -4322,7 +4481,9 @@ def create_app(config=None):
             "COALESCE(SUM(date(f.created_at,'unixepoch','localtime')=date('now','localtime')),0) AS today "
             'FROM social_feeds f'
         ).fetchone()
-        open_reports = connection.execute("SELECT COUNT(*) FROM player_reports WHERE state='open'").fetchone()[0]
+        report_rows = connection.execute('SELECT id, state FROM player_reports').fetchall()
+        decisions = report_decisions()
+        open_reports = sum(1 for row in report_rows if decisions.get(row['id'], row['state']) == 'open')
         return render_template('social.html', feeds=feeds, summary=summary, open_reports=open_reports,
                                selected_state=state, author=author, search=query, pool_type=pool_type,
                                sort=sort, page=page, pages=pages, total=total, page_size=PAGE_SIZE)
