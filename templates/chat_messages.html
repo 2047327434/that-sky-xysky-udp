@@ -10,11 +10,12 @@
     <article class="stat-card"><div class="stat-card__top">保留期内消息总量</div><div class="stat-card__value">{{ total }}</div><div class="stat-card__hint">超过 30 天的消息会自动清理</div></article>
     <article class="stat-card stat-card--green"><div class="stat-card__top">当前时间范围</div><div class="stat-card__value">{{ count_in_range }}</div><div class="stat-card__hint">{{ {'24h':'最近 24 小时','7d':'最近 7 天','30d':'最近 30 天','all':'保留期内全部'}[selected_range] }}</div></article>
     <article class="stat-card stat-card--violet"><div class="stat-card__top">筛选后结果</div><div class="stat-card__value">{{ filtered_total }}</div><div class="stat-card__hint">{{ ('玩家 ' ~ player) if player else '全部玩家' }}</div></article>
+    <article class="stat-card stat-card--amber"><div class="stat-card__top">最新归档</div><div class="stat-card__value stat-card__value--date">{{ latest_sent_at|date_time if latest_sent_at else '—' }}</div><div class="stat-card__hint">超过 30 天自动清理</div></article>
   </section>
   <section class="panel">
     <form class="inline-fields filter-form" method="get">
       <div class="field"><label for="message-range">时间范围</label><select id="message-range" name="range"><option value="24h" {% if selected_range == '24h' %}selected{% endif %}>最近 24 小时</option><option value="7d" {% if selected_range == '7d' %}selected{% endif %}>最近 7 天</option><option value="30d" {% if selected_range == '30d' %}selected{% endif %}>最近 30 天</option><option value="all" {% if selected_range == 'all' %}selected{% endif %}>保留期内全部</option></select></div>
-      <div class="field"><label for="message-player">发送者玩家 ID</label><input id="message-player" name="player" value="{{ player }}" maxlength="128"></div>
+      <div class="field"><label for="message-player">玩家 ID（发送者/接收者）</label><input id="message-player" name="player" value="{{ player }}" maxlength="128"></div>
       <button class="button button--primary" type="submit">筛选</button>
     </form>
   </section>
@@ -26,7 +27,7 @@
       <dl class="moderation-meta"><div><dt>频道</dt><dd>{{ value(message.channel) }}</dd></div><div><dt>关卡</dt><dd>{{ value(message.level_id) }}</dd></div><div><dt>消息 ID</dt><dd>{{ message.message_id }}</dd></div></dl>
       <p class="moderation-card__message">{{ message.message }}</p>
     </article>
-    {% else %}<div class="empty-state"><strong>没有匹配的玩家消息</strong><span>新发送且成功接受的账号聊天消息会显示在这里。</span></div>{% endfor %}
+    {% else %}<div class="empty-state"><strong>没有匹配的玩家消息</strong>{% if total and not player %}<span>当前时间范围内没有消息；归档中还有 {{ total }} 条历史消息。<a href="{{ url_for('chat_messages', range='30d') }}">查看最近 30 天</a></span>{% else %}<span>新发送且成功接受的账号聊天消息会显示在这里。</span>{% endif %}</div>{% endfor %}
     {% if pages > 1 %}<nav class="pagination" aria-label="消息分页"><span>第 {{ page }} / {{ pages }} 页</span>{% if page > 1 %}<a class="button button--outline" href="{{ url_for('chat_messages', range=selected_range, player=player, page=page - 1) }}">上一页</a>{% endif %}{% if page < pages %}<a class="button button--outline" href="{{ url_for('chat_messages', range=selected_range, player=player, page=page + 1) }}">下一页</a>{% endif %}</nav>{% endif %}
   </section>
 </div>

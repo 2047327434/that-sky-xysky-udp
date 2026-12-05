@@ -4,6 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const secretFile = process.env.ADMIN_BRIDGE_SECRET_FILE || '/opt/xysky/data/server/admin_bridge.json';
+const chatArchiveFile = process.env.CHAT_ARCHIVE_DB || '/opt/xysky-admin/state/chat_archive.db';
+let ChatDatabaseSync = null;
+try { ({ DatabaseSync: ChatDatabaseSync } = require('node:sqlite')); } catch {}
 const files = new Set(['motd.json', 'build_version.json', 'shop.json', 'generic_shops.json', 'currency_defs.json', 'event_currency_defs.json', 'quest_defs.json', 'buff_defs.json', 'consumable_defs.json', 'relationship_abilities.json', 'pickup_definitions.json', 'pickup_emitters.generated.json', 'pickup_emitter_overrides.json', 'reward_rotation_defs.json', 'vote_groups.json', 'wax_yield.json']);
 const writes = new Set(['username', 'currency', 'unlock', 'consumable', 'buff', 'outfit-save', 'collectible-set', 'wing-set', 'userdata-save', 'friend-operation', 'social-comments', 'message-send', 'message-broadcast', 'message-update', 'message-delete', 'infraction-create', 'infraction-revoke', 'quest-update', 'daily-config', 'daily-refresh', 'event-write', 'event-reload', 'static-write', 'ws-send', 'ws-broadcast', 'height-set', 'grant-currency-all', 'grant-spells-all']);
 
@@ -67,6 +70,57 @@ module.exports = {
   init(api) {
     const db = api.db;
     const uid = b => string(b.userId, '玩家 ID', 128);
+    let chatArchive = null;
+    let chatArchiveCleanupAt = 0;
+    if (ChatDatabaseSync) {
+      try {
+        fs.mkdirSync(path.dirname(chatArchiveFile), { recursive: true, mode: 0o700 });
+        chatArchive = new ChatDatabaseSync(chatArchiveFile);
+        chatArchive.exec('PRAGMA journal_mode=DELETE');
+        chatArchive.exec('PRAGMA busy_timeout=3000');
+        chatArchive.exec('CREATE TABLE IF NOT EXISTS chat_archive (message_id TEXT PRIMARY KEY, sender_id TEXT NOT NULL, recipient_id TEXT NOT NULL DEFAULT \'\', channel TEXT, level_id TEXT, message TEXT NOT NULL, sent_at INTEGER NOT NULL, stored_at INTEGER NOT NULL)');
+        chatArchive.exec('CREATE INDEX IF NOT EXISTS idx_chat_archive_time ON chat_archive(sent_at DESC, message_id DESC)');
+        chatArchive.exec('CREATE INDEX IF NOT EXISTS idx_chat_archive_sender_time ON chat_archive(sender_id, sent_at DESC, message_id DESC)');
+        chatArchive.exec('CREATE INDEX IF NOT EXISTS idx_chat_archive_recipient_time ON chat_archive(recipient_id, sent_at DESC, message_id DESC)');
+        fs.chmodSync(chatArchiveFile, 0o600);
+        chatArchive.prepare('DELETE FROM chat_archive WHERE sent_at<?').run(Math.floor(Date.now() / 1000) - 30 * 86400);
+        api.logger.info(`admin-bridge chat archive enabled file=${chatArchiveFile}`);
+      } catch (error) {
+        chatArchive = null;
+        api.logger.warn('admin-bridge chat archive unavailable: ' + error.message);
+      }
+    } else {
+      api.logger.warn('admin-bridge chat archive unavailable: node:sqlite is not supported');
+    }
+    if (chatArchive) {
+      const insertChat = chatArchive.prepare('INSERT OR IGNORE INTO chat_archive(message_id,sender_id,recipient_id,channel,level_id,message,sent_at,stored_at) VALUES (?,?,?,?,?,?,?,?)');
+      const pruneChats = chatArchive.prepare('DELETE FROM chat_archive WHERE sent_at<?');
+      const pruneTimer = setInterval(() => {
+        try { pruneChats.run(Math.floor(Date.now() / 1000) - 30 * 86400); }
+        catch (error) { api.logger.warn('admin-bridge chat archive prune failed: ' + error.message); }
+      }, 6 * 3600 * 1000);
+      pruneTimer.unref?.();
+      api.on('onPlayerChat', async event => {
+        try {
+          const text = String(event.getMessage() || '').trim();
+          const sender = String(event.userId || '').slice(0, 128);
+          if (!text || !sender || /^[\\/／]指令/.test(text)) return;
+          const body = event.body || event.req?.body || {};
+          const recipient = String(body.user || body.to_user_id || body.toUserId || sender).slice(0, 128);
+          const channel = String(event.getChannel() || '').slice(0, 64) || null;
+          const level = String(event.getLevelId() == null ? '' : event.getLevelId()).slice(0, 64) || null;
+          const messageId = String(body.msg_id || body.msgId || crypto.randomUUID()).slice(0, 128);
+          const now = Math.floor(Date.now() / 1000);
+          insertChat.run(messageId, sender, recipient, channel, level, text.slice(0, 8192), now, now);
+          if (now - chatArchiveCleanupAt >= 3600) {
+            pruneChats.run(now - 30 * 86400);
+            chatArchiveCleanupAt = now;
+          }
+        } catch (error) {
+          api.logger.warn('admin-bridge chat archive write failed: ' + error.message);
+        }
+      }, { priority: 1 });
+    }
     async function userExists(id) {
       if (!await db.userRepository.getUser(id)) throw new Error('玩家不存在');
       return id;
@@ -84,6 +138,16 @@ module.exports = {
     }
     const handlers = {
       health: async () => ({ version: '2.0.0', repositories: Object.keys(db), staticFiles: [...files], events: ['onPlayerChat', 'onPlayerConnect', 'onPlayerDisconnect'] }),
+      metrics: async () => {
+        const defs = api.staticData.getCurrencyDefs();
+        const fields = defs && Array.isArray(defs.currencies)
+          ? defs.currencies.filter(row => row && typeof row.dbField === 'string' && row.dbField).map(row => row.dbField)
+          : [];
+        const users = await db.userRepository.getAllWithCurrency(fields);
+        const totals = Object.fromEntries(fields.map(field => [field, 0]));
+        for (const user of users) for (const field of fields) totals[field] += Number(user[field]) || 0;
+        return { userCount: users.length, onlineCount: api.ws.getOnlineUserIds().length, currencyTotals: totals, source: 'official repositories + official WebSocket' };
+      },
       'users-all': async () => {
         const rows = await db.userRepository.getAllWithCurrency(['candles']);
         return { total: rows.length, rows: rows.map(row => publicUser(row)) };

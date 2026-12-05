@@ -5,25 +5,68 @@
 {% block title %}社交内容审核{% endblock %}
 {% block content %}
 <div class="page-stack">
-  <section class="page-intro"><div><p class="eyebrow">SOCIAL FEED MODERATION</p><h1>社交内容审核</h1><p class="page-intro__description">审核留言、录制烛火与其他社交内容，不删除原始审核记录。</p></div><a class="button button--outline" href="{{ url_for('reports') }}">举报与处罚</a></section>
+  <section class="page-intro"><div><p class="eyebrow">SOCIAL FEED MODERATION</p><h1>社交内容审核</h1><p class="page-intro__description">集中处理留言、烛火与社交动态；隐藏不删除原始审核记录。</p></div><a class="button button--outline" href="{{ url_for('reports') }}">举报处理</a></section>
+
+  <nav class="module-tabs" aria-label="社交审核导航">
+    <a class="is-active" href="{{ url_for('social') }}">内容审核</a>
+    <a href="{{ url_for('reports') }}">举报处理{% if open_reports %} <span class="queue-count">{{ open_reports }}</span>{% endif %}</a>
+    <a href="{{ url_for('chat_messages') }}">聊天归档</a>
+    <a href="{{ url_for('social_infractions') }}">违规 / 处罚</a>
+  </nav>
+
+  <section class="overview-kpis" aria-label="审核概览">
+    <div class="overview-kpi"><span class="overview-kpi__label">全部内容</span><strong>{{ summary.total or 0 }}</strong><span class="overview-kpi__meta">社交动态总数</span></div>
+    <div class="overview-kpi overview-kpi--alert"><span class="overview-kpi__label">已隐藏</span><strong>{{ summary.hidden or 0 }}</strong><span class="overview-kpi__meta">当前不可见</span></div>
+    <div class="overview-kpi overview-kpi--alert"><span class="overview-kpi__label">有举报</span><strong>{{ summary.reported or 0 }}</strong><span class="overview-kpi__meta">需要优先查看</span></div>
+    <div class="overview-kpi overview-kpi--green"><span class="overview-kpi__label">今日新增</span><strong>{{ summary.today or 0 }}</strong><span class="overview-kpi__meta">按本地日期统计</span></div>
+  </section>
+
   <section class="panel">
     <form class="inline-fields filter-form" method="get">
-      <div class="field"><label for="feed-state">可见状态</label><select id="feed-state" name="state"><option value="">全部内容</option><option value="normal" {% if selected_state == 'normal' %}selected{% endif %}>正常</option><option value="hidden" {% if selected_state == 'hidden' %}selected{% endif %}>已隐藏</option></select></div>
+      <div class="field"><label for="feed-state">可见 / 举报状态</label><select id="feed-state" name="state"><option value="">全部内容</option><option value="normal" {% if selected_state == 'normal' %}selected{% endif %}>正常</option><option value="hidden" {% if selected_state == 'hidden' %}selected{% endif %}>已隐藏</option><option value="reported" {% if selected_state == 'reported' %}selected{% endif %}>有举报</option></select></div>
       <div class="field"><label for="feed-author">作者 ID</label><input id="feed-author" name="author" value="{{ author }}" maxlength="128"></div>
       <div class="field"><label for="feed-search">内容关键词</label><input id="feed-search" name="search" value="{{ search }}" maxlength="120"></div>
+      <div class="field"><label for="feed-pool">动态池类型</label><input id="feed-pool" name="pool_type" value="{{ pool_type }}" maxlength="64" placeholder="例如 public"></div>
+      <div class="field"><label for="feed-sort">排序</label><select id="feed-sort" name="sort"><option value="newest" {% if sort == 'newest' %}selected{% endif %}>最新优先</option><option value="oldest" {% if sort == 'oldest' %}selected{% endif %}>最早优先</option><option value="reports" {% if sort == 'reports' %}selected{% endif %}>举报最多</option><option value="hides" {% if sort == 'hides' %}selected{% endif %}>隐藏最多</option></select></div>
       <button class="button button--primary" type="submit">筛选</button>
+      <a class="button button--quiet" href="{{ url_for('social') }}">重置</a>
     </form>
   </section>
+
   <section class="panel">
-    <div class="panel__header"><div><p class="section-kicker">CONTENT QUEUE</p><h2>社交内容</h2><p class="panel__subtitle">最多显示最近 100 条符合筛选条件的内容。</p></div></div>
-    {% for feed in feeds %}
-    <article class="moderation-card">
-      <div class="moderation-card__heading"><div><strong>{{ value(feed.author_name, '未知作者') }}</strong><span>作者 ID {{ value(feed.author_id) }} · {{ feed.create_at|date_time }} · {{ value(feed.pool_type) }} / {{ value(feed.pool_name) }}</span></div><span class="status {% if feed.is_poisoned %}status--negative{% else %}status--positive{% endif %}"><span class="status__dot" aria-hidden="true"></span>{% if feed.is_poisoned %}已隐藏{% else %}正常{% endif %}</span></div>
-      <dl class="moderation-meta"><div><dt>地图</dt><dd>{{ value(feed.level_id) }}</dd></div><div><dt>举报</dt><dd>{{ value(feed.report_count, '0') }} / {{ value(feed.total_report_count, '0') }}</dd></div><div><dt>隐藏</dt><dd>{{ value(feed.total_hide_count, '0') }}</dd></div><div><dt>点赞</dt><dd>{{ value(feed.total_like_count, '0') }}</dd></div><div><dt>到期</dt><dd>{{ feed.expire_at|date_time }}</dd></div></dl>
-      <p class="moderation-card__message">{{ value(feed.message, '无文字内容') }}</p>
-      <form method="post" action="{{ url_for('update_social', feed_id=feed.social_feed_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if feed.is_poisoned %}<button class="button button--outline" name="action" value="restore" type="submit">恢复内容</button>{% else %}<button class="button button--outline" name="action" value="hide" type="submit">隐藏内容</button>{% endif %}</form>
-    </article>
-    {% else %}<div class="empty-state"><strong>没有匹配的社交内容</strong><span>玩家创建的社交内容会显示在这里。</span></div>{% endfor %}
+    <div class="panel__header"><div><p class="section-kicker">CONTENT QUEUE</p><h2>内容队列</h2><p class="panel__subtitle">第 {{ page }} / {{ pages }} 页 · 共 {{ total }} 条；每页 {{ page_size }} 条。勾选后可在顶部批量处理。</p></div></div>
+    <form method="post" action="{{ url_for('update_social_bulk') }}" data-social-bulk>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="queue-toolbar">
+        <label class="queue-select"><input type="checkbox" data-social-select-all> 全选本页</label>
+        <span class="queue-selected" data-social-selected-count>已选 0 条</span>
+        <button class="button button--outline" name="action" value="hide" type="submit">批量隐藏</button>
+        <button class="button button--outline" name="action" value="restore" type="submit">批量恢复</button>
+      </div>
+      {% for feed in feeds %}
+      <article class="moderation-card" data-social-item>
+        <div class="moderation-card__heading">
+          <div class="moderation-card__identity">
+            <input type="checkbox" name="feed_id" value="{{ feed.social_feed_id }}" data-social-select-item aria-label="选择 {{ feed.social_feed_id }}">
+            <div><strong>{{ value(feed.author_name, '未知作者') }}</strong><span>作者 ID {{ value(feed.author_id) }} · {{ feed.create_at|date_time }} · {{ value(feed.pool_type) }} / {{ value(feed.pool_name) }}</span></div>
+          </div>
+          <span class="status {% if feed.is_poisoned %}status--negative{% else %}status--positive{% endif %}"><span class="status__dot" aria-hidden="true"></span>{% if feed.is_poisoned %}已隐藏{% else %}正常{% endif %}</span>
+        </div>
+        <dl class="moderation-meta"><div><dt>地图</dt><dd>{{ value(feed.level_id) }}</dd></div><div><dt>举报</dt><dd>{{ value(feed.report_count, '0') }} / {{ value(feed.total_report_count, '0') }}</dd></div><div><dt>隐藏</dt><dd>{{ value(feed.total_hide_count, '0') }}</dd></div><div><dt>点赞</dt><dd>{{ value(feed.total_like_count, '0') }}</dd></div><div><dt>到期</dt><dd>{{ feed.expire_at|date_time }}</dd></div></dl>
+        <p class="moderation-card__message">{{ value(feed.message, '无文字内容') }}</p>
+        <div class="moderation-card__actions">
+          {% if feed.is_poisoned %}<button class="button button--outline" formaction="{{ url_for('update_social', feed_id=feed.social_feed_id) }}" name="action" value="restore" type="submit">恢复内容</button>{% else %}<button class="button button--outline" formaction="{{ url_for('update_social', feed_id=feed.social_feed_id) }}" name="action" value="hide" type="submit">隐藏内容</button>{% endif %}
+          <a class="button button--quiet" href="{{ url_for('reports', feed=feed.social_feed_id) }}">查看举报{% if feed.report_count %} · {{ feed.report_count }}{% endif %}</a>
+        </div>
+      </article>
+      {% else %}<div class="empty-state"><strong>没有匹配的社交内容</strong><span>玩家创建的社交内容会显示在这里。</span></div>{% endfor %}
+    </form>
+    {% if pages > 1 %}
+    <div class="pagination"><span class="pagination__summary">第 {{ page }} / {{ pages }} 页 · 共 {{ total }} 条</span><div class="pagination__actions">
+      {% if page > 1 %}<a class="button button--outline" href="{{ url_for('social', state=selected_state, author=author, search=search, pool_type=pool_type, sort=sort, page=page-1) }}">上一页</a>{% endif %}
+      {% if page < pages %}<a class="button button--outline" href="{{ url_for('social', state=selected_state, author=author, search=search, pool_type=pool_type, sort=sort, page=page+1) }}">下一页</a>{% endif %}
+    </div></div>
+    {% endif %}
   </section>
 </div>
 {% endblock %}

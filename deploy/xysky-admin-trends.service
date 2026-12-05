@@ -1,0 +1,15 @@
+[Unit]
+Description=SkyLine admin aggregate trend sampler
+After=xysky-admin.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/xysky-admin
+Environment=TZ=Asia/Shanghai
+ExecStart=/opt/xysky-admin/venv/bin/python /opt/xysky-admin/trend_sampler.py
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/opt/xysky-admin/state

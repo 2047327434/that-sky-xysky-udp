@@ -1,0 +1,63 @@
+{% extends 'base.html' %}
+{% block title %}节点管理{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static', filename='nodes.css', v='20261204-nodes2') }}">{% endblock %}
+{% block content %}
+<div class="page-stack nodes-page" data-nodes-endpoint="{{ url_for('nodes_data') }}" data-merge-endpoint="{{ url_for('nodes_merge') }}">
+  <input type="hidden" id="nodes-csrf" value="{{ csrf_token() }}">
+
+  <section class="page-intro">
+    <div>
+      <p class="eyebrow">ROOM NODES</p>
+      <h1>节点管理</h1>
+      <p class="page-intro__description">查看 QWD 节点、房间占用和玩家；支持把源房间的全部玩家强制合并到目标房间。</p>
+    </div>
+    <div class="monitor-refresh" role="status" aria-live="off">
+      <span class="monitor-refresh__dot" id="nodes-connection-dot" aria-hidden="true"></span>
+      <span id="nodes-connection">正在读取节点</span>
+      <span id="nodes-sampled-at">—</span>
+    </div>
+  </section>
+
+  <section class="nodes-summary" aria-label="节点汇总">
+    <article class="nodes-summary__chip nodes-summary__chip--total"><span>节点总数</span><strong id="nodes-total">—</strong></article>
+    <article class="nodes-summary__chip nodes-summary__chip--ok"><span>健康节点</span><strong id="nodes-healthy">—</strong></article>
+    <article class="nodes-summary__chip"><span>房间总数</span><strong id="nodes-rooms">—</strong></article>
+    <article class="nodes-summary__chip"><span>当前玩家</span><strong id="nodes-players">—</strong></article>
+    <article class="nodes-summary__chip"><span>总容量</span><strong id="nodes-capacity">—</strong></article>
+  </section>
+
+  <section class="panel monitor-panel" aria-labelledby="nodes-table-title">
+    <div class="panel__header"><div><p class="section-kicker">NODE STATUS</p><h2 id="nodes-table-title">节点状态</h2><p class="panel__subtitle">连接状态、房间占用、负载与最后心跳</p></div></div>
+    <div class="monitor-table-wrap">
+      <table class="monitor-table nodes-table">
+        <colgroup><col style="width:30%"><col style="width:14%"><col style="width:22%"><col style="width:14%"><col style="width:20%"></colgroup>
+        <thead><tr><th scope="col">节点</th><th scope="col">状态</th><th scope="col">玩家 / 容量</th><th scope="col">负载</th><th scope="col">最后心跳</th></tr></thead>
+        <tbody id="nodes-table"><tr><td colspan="5" class="monitor-empty">正在读取节点…</td></tr></tbody>
+      </table>
+    </div>
+    <div class="nodes-list-footer"><button class="button button--outline button--compact" type="button" id="nodes-expand" hidden></button></div>
+  </section>
+
+  <section class="panel monitor-panel" aria-labelledby="nodes-rooms-title">
+    <div class="panel__header"><div><p class="section-kicker">ROOMS & PLAYERS</p><h2 id="nodes-rooms-title">房间与玩家</h2><p class="panel__subtitle">按节点列出房间；玩家信息来自 QWD telemetry，仅用于后台排障</p></div></div>
+    <div id="nodes-room-list" class="nodes-room-list"><p class="monitor-empty">正在读取房间…</p></div>
+    <div class="nodes-list-footer"><button class="button button--outline button--compact" type="button" id="rooms-expand" hidden></button></div>
+  </section>
+
+  <section class="panel monitor-panel" aria-labelledby="nodes-recommend-title">
+    <div class="panel__header"><div><p class="section-kicker">RECOMMENDED MERGES</p><h2 id="nodes-recommend-title">推荐合并</h2><p class="panel__subtitle">优先把人数少的房间合并到人数更多、未满且合并后不超容量的房间；等级匹配优先。</p></div></div>
+    <div id="merge-recommendations" class="nodes-recommendations"><p class="monitor-empty">正在计算推荐…</p></div>
+  </section>
+
+  <section class="panel monitor-panel" aria-labelledby="nodes-merge-title">
+    <div class="panel__header"><div><p class="section-kicker">FORCE MERGE</p><h2 id="nodes-merge-title">强制合并房间</h2><p class="panel__subtitle">选择源房间和目标房间，把源房间的玩家迁移到目标房间。</p></div></div>
+    <div class="nodes-merge">
+      <label class="field" for="merge-source">源房间<select id="merge-source" disabled><option value="">加载中…</option></select></label>
+      <label class="field" for="merge-target">目标房间<select id="merge-target" disabled><option value="">加载中…</option></select></label>
+      <button class="button button--primary" type="button" id="merge-button" disabled>强制合并</button>
+    </div>
+    <p id="merge-status" class="nodes-merge__status" role="status">等待节点数据。</p>
+  </section>
+</div>
+<script src="{{ url_for('static', filename='nodes.js', v='20261204-nodes2') }}" defer></script>
+{% endblock %}

@@ -1,9 +1,9 @@
 [Unit]
-Description=Run SkyLine SQLite backup every six hours
+Description=Run SkyLine SQLite backup every two hours
 
 [Timer]
 OnBootSec=10min
-OnCalendar=*-*-* 02,08,14,20:15:00
+OnCalendar=*-*-* 00/2:15:00
 Persistent=true
 RandomizedDelaySec=5m
 AccuracySec=1m

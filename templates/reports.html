@@ -5,28 +5,50 @@
 {% block title %}举报与处罚{% endblock %}
 {% block content %}
 <div class="page-stack">
-  <section class="page-intro"><div><p class="eyebrow">REPORTS & INFRACTIONS</p><h1>举报与处罚</h1><p class="page-intro__description">处理玩家举报，并按需要创建登录限制。</p></div><a class="button button--outline" href="{{ url_for('social') }}">社交内容审核</a></section>
+  <section class="page-intro"><div><p class="eyebrow">REPORTS & INFRACTIONS</p><h1>举报处理</h1><p class="page-intro__description">先处理待审举报，再结合聊天上下文和社交内容决定处理结果。</p></div><a class="button button--outline" href="{{ url_for('social') }}">内容审核</a></section>
+
+  <nav class="module-tabs" aria-label="社交审核导航">
+    <a href="{{ url_for('social') }}">内容审核</a>
+    <a class="is-active" href="{{ url_for('reports') }}">举报处理{% if open_reports %} <span class="queue-count">{{ open_reports }}</span>{% endif %}</a>
+    <a href="{{ url_for('chat_messages') }}">聊天归档</a>
+    <a href="{{ url_for('social_infractions') }}">违规 / 处罚</a>
+  </nav>
+
+  <section class="overview-kpis" aria-label="举报概览">
+    <div class="overview-kpi overview-kpi--alert"><span class="overview-kpi__label">待处理</span><strong>{{ counts.get('open', 0) }}</strong><span class="overview-kpi__meta">需要运营跟进</span></div>
+    <div class="overview-kpi"><span class="overview-kpi__label">已处理</span><strong>{{ counts.get('resolved', 0) }}</strong><span class="overview-kpi__meta">已确认处理</span></div>
+    <div class="overview-kpi"><span class="overview-kpi__label">已驳回</span><strong>{{ counts.get('dismissed', 0) }}</strong><span class="overview-kpi__meta">已判定不处理</span></div>
+    <div class="overview-kpi"><span class="overview-kpi__label">全部举报</span><strong>{{ total_reports }}</strong><span class="overview-kpi__meta">当前保留的举报记录</span></div>
+  </section>
+
   <section class="panel">
     <form class="inline-fields filter-form" method="get">
-      <div class="field"><label for="report-state">状态</label><select id="report-state" name="state"><option value="">全部状态</option>{% for state in states %}<option value="{{ state }}" {% if state == selected_state %}selected{% endif %}>{{ state }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="report-state">状态</label><select id="report-state" name="state"><option value="">全部状态</option><option value="open" {% if selected_state == 'open' %}selected{% endif %}>待处理</option><option value="resolved" {% if selected_state == 'resolved' %}selected{% endif %}>已处理</option><option value="dismissed" {% if selected_state == 'dismissed' %}selected{% endif %}>已驳回</option></select></div>
       <div class="field"><label for="report-type">类型</label><select id="report-type" name="type"><option value="">全部类型</option>{% for type in types %}<option value="{{ type }}" {% if type == selected_type %}selected{% endif %}>{{ type }}</option>{% endfor %}</select></div>
       <div class="field"><label for="report-offender">被举报玩家 ID</label><input id="report-offender" name="offender" value="{{ offender }}" maxlength="128"></div>
+      <div class="field"><label for="report-reporter">举报人 ID</label><input id="report-reporter" name="reporter" value="{{ reporter }}" maxlength="128"></div>
+      <div class="field"><label for="report-feed">社交内容 ID</label><input id="report-feed" name="feed" value="{{ feed }}" maxlength="160"></div>
+      <div class="field"><label for="report-search">举报说明关键词</label><input id="report-search" name="search" value="{{ search }}" maxlength="120"></div>
+      <div class="field"><label for="report-sort">排序</label><select id="report-sort" name="sort"><option value="newest" {% if sort == 'newest' %}selected{% endif %}>待处理优先 / 最新</option><option value="oldest" {% if sort == 'oldest' %}selected{% endif %}>待处理优先 / 最早</option></select></div>
       <button class="button button--primary" type="submit">筛选</button>
+      <a class="button button--quiet" href="{{ url_for('reports') }}">重置</a>
     </form>
   </section>
+
   <section class="panel">
-    <div class="panel__header"><div><p class="section-kicker">REPORT QUEUE</p><h2>举报列表</h2><p class="panel__subtitle">最多显示最近 100 条符合筛选条件的举报。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">REPORT QUEUE</p><h2>举报队列</h2><p class="panel__subtitle">第 {{ page }} / {{ pages }} 页 · 共 {{ total }} 条；每页 {{ page_size }} 条。待处理举报优先显示。</p></div></div>
     {% for report in reports %}
     <article class="moderation-card">
-      <div class="moderation-card__heading"><div><strong>{{ value(report.offender_name, '未知玩家') }}</strong><span>被举报 ID {{ value(report.offender_id) }} · 举报人 {{ value(report.reporter_name, report.reporter_user_id) }} · {{ report.created_at|date_time }}</span></div><span class="status {% if report.state == 'open' %}status--negative{% else %}status--neutral{% endif %}"><span class="status__dot" aria-hidden="true"></span>{{ report.state }}</span></div>
+      <div class="moderation-card__heading"><div><strong>{{ value(report.offender_name, '未知玩家') }}</strong><span>被举报 ID {{ value(report.offender_id) }} · 举报人 {{ value(report.reporter_name, report.reporter_user_id) }} · {{ report.created_at|date_time }}</span></div><span class="status {% if report.state == 'open' %}status--negative{% else %}status--neutral{% endif %}"><span class="status__dot" aria-hidden="true"></span>{% if report.state == 'open' %}待处理{% elif report.state == 'resolved' %}已处理{% elif report.state == 'dismissed' %}已驳回{% else %}{{ report.state }}{% endif %}</span></div>
       <dl class="moderation-meta"><div><dt>类型</dt><dd>{{ value(report.report_type) }}</dd></div><div><dt>社交内容</dt><dd>{{ value(report.social_feed_id) }}</dd></div><div><dt>聊天引用</dt><dd>{{ value(report.chat_msg) }}</dd></div></dl>
       <p class="moderation-card__message">{{ value(report.message, '未填写说明') }}</p>
+      <div class="moderation-card__actions"><a class="button button--quiet" href="{{ url_for('chat_messages', player=report.offender_id, range='30d') }}">查看被举报玩家完整聊天记录</a></div>
       <section class="report-chat-context" aria-label="被举报玩家近期聊天">
         <h3>被举报玩家近期消息</h3>
         <p class="panel__subtitle">显示举报前 7 天内且仍在 30 天保留期中的账号聊天。</p>
         {% for chat in report_messages[report.id] %}
         <article class="report-chat-context__message">
-          <div><time>{{ chat.sent_at|date_time }}</time>{% if report.chat_msg and chat.message_id == report.chat_msg %}<strong>举报引用消息</strong>{% endif %}</div>
+          <div><time>{{ chat.sent_at|date_time }}</time>{% if report.chat_msg and (chat.message_id == report.chat_msg or chat.message == report.chat_msg) %}<strong>举报引用消息</strong>{% endif %}</div>
           <p>{{ chat.message }}</p>
           <small>消息 ID {{ chat.message_id }} · 对话对象 {{ chat.recipient_id }}{% if chat.channel %} · {{ chat.channel }}{% endif %}</small>
         </article>
@@ -37,6 +59,12 @@
       {% endif %}
     </article>
     {% else %}<div class="empty-state"><strong>没有匹配的举报</strong><span>新的玩家举报会显示在这里。</span></div>{% endfor %}
+    {% if pages > 1 %}
+    <div class="pagination"><span class="pagination__summary">第 {{ page }} / {{ pages }} 页 · 共 {{ total }} 条</span><div class="pagination__actions">
+      {% if page > 1 %}<a class="button button--outline" href="{{ url_for('reports', state=selected_state, type=selected_type, offender=offender, reporter=reporter, feed=feed, search=search, sort=sort, page=page-1) }}">上一页</a>{% endif %}
+      {% if page < pages %}<a class="button button--outline" href="{{ url_for('reports', state=selected_state, type=selected_type, offender=offender, reporter=reporter, feed=feed, search=search, sort=sort, page=page+1) }}">下一页</a>{% endif %}
+    </div></div>
+    {% endif %}
   </section>
   {% set ops_actions = ['chat-messages', 'chat-violation', 'reports', 'infractions', 'infraction-create', 'infraction-revoke', 'friends', 'friend-operation', 'social-feeds', 'social-state'] %}{% set ops_title = '社交与审核官方操作' %}{% include '_ops_panel.html' %}
 </div>

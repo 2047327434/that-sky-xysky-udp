@@ -1,0 +1,11 @@
+[Unit]
+Description=Sample aggregate online and economy trends
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+RandomizedDelaySec=20
+Unit=xysky-admin-trends.service
+
+[Install]
+WantedBy=timers.target

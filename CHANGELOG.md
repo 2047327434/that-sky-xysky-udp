@@ -2,17 +2,36 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
-## [Unreleased]
+## [2.3.0] - 2026-12-05
 
 ### Added
 
+- QWD node management at `/admin/nodes` with node/room/player visibility, capacity and heartbeat status, same-level merge recommendations, and a CSRF-protected force merge through QWD `/debug/move` without opening or writing the main database.
+- QWD debug-token support through `QWD_DEBUG_TOKEN` (plus `QWD_MONITOR_HOST` and `QWD_MONITOR_PORT`) for both monitor sampling and node management.
+- Admin monitoring now covers the 30 ColorSky UDP rooms on ports `19133-19162` and maps their systemd unit names correctly.
+- Chat archive moved to the admin bridge layer: `onPlayerChat` writes to the independent `/opt/xysky-admin/state/chat_archive.db`, keeps a rolling 30-day window, and no longer writes the main `sky.db` archive table.
+- Report handling reads the new archive, shows the reported player's recent messages as sender or recipient, highlights the report message by ID or text, and links to the player's full 30-day chat history.
+- `admin-bridge` `metrics` action using official repositories and WebSocket online IDs for aggregate trend samples.
+- Social moderation workspace: content KPI overview, state/author/keyword/pool filters, sorting, pagination, bulk hide/restore and direct links to the matching report queue; report queue adds KPI counts, reporter/social-feed/keyword filters, open-first ordering and pagination.
+- Admin navigation now links directly to content moderation, report handling and chat archive; moderation pages cross-link to each other and keep filter state in pagination.
+- `chat-commands` v1.8.6 supports `/指令 货币 活动代币 <数量>` as an alias for the configured current event currency, with the existing official repository write and `inbox_attachment.update_currency` WebSocket delivery.
+- `chat-commands` v1.8.4 raises the permanent-wing cap from 13 to 128 and the total wing limit from 141 to 256; `/指令 光翼` validates and generates additional `s_xxxx` permanent wings as needed.
 - `chat-commands` v1.8.3 currency claim commands: `/指令 货币`, `/指令 货币 <货币名>` and `/指令 货币 <货币名> <数量>`, with a concise help menu that explicitly lists the season-candle format, `/指令 货币 全部` full list and a 99,999 balance cap. `季节蜡烛`, `奇妙之旅限定蜡烛` and `season_candle` resolve to the same currency.
 - Currency claims push the official `inbox_attachment.update_currency` WebSocket message after the repository write, so online clients update immediately without changing any WS interface.
 - `admin-bridge` maintenance action `currency-zero-all` for zeroing every currency field through the official repository.
 
 ### Fixed
 
-- Trend samples now read the online count from the official `online` bridge action instead of SQLite `player_status`; failed official reads skip the sample rather than writing a misleading zero.
+- Chat archive defaults to the last 30 days instead of 24 hours, shows the latest archived message time, and links to the 30-day view when the selected range is empty; archived messages older than 24 hours no longer make the timeline appear unavailable.
+- Reports now use the independent chat archive and preserve the report-quoted message through both ID and message text matching.
+- Trend samples now read aggregate metrics from the official `metrics` bridge action instead of opening `sky.db`; failed official reads skip the sample rather than writing a misleading zero.
+
+### Changed
+
+- SQLite quick checks run every 15 minutes instead of daily; consistent backups run every two hours and retain 48 files instead of 14.
+- Trend samples are stored in `/opt/xysky-admin/state/trends.db` through the `xysky-admin-trends` timer, keeping the main database out of the sampling path.
+- The admin chat page filters by player ID across both sender and recipient IDs.
+- Android client repack documentation and the bootloader patch helper are included for operators who need to point a client at their own service endpoint.
 
 ## [2.1.1] - 2026-12-04
 

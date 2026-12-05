@@ -4,12 +4,14 @@ const fs = require('fs');
 const path = require('path');
 
 const STATE_FILE = '/opt/xysky/data/server/chat_commands_checkin.json';
+const EVENT_CURRENCY_FILE = '/opt/xysky/data/server/chat_commands_event.json';
+const DEFAULT_EVENT_CURRENCY_FIELD = 'event_candle_days_of_feast';
 const COMMAND_PREFIX = '/指令';
 const CHECKIN_REWARD = 5;
 const COMMAND_COOLDOWN_MS = 1500;
 const MAX_COMMAND_LENGTH = 300;
 const BASE_WING_COUNT = 128;
-const MAX_PERMANENT_WINGS = 13;
+const MAX_PERMANENT_WINGS = 128;
 const MAX_WING_COUNT = BASE_WING_COUNT + MAX_PERMANENT_WINGS;
 const PERMANENT_WING_PATTERN = /^s_[a-z]{4}$/;
 const WING_WRITE_COOLDOWN_MS = 10000;
@@ -106,10 +108,12 @@ function helpText() {
     '每日签到领取 5 蜡烛',
     '/指令 货币',
     '查看货币领取菜单',
+    '/指令 货币 活动代币 <数量>',
+    '领取当前活动代币',
     '/指令 身高',
     '查看或修改身高',
     '/指令 光翼',
-    '查看或设置光翼数量（0-141）'
+    `查看或设置光翼数量（0-${MAX_WING_COUNT}）`
   ].join('\n');
 }
 
@@ -419,6 +423,18 @@ async function heightCommand(api, userId, args) {
   }
 }
 
+function currentEventCurrency(api) {
+  const definitions = currencyDefinitions(api);
+  let field = DEFAULT_EVENT_CURRENCY_FIELD;
+  try {
+    const config = JSON.parse(fs.readFileSync(EVENT_CURRENCY_FILE, 'utf8'));
+    if (config && typeof config.field === 'string' && config.field) field = config.field;
+  } catch (error) {
+    if (error.code !== 'ENOENT') api.logger.warn('chat-commands event currency config read failed: ' + error.message);
+  }
+  return definitions.find(row => row.field === field) || null;
+}
+
 function currencyDefinitions(api) {
   try {
     const defs = api.staticData.getCurrencyDefs();
@@ -467,6 +483,7 @@ function currencyFullListText(api) {
 function resolveCurrency(api, raw) {
   const input = String(raw || '').trim();
   if (!input) return null;
+  if (input === '活动代币' || input === '当前活动代币') return currentEventCurrency(api);
   const lower = input.toLowerCase();
   return currencyDefinitions(api).find(row =>
     row.name === input || row.field.toLowerCase() === lower || row.aliases.includes(lower)
@@ -520,13 +537,17 @@ async function currencyCommand(api, userId, args) {
   if (args.length === 1 && (args[0] === '全部' || args[0] === '列表')) return currencyFullListText(api);
   if (args.length === 1 && args[0] === '帮助') return currencyHelpText(api);
 
+  const eventAlias = args[0] === '活动代币' || args[0] === '当前活动代币';
   const currency = resolveCurrency(api, args[0]);
   if (!currency) return `🟥 未找到货币「${safeText(args[0], 24)}」。发送 /指令 货币 查看可用货币`;
+  if (eventAlias && !currentEventCurrency(api)) return '🟥 当前活动代币未配置，请检查 server/chat_commands_event.json';
 
   if (args.length === 1) {
     try {
       const current = await readCurrencyValue(api, userId, currency.field);
-      return `🟦 ${currency.name}｜当前 ${current}\n格式：/指令 货币 ${currency.name} <数量>`;
+      const label = eventAlias ? `活动代币（${currency.name}）` : currency.name;
+      const usage = eventAlias ? '活动代币' : currency.name;
+      return `🟦 ${label}｜当前 ${current}\n格式：/指令 货币 ${usage} <数量>`;
     } catch (error) {
       api.logger.warn(`chat-commands currency read failed user=${userId} field=${currency.field} error=${error.message}`);
       return '🟥 货币读取失败，请稍后再试';
@@ -534,12 +555,17 @@ async function currencyCommand(api, userId, args) {
   }
 
   if (args.length !== 2) {
-    return `🟥 格式：/指令 货币 ${currency.name} <数量>，例如 /指令 货币 爱心 500`;
+    const usage = eventAlias ? '活动代币' : currency.name;
+    return `🟥 格式：/指令 货币 ${usage} <数量>，例如 /指令 货币 爱心 500`;
   }
 
+  return grantCurrency(api, userId, currency, args[1]);
+}
+
+async function grantCurrency(api, userId, currency, amountRaw) {
   let amount;
   try {
-    amount = parseCurrencyAmount(args[1]);
+    amount = parseCurrencyAmount(amountRaw);
   } catch (error) {
     return `🟥 ${error.message}`;
   }
@@ -581,7 +607,7 @@ async function currencyCommand(api, userId, args) {
 
 module.exports = {
   name: 'chat-commands',
-  version: '1.8.3',
+  version: '1.8.6',
   init(api) {
     loadState(api);
     loadBundleWingNames(api);
@@ -629,7 +655,7 @@ module.exports = {
       reply(api, event, text);
     }, { priority: 5 });
 
-    api.logger.info('chat-commands v1.8.3 enabled: 光翼上限 141（128 基础 + 13 永久），货币上限 99999，货币到账走官方 WS inbox_attachment');
+    api.logger.info(`chat-commands v1.8.6 enabled: 光翼上限 ${MAX_WING_COUNT}（${BASE_WING_COUNT} 基础 + ${MAX_PERMANENT_WINGS} 永久），货币上限 99999，货币到账走官方 WS inbox_attachment`);
   },
   dispose() {
     lastCommandAt.clear();

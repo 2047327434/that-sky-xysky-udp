@@ -4,7 +4,7 @@
 
 Skyline Admin Console 将玩家运营、活动排期、社交审核、消息通知、服务监控和官方插件能力整合到一个可审计的 Web 界面中。管理后台不直接暴露 XYSky 账号服务，而是通过本机 `admin-bridge` 插件调用官方 Repository、staticData、dailyQuest、eventEngine 和 WebSocket API。
 
-- 当前版本：`2.1.1`
+- 当前版本：`2.3.0`
 - 管理后台：Flask 3 + Gunicorn
 - 桥接插件：`admin-bridge` v2.0.0
 - 许可：AGPL-3.0
@@ -45,6 +45,7 @@ Skyline Admin Console 将玩家运营、活动排期、社交审核、消息通�
 - [配置参考](#配置参考)
 - [桥接层使用](#桥接层使用)
 - [Admin Bridge API](#admin-bridge-api)
+- [2.3.0 发布说明](docs/release-2.3.0-zh.md)
 - [2.1.1 发布说明](docs/release-2.1.1-zh.md)
 - [2.1.0 发布说明](docs/release-2.1.0-zh.md)
 - [安全模型](#安全模型)
@@ -117,8 +118,9 @@ XYSky 账号服务提供玩家数据、任务、活动、聊天、消息和 WebS
 
 - 好友关系
 - 社交动态与评论开关
-- 官方聊天记录查询
-- 玩家举报与社交动态举报
+- 内容审核队列：状态、作者、关键词、动态池筛选与批量隐藏/恢复
+- 玩家举报与社交动态举报，支持举报队列筛选和分页
+- 独立聊天归档与举报上下文联动
 - 违规记录、限制与解除
 
 ### 消息与通知
@@ -131,6 +133,7 @@ XYSky 账号服务提供玩家数据、任务、活动、聊天、消息和 WebS
 ### 平台运维
 
 - 服务监控与错误统计
+- QWD 节点、房间、玩家与推荐合并，支持强制合并
 - 趋势报表
 - 插件启用、停用与重载
 - 维护模式、构建版本与烛火倍率
@@ -470,6 +473,7 @@ skyline-admin-console/
 │   ├── xysky-admin.service      # systemd 单元
 │   ├── xysky-db-*.service       # SQLite 备份与完整性检查
 │   ├── xysky-db-*.timer         # 定时器
+│   ├── xysky-admin-trends.*     # 趋势采样服务与定时器
 │   └── nginx.conf.example       # TLS 反向代理样例
 ├── docs/
 │   ├── architecture.md          # 架构与信任边界
@@ -477,7 +481,8 @@ skyline-admin-console/
 │   ├── bridge.md                # 桥接层安装、调用、扩展与排障
 │   ├── deployment-zh.md         # 完整中文部署流程
 │   ├── release-2.1.0-zh.md      # 2.1.0 中文发布说明
-│   └── release-2.1.1-zh.md      # 2.1.1 中文发布说明
+│   ├── release-2.1.1-zh.md      # 2.1.1 中文发布说明
+│   └── release-2.3.0-zh.md      # 2.3.0 中文发布说明
 ├── scripts/
 │   ├── bootstrap_settings.py    # 生成密码哈希和会话密钥
 │   ├── init_bridge_secret.py    # 生成桥接共享密钥
@@ -762,11 +767,16 @@ curl -I https://admin.example.com/admin/login
 | `XYSKY_MOTD_FILE` | `/opt/xysky/data/server/motd.json` | MOTD 数据 |
 | `XYSKY_PLUGIN_DIR` | `/opt/xysky/plugins` | 插件目录 |
 | `XYSKY_WAX_YIELD_FILE` | `/opt/xysky/data/server/wax_yield.json` | 烛火倍率配置 |
+| `XYSKY_TREND_DATABASE` | `/opt/xysky-admin/state/trends.db` | 独立趋势数据库 |
+| `XYSKY_CHAT_ARCHIVE_DB` | `/opt/xysky-admin/state/chat_archive.db` | 独立聊天归档数据库 |
 | `XYSKY_BUILD_VERSION_FILE` | `/opt/xysky/data/server/build_version.json` | 构建版本与维护模式 |
 | `XYSKY_LOG_DIR` | `/opt/xysky` | 服务日志根目录 |
 | `ADMIN_BRIDGE_SECRET_FILE` | `/opt/xysky/data/server/admin_bridge.json` | 桥接共享密钥 |
 | `ADMIN_BRIDGE_HOST` | `127.0.0.1` | 桥接主机 |
 | `ADMIN_BRIDGE_PORT` | `18080` | 桥接端口 |
+| `QWD_MONITOR_HOST` | `127.0.0.1` | QWD 监控主机 |
+| `QWD_MONITOR_PORT` | `1131` | QWD 监控端口 |
+| `QWD_DEBUG_TOKEN` | 空 | QWD debug API token；启用 `debug.api_token` 时必填 |
 | `SESSION_COOKIE_SECURE` | `true` | 是否只通过 HTTPS 发送会话 Cookie |
 | `SESSION_LIFETIME_SECONDS` | `3600` | 管理员会话有效期 |
 
@@ -879,8 +889,8 @@ Admin 的玩家业务写入优先走 `admin-bridge`：
 
 仓库提供 `scripts/db_maintenance.py` 和 `deploy/xysky-db-*.service` / `.timer`：
 
-- 每 6 小时使用 SQLite Backup API 做一致性备份，默认保留 14 份。
-- 每天执行 `quick_check`，每周执行完整 `integrity_check` 和 `foreign_key_check`。
+- 每 2 小时使用 SQLite Backup API 做一致性备份，默认保留 48 份。
+- 每 15 分钟执行 `quick_check`，每周执行完整 `integrity_check` 和 `foreign_key_check`。
 - 备份写入 `/opt/xysky/backups/auto`，不会复制运行中的主库和 WAL。
 - 检查磁盘剩余空间，默认低于 10% 失败。
 

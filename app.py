@@ -46,13 +46,16 @@ def env_int(name, default):
 from official_client import OfficialClient, OfficialApiError
 
 
+UDP_ROOM_PORTS = tuple(range(19133, 19163))
+
+
+def udp_room_unit(port):
+    return 'xysky-udp-colorsky' if port == 19138 else f'xysky-udp-colorsky-{port}'
+
+
 SERVICES = (
     ('sky-xysky', '账号服务', 'HTTP / WebSocket'),
-    ('sky-xysky-udp', '实时游戏服务 A', 'ENet / UDP'),
-    ('sky-xysky-udp-b', '实时游戏服务 B', 'ENet / UDP'),
-    ('sky-xysky-udp-c', '实时游戏服务 C', 'ENet / UDP'),
-    ('sky-xysky-udp-d', '实时游戏服务 D', 'ENet / UDP'),
-    ('sky-xysky-udp-e', '实时游戏服务 E', 'ENet / UDP'),
+    *((udp_room_unit(port), f'UDP 房间 {port}', 'ENet / UDP') for port in UDP_ROOM_PORTS),
     ('xysky-qwd', 'QWD 房间管理', 'HTTP / WebSocket'),
 )
 PAGE_SIZE = 20
@@ -60,11 +63,7 @@ ONLINE_WINDOW_SECONDS = 120
 BEIJING_TZ = timezone(timedelta(hours=8))
 MONITOR_UNITS = (
     ('sky-xysky', '账号服务'),
-    ('sky-xysky-udp', '实时游戏服务 A'),
-    ('sky-xysky-udp-b', '实时游戏服务 B'),
-    ('sky-xysky-udp-c', '实时游戏服务 C'),
-    ('sky-xysky-udp-d', '实时游戏服务 D'),
-    ('sky-xysky-udp-e', '实时游戏服务 E'),
+    *((udp_room_unit(port), f'UDP 房间 {port}') for port in UDP_ROOM_PORTS),
     ('xysky-qwd', 'QWD 房间管理'),
     ('xysky-motd-proxy', 'HTTP/WS 代理'),
     ('xysky-admin', '管理后台'),
@@ -75,11 +74,7 @@ MONITOR_PORTS = (
     ('管理后台 HTTPS', 8443, 'tcp'),
     ('旧版代理入口', 25565, 'tcp'),
     ('账号服务内部端口', 18080, 'tcp'),
-    ('实时游戏 UDP A', 19133, 'udp'),
-    ('实时游戏 UDP B', 19134, 'udp'),
-    ('实时游戏 UDP C', 19135, 'udp'),
-    ('实时游戏 UDP D', 19136, 'udp'),
-    ('实时游戏 UDP E', 19137, 'udp'),
+    *((f'UDP 房间 {port}', port, 'udp') for port in UDP_ROOM_PORTS),
     ('QWD HTTP', 1131, 'tcp'),
     ('历史 TCP 入口', 8000, 'tcp'),
     ('历史 UDP 入口', 9312, 'udp'),
@@ -244,7 +239,9 @@ class MonitorSampler:
         try:
             connection = http.client.HTTPConnection(os.environ.get('QWD_MONITOR_HOST', '127.0.0.1'),
                                                     int(os.environ.get('QWD_MONITOR_PORT', '1131')), timeout=1)
-            connection.request('GET', '/debug/allnode')
+            token = os.environ.get('QWD_DEBUG_TOKEN', '').strip()
+            headers = {'x-debug-token': token} if token else {}
+            connection.request('GET', '/debug/allnode', headers=headers)
             response = connection.getresponse()
             payload = json.loads(response.read().decode('utf-8'))
             connection.close()
@@ -389,11 +386,6 @@ class MonitorSampler:
                 pass
             log_units = {
                 '账号服务': 'sky-xysky',
-                '实时游戏服务 A': 'sky-xysky-udp',
-                '实时游戏服务 B': 'sky-xysky-udp-b',
-                '实时游戏服务 C': 'sky-xysky-udp-c',
-                '实时游戏服务 D': 'sky-xysky-udp-d',
-                '实时游戏服务 E': 'sky-xysky-udp-e',
                 'QWD 房间管理': 'xysky-qwd',
             }
             for label, path in self.app.config['LOG_FILES'].items():
@@ -515,6 +507,12 @@ def ensure_admin_insights_schema(database):
             created_at INTEGER NOT NULL
         )''')
         writer.execute('CREATE INDEX IF NOT EXISTS idx_admin_audit_user_time ON admin_audit_events(user_id, created_at DESC, event_id DESC)')
+
+
+def ensure_trend_schema(database):
+    path = Path(database).resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path, timeout=10)) as writer, writer:
         writer.execute('''CREATE TABLE IF NOT EXISTS admin_metric_samples (
             sample_at INTEGER PRIMARY KEY,
             user_count INTEGER NOT NULL,
@@ -526,47 +524,44 @@ def ensure_admin_insights_schema(database):
         )''')
 
 
-def official_online_count(timeout=5):
+def official_metrics(timeout=20):
     try:
-        data = OfficialClient().call('online', timeout=timeout)
-        count = data.get('count') if isinstance(data, dict) else None
-        if isinstance(count, bool):
-            return None
-        count = int(count)
-        return count if count >= 0 else None
-    except (OfficialApiError, OSError, TypeError, ValueError, AttributeError) as error:
-        logging.getLogger(__name__).warning('官方在线人数采样失败: %s', error)
+        data = OfficialClient().call('metrics', timeout=timeout)
+        if not isinstance(data, dict): return None
+        totals = data.get('currencyTotals')
+        if not isinstance(totals, dict): return None
+        return {
+            'user_count': int(data['userCount']),
+            'online_count': int(data['onlineCount']),
+            'candles_total': int(totals.get('candles', 0)),
+            'wax_total': int(totals.get('wax', 0)),
+            'season_candle_total': int(totals.get('season_candle', 0)),
+            'prestige_total': int(totals.get('prestige', 0)),
+        }
+    except (OfficialApiError, OSError, TypeError, ValueError, KeyError) as error:
+        logging.getLogger(__name__).warning('官方趋势指标读取失败: %s', error)
         return None
 
 
-def sample_admin_metrics(database='/opt/xysky/data/db/sky.db', now=None, online_count=None):
+def sample_admin_metrics(database='/opt/xysky/data/db/sky.db', trend_database='/opt/xysky-admin/state/trends.db', now=None):
     now = int(time.time()) if now is None else int(now)
     sample_at = now // 300 * 300
-    if online_count is None:
-        online_count = official_online_count()
-    if online_count is None:
-        logging.getLogger(__name__).warning('跳过趋势采样：官方在线人数不可用')
+    metrics = official_metrics()
+    if metrics is None:
+        logging.getLogger(__name__).warning('跳过趋势采样：官方指标不可用')
         return None
-    database = Path(database).resolve()
-    with closing(sqlite3.connect(f'{database.as_uri()}?mode=rw', uri=True, timeout=3)) as reader:
-        reader.execute('PRAGMA query_only=ON')
-        user_count = reader.execute('SELECT COUNT(*) FROM users').fetchone()[0]
-        totals = reader.execute(
-            'SELECT COALESCE(SUM(candles),0),COALESCE(SUM(wax),0),'
-            'COALESCE(SUM(season_candle),0),COALESCE(SUM(prestige),0) FROM currency'
-        ).fetchone()
-    with closing(sqlite3.connect(f'{database.as_uri()}?mode=rw', uri=True, timeout=5)) as writer, writer:
+    ensure_trend_schema(trend_database)
+    path = Path(trend_database).resolve()
+    with closing(sqlite3.connect(path, timeout=5)) as writer, writer:
         writer.execute('BEGIN IMMEDIATE')
         writer.execute(
             'INSERT INTO admin_metric_samples(sample_at,user_count,online_count,candles_total,wax_total,season_candle_total,prestige_total) '
             'VALUES (?,?,?,?,?,?,?) ON CONFLICT(sample_at) DO UPDATE SET '
             'user_count=excluded.user_count,online_count=excluded.online_count,candles_total=excluded.candles_total,'
             'wax_total=excluded.wax_total,season_candle_total=excluded.season_candle_total,prestige_total=excluded.prestige_total',
-            (sample_at, user_count, online_count, *totals),
+            (sample_at, metrics['user_count'], metrics['online_count'], metrics['candles_total'], metrics['wax_total'], metrics['season_candle_total'], metrics['prestige_total']),
         )
         writer.execute('DELETE FROM admin_metric_samples WHERE sample_at<?', (now - 90 * 86400,))
-        writer.execute('DELETE FROM admin_audit_events WHERE created_at<?', (now - 30 * 86400,))
-        writer.execute('DELETE FROM player_chat_archive WHERE sent_at<?', (now - 30 * 86400,))
     return sample_at
 
 
@@ -577,11 +572,230 @@ def insert_admin_audit(connection, user_id, actor, action, summary, details=None
     )
 
 
+def qwd_debug_call(path, payload=None, timeout=5):
+    host = os.environ.get('QWD_MONITOR_HOST', '127.0.0.1')
+    port = env_int('QWD_MONITOR_PORT', 1131)
+    token = os.environ.get('QWD_DEBUG_TOKEN', '').strip()
+    headers = {'Accept': 'application/json'}
+    if token:
+        headers['x-debug-token'] = token
+    body = None
+    method = 'GET'
+    if payload is not None:
+        method = 'POST'
+        body = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+        headers['Content-Type'] = 'application/json'
+    connection = http.client.HTTPConnection(host, port, timeout=timeout)
+    try:
+        connection.request(method, path, body=body, headers=headers)
+        response = connection.getresponse()
+        raw = response.read()
+        status = response.status
+    finally:
+        connection.close()
+    try:
+        data = json.loads(raw.decode('utf-8')) if raw else None
+    except (UnicodeDecodeError, ValueError):
+        data = None
+    return status, data
+
+
+def qwd_nodes_snapshot():
+    snapshot = {'available': False, 'error': None, 'nodes': [], 'recommendations': [],
+                'summary': {'nodes': 0, 'healthy': 0, 'rooms': 0, 'players': 0, 'capacity': 0},
+                'sampled_at': int(time.time())}
+    try:
+        status, payload = qwd_debug_call('/debug/allnode', timeout=2)
+    except (OSError, http.client.HTTPException) as error:
+        snapshot['error'] = f'QWD 连接失败: {error}'
+        return snapshot
+    if status != 200 or not isinstance(payload, dict):
+        message = 'QWD 未授权' if status == 401 else f'QWD HTTP {status}'
+        data = payload.get('data') if isinstance(payload, dict) else None
+        if isinstance(data, dict) and isinstance(data.get('message'), str):
+            message = data['message']
+        snapshot['error'] = message
+        return snapshot
+    data = payload.get('data') if isinstance(payload.get('data'), dict) else {}
+    raw_nodes = data.get('nodes') if isinstance(data.get('nodes'), list) else []
+    nodes = []
+    total_rooms = 0
+    total_players = 0
+    total_capacity = 0
+    healthy = 0
+    for raw_node in raw_nodes:
+        if not isinstance(raw_node, dict):
+            continue
+        raw_rooms = raw_node.get('rooms') if isinstance(raw_node.get('rooms'), list) else []
+        rooms = []
+        node_players = 0
+        for raw_room in raw_rooms:
+            if not isinstance(raw_room, dict):
+                continue
+            raw_players = raw_room.get('players') if isinstance(raw_room.get('players'), list) else []
+            players = []
+            for raw_player in raw_players:
+                if not isinstance(raw_player, dict):
+                    continue
+                telemetry = raw_player.get('telemetry') if isinstance(raw_player.get('telemetry'), dict) else {}
+                position = telemetry.get('position')
+                players.append({
+                    'player_id': str(raw_player.get('playerId') or ''),
+                    'session_id': str(telemetry.get('sessionId') or ''),
+                    'level_id': telemetry.get('levelId'),
+                    'lv_seq': telemetry.get('lvSeq'),
+                    'status': str(telemetry.get('status') or ''),
+                    'is_host': bool(telemetry.get('isHost')),
+                    'position': position if isinstance(position, list) else None,
+                    'updated_at': raw_player.get('updatedAt'),
+                })
+            players.sort(key=lambda item: item['player_id'])
+            player_count = raw_room.get('playerCount')
+            if isinstance(player_count, bool) or not isinstance(player_count, int):
+                player_count = len(players)
+            room = {
+                'room_id': str(raw_room.get('roomId') or ''),
+                'udp_host': str(raw_room.get('udpHost') or ''),
+                'udp_port': raw_room.get('udpPort'),
+                'capacity': raw_room.get('capacity'),
+                'player_count': max(0, player_count),
+                'draining': bool(raw_room.get('draining')),
+                'version': raw_room.get('version'),
+                'players': players,
+            }
+            rooms.append(room)
+            node_players += room['player_count']
+            if isinstance(room.get('capacity'), int) and not isinstance(room.get('capacity'), bool):
+                total_capacity += room['capacity']
+        rooms.sort(key=lambda item: (item['udp_port'] is None, item['udp_port'] or 0, item['room_id']))
+        connected = bool(raw_node.get('connected'))
+        draining = bool(raw_node.get('draining'))
+        node_id = str(raw_node.get('nodeId') or '')
+        node_label = node_id
+        if not node_label and rooms:
+            first_room = rooms[0]
+            if first_room.get('udp_host') and first_room.get('udp_port') is not None:
+                node_label = f"{first_room['udp_host']}:{first_room['udp_port']}"
+            else:
+                node_label = first_room.get('room_id') or ''
+        if not node_label:
+            node_label = '未知节点'
+        if connected and not draining:
+            healthy += 1
+        total_rooms += len(rooms)
+        total_players += node_players
+        nodes.append({
+            'node_id': node_id,
+            'node_label': node_label,
+            'connected': connected,
+            'draining': draining,
+            'load': raw_node.get('load'),
+            'capacity': raw_node.get('capacity'),
+            'protocol_version': raw_node.get('protocolVersion'),
+            'last_seen_at': raw_node.get('lastSeenAt'),
+            'room_count': len(rooms),
+            'player_count': node_players,
+            'rooms': rooms,
+        })
+    nodes.sort(key=lambda item: item['node_label'])
+    snapshot.update({
+        'available': True,
+        'nodes': nodes,
+        'recommendations': qwd_merge_recommendations(nodes),
+        'summary': {'nodes': len(nodes), 'healthy': healthy,
+                    'rooms': total_rooms, 'players': total_players,
+                    'capacity': total_capacity},
+    })
+    return snapshot
+
+
+def qwd_merge_recommendations(nodes, limit=3):
+    rooms = []
+    for node in nodes:
+        for room in node.get('rooms') or []:
+            if room.get('draining'):
+                continue
+            player_count = room.get('player_count')
+            capacity = room.get('capacity')
+            if not isinstance(player_count, int) or isinstance(player_count, bool):
+                continue
+            if not isinstance(capacity, int) or isinstance(capacity, bool) or capacity <= 0:
+                continue
+            if player_count <= 0 or player_count >= capacity:
+                continue
+            levels = set()
+            for player in room.get('players') or []:
+                level = player.get('level_id')
+                if isinstance(level, int) and not isinstance(level, bool):
+                    levels.add(level)
+            rooms.append({
+                'node_label': node.get('node_label') or node.get('node_id') or '未知节点',
+                'room_id': room.get('room_id') or '',
+                'player_count': player_count,
+                'capacity': capacity,
+                'levels': levels,
+            })
+
+    sources = sorted(rooms, key=lambda item: (item['player_count'], item['room_id']))
+    used = set()
+    recommendations = []
+    for source in sources:
+        if source['room_id'] in used:
+            continue
+        candidates = []
+        for target in rooms:
+            if target['room_id'] == source['room_id'] or target['room_id'] in used:
+                continue
+            if target['player_count'] <= 0:
+                continue
+            if target['player_count'] < source['player_count']:
+                continue
+            if target['player_count'] + source['player_count'] > target['capacity']:
+                continue
+            same_level = bool(source['levels']) and bool(target['levels']) and source['levels'].issubset(target['levels'])
+            level_overlap = bool(source['levels'] & target['levels'])
+            candidates.append({
+                'target': target,
+                'same_level': same_level,
+                'level_overlap': level_overlap,
+            })
+        if not candidates:
+            continue
+        candidates.sort(key=lambda item: (
+            0 if item['same_level'] else 1 if item['level_overlap'] else 2,
+            -item['target']['player_count'],
+            item['target']['capacity'] - item['target']['player_count'] - source['player_count'],
+            item['target']['room_id'],
+        ))
+        best = candidates[0]
+        target = best['target']
+        recommendations.append({
+            'source_room_id': source['room_id'],
+            'source_node_label': source['node_label'],
+            'source_player_count': source['player_count'],
+            'source_capacity': source['capacity'],
+            'target_room_id': target['room_id'],
+            'target_node_label': target['node_label'],
+            'target_player_count': target['player_count'],
+            'target_capacity': target['capacity'],
+            'resulting_count': target['player_count'] + source['player_count'],
+            'same_level': best['same_level'],
+            'level_overlap': best['level_overlap'],
+        })
+        used.add(source['room_id'])
+        used.add(target['room_id'])
+        if len(recommendations) >= limit:
+            break
+    return recommendations
+
+
 def create_app(config=None):
     app = Flask(__name__)
     log_dir = env_path('XYSKY_LOG_DIR', '/opt/xysky')
     app.config.update(
         DATABASE=env_path('XYSKY_DATABASE', '/opt/xysky/data/db/sky.db'),
+        TREND_DATABASE=env_path('XYSKY_TREND_DATABASE', '/opt/xysky-admin/state/trends.db'),
+        CHAT_ARCHIVE_DB=env_path('XYSKY_CHAT_ARCHIVE_DB', '/opt/xysky-admin/state/chat_archive.db'),
         ITEM_CATALOG=env_path('XYSKY_ITEM_CATALOG', '/opt/xysky/data/clients/all_items.json'),
         CONSUMABLE_DEFS=env_path('XYSKY_CONSUMABLE_DEFS', '/opt/xysky/data/server/consumable_defs.json'),
         BUFF_DEFS=env_path('XYSKY_BUFF_DEFS', '/opt/xysky/data/server/buff_defs.json'),
@@ -603,11 +817,6 @@ def create_app(config=None):
         BUILD_VERSION_FILE=env_path('XYSKY_BUILD_VERSION_FILE', '/opt/xysky/data/server/build_version.json'),
         LOG_FILES={
             '账号服务': f'{log_dir}/xysky.log',
-            '实时游戏服务 A': f'{log_dir}/xysky-udp/udp.log',
-            '实时游戏服务 B': f'{log_dir}/xysky-udp/udp-b.log',
-            '实时游戏服务 C': f'{log_dir}/xysky-udp/udp-c.log',
-            '实时游戏服务 D': f'{log_dir}/xysky-udp/udp-d.log',
-            '实时游戏服务 E': f'{log_dir}/xysky-udp/udp-e.log',
             'QWD 房间管理': f'{log_dir}/qwd/qwd.log',
         },
         SESSION_COOKIE_SECURE=env_path('SESSION_COOKIE_SECURE', 'true').lower() not in ('0', 'false', 'no'),
@@ -625,6 +834,7 @@ def create_app(config=None):
         raise RuntimeError('后台认证配置不完整')
     ensure_new_player_bundle_schema(app.config['DATABASE'])
     ensure_admin_insights_schema(app.config['DATABASE'])
+    ensure_trend_schema(app.config['TREND_DATABASE'])
     ensure_chat_messages_schema(app.config['DATABASE'])
 
     attempts = {}
@@ -648,6 +858,17 @@ def create_app(config=None):
             g.db.execute('PRAGMA query_only=ON')
         return g.db
 
+    def chat_archive_db():
+        if 'chat_archive_db' not in g:
+            path = Path(app.config['CHAT_ARCHIVE_DB'])
+            if not path.is_file():
+                g.chat_archive_db = None
+            else:
+                uri = quote(str(path.resolve()), safe='/')
+                g.chat_archive_db = sqlite3.connect(f'file:{uri}?mode=ro', uri=True, timeout=3)
+                g.chat_archive_db.row_factory = sqlite3.Row
+        return g.chat_archive_db
+
     app.jinja_env.finalize = lambda value: '—' if value is None else value
 
     @app.teardown_appcontext
@@ -655,6 +876,9 @@ def create_app(config=None):
         connection = g.pop('db', None)
         if connection is not None:
             connection.close()
+        archive = g.pop('chat_archive_db', None)
+        if archive is not None:
+            archive.close()
 
     def unlock_candidates():
         with open(app.config['ITEM_CATALOG'], encoding='utf-8') as f:
@@ -1002,6 +1226,81 @@ def create_app(config=None):
     def monitor_data():
         return jsonify(monitor.snapshot())
 
+    @app.get('/admin/nodes')
+    @login_required
+    def nodes_page():
+        return render_template('nodes.html')
+
+    @app.get('/admin/api/nodes')
+    @login_required
+    def nodes_data():
+        return jsonify(qwd_nodes_snapshot())
+
+    @app.post('/admin/api/nodes/merge')
+    @login_required
+    def nodes_merge():
+        source_room_id = request.form.get('source_room_id', '').strip()
+        target_room_id = request.form.get('target_room_id', '').strip()
+        if not source_room_id or not target_room_id:
+            return jsonify({'ok': False, 'error': '请选择源房间和目标房间'}), 400
+        if len(source_room_id) > 128 or len(target_room_id) > 128:
+            return jsonify({'ok': False, 'error': '房间 ID 过长'}), 400
+        if source_room_id == target_room_id:
+            return jsonify({'ok': False, 'error': '源房间和目标房间不能相同'}), 400
+        snapshot = qwd_nodes_snapshot()
+        if not snapshot.get('available'):
+            return jsonify({'ok': False, 'error': snapshot.get('error') or 'QWD 不可用'}), 502
+        rooms = {}
+        for node in snapshot.get('nodes') or []:
+            for room in node.get('rooms') or []:
+                rooms[room.get('room_id')] = (node, room)
+        source = rooms.get(source_room_id)
+        target = rooms.get(target_room_id)
+        if source is None or target is None:
+            return jsonify({'ok': False, 'error': '房间不存在或已销毁，请刷新后重试'}), 404
+        source_node, source_room = source
+        target_node, target_room = target
+        if source_room.get('draining') or target_room.get('draining'):
+            return jsonify({'ok': False, 'error': '排空中的房间不能作为合并源或目标'}), 409
+        if source_room.get('player_count', 0) <= 0:
+            return jsonify({'ok': False, 'error': '源房间没有玩家'}), 409
+        player_ids = [player.get('player_id') for player in source_room.get('players') or []
+                      if player.get('player_id')]
+        if len(player_ids) != source_room.get('player_count'):
+            return jsonify({'ok': False, 'error': '玩家列表不完整，暂不执行合并，请稍后刷新重试'}), 409
+        capacity = target_room.get('capacity')
+        target_count = target_room.get('player_count', 0)
+        if isinstance(capacity, int) and not isinstance(capacity, bool) and target_count + len(player_ids) > capacity:
+            return jsonify({'ok': False,
+                            'error': f'目标房间容量不足：{target_count}/{capacity}，需要再容纳 {len(player_ids)} 人'}), 409
+        payload = {
+            'sourceRoomId': source_room_id,
+            'targetRoomId': target_room_id,
+            'playerIds': player_ids,
+            'reason': 'admin console force merge',
+        }
+        try:
+            status, result = qwd_debug_call('/debug/move', payload=payload, timeout=20)
+        except (OSError, http.client.HTTPException) as error:
+            return jsonify({'ok': False, 'error': f'QWD 连接失败: {error}'}), 502
+        if status != 200:
+            message = f'QWD HTTP {status}'
+            data = result.get('data') if isinstance(result, dict) else None
+            if isinstance(data, dict) and isinstance(data.get('message'), str):
+                message = data['message']
+            return jsonify({'ok': False, 'error': message}), 502
+        code = result.get('code') if isinstance(result, dict) else None
+        if code not in (0, None):
+            data = result.get('data') if isinstance(result, dict) else None
+            message = data.get('message') if isinstance(data, dict) else None
+            return jsonify({'ok': False, 'error': message or f'QWD 拒绝合并（code={code}）'}), 409
+        app.logger.info('QWD force merge %s -> %s players=%s node=%s', source_room_id,
+                        target_room_id, len(player_ids), source_node.get('node_label'))
+        return jsonify({'ok': True, 'moved': len(player_ids),
+                        'source_room_id': source_room_id,
+                        'target_room_id': target_room_id,
+                        'target_node_id': target_node.get('node_id')})
+
     @app.get('/admin/trends')
     @login_required
     def trends_page():
@@ -1015,11 +1314,14 @@ def create_app(config=None):
         if selected not in ranges:
             abort(400)
         now = int(time.time())
-        rows = db().execute(
-            'SELECT sample_at,user_count,online_count,candles_total,wax_total,season_candle_total,prestige_total '
-            'FROM admin_metric_samples WHERE sample_at>=? AND sample_at<=? ORDER BY sample_at',
-            (now - ranges[selected], now),
-        ).fetchall()
+        trend_path = Path(app.config['TREND_DATABASE']).resolve()
+        with closing(sqlite3.connect(trend_path, timeout=3)) as trend_db:
+            trend_db.row_factory = sqlite3.Row
+            rows = trend_db.execute(
+                'SELECT sample_at,user_count,online_count,candles_total,wax_total,season_candle_total,prestige_total '
+                'FROM admin_metric_samples WHERE sample_at>=? AND sample_at<=? ORDER BY sample_at',
+                (now - ranges[selected], now),
+            ).fetchall()
         return jsonify({'range': selected, 'sample_interval_seconds': 300,
                         'points': [dict(row) for row in rows]})
 
@@ -3278,7 +3580,7 @@ def create_app(config=None):
     @login_required
     def chat_messages():
         ranges = {'24h': 86400, '7d': 7 * 86400, '30d': 30 * 86400, 'all': 30 * 86400}
-        selected_range = request.args.get('range', '24h')
+        selected_range = request.args.get('range', '30d')
         if selected_range not in ranges:
             abort(400)
         player = request.args.get('player', '').strip()[:128]
@@ -3288,31 +3590,48 @@ def create_app(config=None):
             page = 1
         now = int(time.time())
         since = now - ranges[selected_range]
-        connection = db()
-        total = connection.execute('SELECT COUNT(*) FROM player_chat_archive WHERE sent_at>=? AND sent_at<=?',
-                                   (now - 30 * 86400, now)).fetchone()[0]
-        count_in_range = connection.execute('SELECT COUNT(*) FROM player_chat_archive WHERE sent_at>=? AND sent_at<=?',
-                                            (since, now)).fetchone()[0]
-        where = 'WHERE sent_at>=? AND sent_at<=?'
-        params = [since, now]
-        if player:
-            where += ' AND sender_id=?'
-            params.append(player)
-        filtered_total = connection.execute(f'SELECT COUNT(*) FROM player_chat_archive {where}', params).fetchone()[0]
-        pages = max(1, math.ceil(filtered_total / 50))
-        page = min(page, pages)
-        rows = connection.execute(
-            'SELECT m.message_id,m.sender_id,COALESCE(sender.username,m.sender_id) AS sender_name,'
-            'm.recipient_id,COALESCE(recipient.username,m.recipient_id) AS recipient_name,'
-            'm.channel,m.level_id,m.message,m.sent_at FROM player_chat_archive m '
-            'LEFT JOIN users sender ON sender.user_id=m.sender_id '
-            'LEFT JOIN users recipient ON recipient.user_id=m.recipient_id '
-            f'{where} ORDER BY m.sent_at DESC,m.message_id DESC LIMIT 50 OFFSET ?',
-            (*params, (page - 1) * 50),
-        ).fetchall()
+        archive = chat_archive_db()
+        total = latest_sent_at = count_in_range = filtered_total = 0
+        rows = []
+        pages = 1
+        if archive is not None:
+            try:
+                total = archive.execute('SELECT COUNT(*) FROM chat_archive WHERE sent_at>=? AND sent_at<=?',
+                                        (now - 30 * 86400, now)).fetchone()[0]
+                latest_sent_at = archive.execute(
+                    'SELECT MAX(sent_at) FROM chat_archive WHERE sent_at>=? AND sent_at<=?',
+                    (now - 30 * 86400, now),
+                ).fetchone()[0]
+                count_in_range = archive.execute('SELECT COUNT(*) FROM chat_archive WHERE sent_at>=? AND sent_at<=?',
+                                                 (since, now)).fetchone()[0]
+                where = 'WHERE sent_at>=? AND sent_at<=?'
+                params = [since, now]
+                if player:
+                    where += ' AND (sender_id=? OR recipient_id=?)'
+                    params.extend((player, player))
+                filtered_total = archive.execute(f'SELECT COUNT(*) FROM chat_archive {where}', params).fetchone()[0]
+                pages = max(1, math.ceil(filtered_total / 50))
+                page = min(page, pages)
+                raw_rows = archive.execute(
+                    'SELECT message_id,sender_id,recipient_id,channel,level_id,message,sent_at '
+                    f'FROM chat_archive {where} ORDER BY sent_at DESC,message_id DESC LIMIT 50 OFFSET ?',
+                    (*params, (page - 1) * 50),
+                ).fetchall()
+                rows = [dict(row) for row in raw_rows]
+                if rows:
+                    user_ids = sorted({row['sender_id'] for row in rows} | {row['recipient_id'] for row in rows if row['recipient_id']})
+                    placeholders = ','.join('?' for _ in user_ids)
+                    names = {row['user_id']: row['username'] for row in db().execute(
+                        f'SELECT user_id,username FROM users WHERE user_id IN ({placeholders})', user_ids).fetchall()}
+                    for row in rows:
+                        row['sender_name'] = names.get(row['sender_id']) or row['sender_id']
+                        row['recipient_name'] = names.get(row['recipient_id']) or row['recipient_id']
+            except sqlite3.OperationalError as error:
+                if 'no such table' not in str(error).lower():
+                    app.logger.warn('chat archive read failed: %s', error)
         return render_template('chat_messages.html', messages=rows, selected_range=selected_range,
                                player=player, page=page, pages=pages, filtered_total=filtered_total,
-                               count_in_range=count_in_range, total=total)
+                               count_in_range=count_in_range, total=total, latest_sent_at=latest_sent_at)
 
     @app.get('/admin/reports')
     @login_required
@@ -3320,8 +3639,16 @@ def create_app(config=None):
         state = request.args.get('state', '')
         report_type = request.args.get('type', '').strip()[:32]
         offender = request.args.get('offender', '').strip()[:128]
-        if state not in ('', 'open', 'resolved', 'dismissed'):
+        reporter = request.args.get('reporter', '').strip()[:128]
+        feed = request.args.get('feed', '').strip()[:160]
+        query = request.args.get('search', '').strip()[:120]
+        sort = request.args.get('sort', 'newest')
+        if state not in ('', 'open', 'resolved', 'dismissed') or sort not in ('newest', 'oldest'):
             abort(400)
+        try:
+            page = max(1, int(request.args.get('page', '1')))
+        except ValueError:
+            page = 1
         clauses, params = [], []
         if state:
             clauses.append('r.state=?')
@@ -3332,31 +3659,62 @@ def create_app(config=None):
         if offender:
             clauses.append('r.offender_id=?')
             params.append(offender)
+        if reporter:
+            clauses.append('r.reporter_user_id=?')
+            params.append(reporter)
+        if feed:
+            clauses.append('r.social_feed_id=?')
+            params.append(feed)
+        if query:
+            clauses.append("COALESCE(r.message, '') LIKE ? ESCAPE '\\'")
+            escaped = query.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+            params.append(f'%{escaped}%')
         where = ('WHERE ' + ' AND '.join(clauses)) if clauses else ''
-        rows = db().execute(
+        connection = db()
+        total = connection.execute(f'SELECT COUNT(*) FROM player_reports r {where}', params).fetchone()[0]
+        pages = max(1, math.ceil(total / PAGE_SIZE))
+        page = min(page, pages)
+        order = 'r.created_at ASC' if sort == 'oldest' else 'r.created_at DESC'
+        rows = connection.execute(
             'SELECT r.id, r.reporter_user_id, r.offender_id, r.report_type, r.message, r.social_feed_id, r.chat_msg, '
             'r.state, r.created_at, COALESCE(reporter.username, r.reporter_user_id) AS reporter_name, '
             'COALESCE(offender.username, r.offender_id) AS offender_name '
             'FROM player_reports r LEFT JOIN users reporter ON reporter.user_id=r.reporter_user_id '
             'LEFT JOIN users offender ON offender.user_id=r.offender_id '
-            f'{where} ORDER BY r.created_at DESC LIMIT 100',
-            params,
+            f'{where} ORDER BY CASE WHEN r.state=\'open\' THEN 0 ELSE 1 END, {order} LIMIT ? OFFSET ?',
+            (*params, PAGE_SIZE, (page - 1) * PAGE_SIZE),
         ).fetchall()
         now = int(time.time())
         report_messages = {}
+        archive = chat_archive_db()
         for report in rows:
             cutoff = max(now - 30 * 86400, report['created_at'] - 7 * 86400)
-            recent = db().execute(
-                'SELECT m.message_id,m.sender_id,m.recipient_id,m.channel,m.level_id,m.message,m.sent_at '
-                'FROM player_chat_archive m WHERE m.sender_id=? AND m.sent_at>=? AND m.sent_at<=? '
-                'ORDER BY (m.message_id=?) DESC,m.sent_at DESC,m.message_id DESC LIMIT 20',
-                (report['offender_id'], cutoff, report['created_at'], report['chat_msg'] or ''),
-            ).fetchall()
+            recent = []
+            if archive is not None:
+                try:
+                    recent = archive.execute(
+                        'SELECT message_id,sender_id,recipient_id,channel,level_id,message,sent_at '
+                        'FROM chat_archive WHERE (sender_id=? OR recipient_id=?) AND sent_at>=? AND sent_at<=? '
+                        'ORDER BY (message_id=? OR message=?) DESC,sent_at DESC,message_id DESC LIMIT 20',
+                        (report['offender_id'], report['offender_id'], cutoff, report['created_at'],
+                         report['chat_msg'] or '', report['chat_msg'] or ''),
+                    ).fetchall()
+                except sqlite3.OperationalError as error:
+                    if 'no such table' not in str(error).lower():
+                        app.logger.warn('report chat archive read failed: %s', error)
             report_messages[report['id']] = recent
-        types = [row[0] for row in db().execute('SELECT DISTINCT CAST(report_type AS TEXT) FROM player_reports ORDER BY report_type').fetchall()]
+        counts = {row['state']: row['count'] for row in connection.execute(
+            'SELECT state, COUNT(*) AS count FROM player_reports GROUP BY state').fetchall()}
+        types = [row[0] for row in connection.execute(
+            'SELECT DISTINCT CAST(report_type AS TEXT) FROM player_reports ORDER BY report_type').fetchall()]
+        open_reports = connection.execute("SELECT COUNT(*) FROM player_reports WHERE state='open'").fetchone()[0]
         return render_template('reports.html', reports=rows, report_messages=report_messages,
                                states=('open', 'resolved', 'dismissed'), types=types,
-                               selected_state=state, selected_type=report_type, offender=offender)
+                               selected_state=state, selected_type=report_type, offender=offender,
+                               reporter=reporter, feed=feed, search=query, sort=sort,
+                               page=page, pages=pages, total=total, counts=counts,
+                               total_reports=sum(counts.values()), open_reports=open_reports,
+                               page_size=PAGE_SIZE)
 
     @app.post('/admin/reports/<int:report_id>')
     @login_required
@@ -3401,31 +3759,61 @@ def create_app(config=None):
         state = request.args.get('state', '')
         author = request.args.get('author', '').strip()[:128]
         query = request.args.get('search', '').strip()[:120]
-        if state not in ('', 'normal', 'hidden'):
+        pool_type = request.args.get('pool_type', '').strip()[:64]
+        sort = request.args.get('sort', 'newest')
+        if state not in ('', 'normal', 'hidden', 'reported') or sort not in ('newest', 'oldest', 'reports', 'hides'):
             abort(400)
+        try:
+            page = max(1, int(request.args.get('page', '1')))
+        except ValueError:
+            page = 1
         clauses, params = [], []
         if state == 'normal':
             clauses.append('f.is_poisoned=0')
         elif state == 'hidden':
             clauses.append('f.is_poisoned=1')
+        elif state == 'reported':
+            clauses.append('(f.total_report_count>0 OR EXISTS (SELECT 1 FROM social_feed_reports r WHERE r.social_feed_id=f.social_feed_id))')
         if author:
             clauses.append('f.author_id=?')
             params.append(author)
+        if pool_type:
+            clauses.append('f.pool_type=?')
+            params.append(pool_type)
         if query:
             clauses.append("COALESCE(f.message, '') LIKE ? ESCAPE '\\'")
             escaped = query.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
             params.append(f'%{escaped}%')
         where = ('WHERE ' + ' AND '.join(clauses)) if clauses else ''
-        feeds = db().execute(
+        orders = {
+            'newest': 'f.created_at DESC',
+            'oldest': 'f.created_at ASC',
+            'reports': 'report_count DESC, f.created_at DESC',
+            'hides': 'f.total_hide_count DESC, f.created_at DESC',
+        }
+        connection = db()
+        total = connection.execute(f'SELECT COUNT(*) FROM social_feeds f {where}', params).fetchone()[0]
+        pages = max(1, math.ceil(total / PAGE_SIZE))
+        page = min(page, pages)
+        feeds = connection.execute(
             'SELECT f.social_feed_id, f.author_id, COALESCE(u.username, f.author_id) AS author_name, f.pool_type, '
-            'f.pool_name, f.level_id, f.message, f.state, f.is_poisoned, f.create_at, f.expire_at, '
+            'f.pool_name, f.level_id, f.message, f.state, f.is_poisoned, f.create_at, f.created_at, f.expire_at, '
             'f.total_report_count, f.total_hide_count, f.total_like_count, '
             '(SELECT COUNT(*) FROM social_feed_reports r WHERE r.social_feed_id=f.social_feed_id) AS report_count '
             'FROM social_feeds f LEFT JOIN users u ON u.user_id=f.author_id '
-            f'{where} ORDER BY f.created_at DESC LIMIT 100',
-            params,
+            f'{where} ORDER BY {orders[sort]} LIMIT ? OFFSET ?',
+            (*params, PAGE_SIZE, (page - 1) * PAGE_SIZE),
         ).fetchall()
-        return render_template('social.html', feeds=feeds, selected_state=state, author=author, search=query)
+        summary = connection.execute(
+            'SELECT COUNT(*) AS total, COALESCE(SUM(f.is_poisoned=1),0) AS hidden, '
+            'COALESCE(SUM(f.total_report_count>0 OR EXISTS (SELECT 1 FROM social_feed_reports r WHERE r.social_feed_id=f.social_feed_id)),0) AS reported, '
+            "COALESCE(SUM(date(f.created_at,'unixepoch','localtime')=date('now','localtime')),0) AS today "
+            'FROM social_feeds f'
+        ).fetchone()
+        open_reports = connection.execute("SELECT COUNT(*) FROM player_reports WHERE state='open'").fetchone()[0]
+        return render_template('social.html', feeds=feeds, summary=summary, open_reports=open_reports,
+                               selected_state=state, author=author, search=query, pool_type=pool_type,
+                               sort=sort, page=page, pages=pages, total=total, page_size=PAGE_SIZE)
 
     @app.post('/admin/social/<feed_id>')
     @login_required
@@ -3446,6 +3834,42 @@ def create_app(config=None):
             abort(404)
         app.logger.info('管理员更新社交内容审核状态 action=%s', action)
         flash('内容已隐藏。' if value else '内容已恢复。', 'success')
+        return redirect(url_for('social'))
+
+    @app.post('/admin/social/bulk')
+    @login_required
+    def update_social_bulk():
+        action = request.form.get('action')
+        if action not in ('hide', 'restore'):
+            abort(400)
+        feed_ids = []
+        for feed_id in request.form.getlist('feed_id'):
+            feed_id = feed_id.strip()
+            if feed_id and len(feed_id) <= 160 and feed_id not in feed_ids:
+                feed_ids.append(feed_id)
+        if not feed_ids or len(feed_ids) > 100:
+            abort(400)
+        value = 1 if action == 'hide' else 0
+        placeholders = ','.join('?' for _ in feed_ids)
+        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
+        with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
+            writer.execute('BEGIN IMMEDIATE')
+            rows = writer.execute(
+                f'SELECT social_feed_id,author_id FROM social_feeds WHERE social_feed_id IN ({placeholders})',
+                feed_ids,
+            ).fetchall()
+            if len(rows) != len(feed_ids):
+                abort(404)
+            writer.execute(
+                f'UPDATE social_feeds SET is_poisoned=? WHERE social_feed_id IN ({placeholders})',
+                (value, *feed_ids),
+            )
+            for feed_id, author_id in rows:
+                if author_id:
+                    insert_admin_audit(writer, author_id, app.config['ADMIN_USER'], 'moderation', '批量审核社交内容',
+                                       {'action': action, 'feed_id': feed_id, 'bulk': True})
+        app.logger.info('管理员批量更新社交内容审核状态 action=%s count=%d', action, len(feed_ids))
+        flash(f'已批量{"隐藏" if value else "恢复"} {len(feed_ids)} 条内容。', 'success')
         return redirect(url_for('social'))
 
     @app.get('/admin/logs')
