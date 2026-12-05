@@ -15,6 +15,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import unicodedata
 import uuid
 from collections import deque
 from contextlib import closing
@@ -60,6 +61,16 @@ SERVICES = (
 )
 PAGE_SIZE = 20
 ONLINE_WINDOW_SECONDS = 120
+MODERATION_CATEGORY_LABELS = {
+    'politics': '涉政',
+    'sexual': '色情',
+    'minor': '未成年',
+    'crime': '违法犯罪',
+    'abuse': '辱骂',
+    'self_harm': '自伤',
+}
+MODERATION_SEVERITY_LABELS = {'P0': 'P0 严重', 'P1': 'P1 高', 'P2': 'P2 关注'}
+MODERATION_STATUS_LABELS = {'pending': '待审核', 'claimed': '审核中', 'resolved': '已处理', 'dismissed': '已驳回'}
 BEIJING_TZ = timezone(timedelta(hours=8))
 MONITOR_UNITS = (
     ('sky-xysky', '账号服务'),
@@ -493,6 +504,90 @@ def ensure_chat_messages_schema(database):
         writer.execute('CREATE INDEX IF NOT EXISTS idx_chat_messages_recipient_time ON player_chat_archive(recipient_id, sent_at DESC, message_id DESC)')
 
 
+def normalize_moderation_text(value):
+    text = unicodedata.normalize('NFKC', str(value or '')).lower()
+    return re.sub(r'[\s\W_]+', '', text, flags=re.UNICODE)
+
+
+def ensure_moderation_schema(database, terms_file):
+    path = Path(database).resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path, timeout=10)) as writer, writer:
+        writer.execute('BEGIN IMMEDIATE')
+        writer.execute('''CREATE TABLE IF NOT EXISTS moderation_terms (
+            term_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            term TEXT NOT NULL UNIQUE,
+            normalized TEXT NOT NULL,
+            category TEXT NOT NULL,
+            severity TEXT NOT NULL,
+            match_mode TEXT NOT NULL DEFAULT 'contains',
+            enabled INTEGER NOT NULL DEFAULT 1,
+            created_at INTEGER NOT NULL
+        )''')
+        writer.execute('CREATE INDEX IF NOT EXISTS idx_moderation_terms_normalized ON moderation_terms(normalized)')
+        writer.execute('''CREATE TABLE IF NOT EXISTS moderation_hits (
+            hit_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            message_id TEXT NOT NULL,
+            sender_id TEXT NOT NULL,
+            recipient_id TEXT,
+            channel TEXT,
+            level_id TEXT,
+            message TEXT NOT NULL,
+            sent_at INTEGER NOT NULL,
+            term_id INTEGER NOT NULL,
+            matched_term TEXT NOT NULL,
+            category TEXT NOT NULL,
+            severity TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            UNIQUE(message_id, term_id)
+        )''')
+        writer.execute('CREATE INDEX IF NOT EXISTS idx_moderation_hits_sender_time ON moderation_hits(sender_id, sent_at DESC, hit_id DESC)')
+        writer.execute('CREATE INDEX IF NOT EXISTS idx_moderation_hits_message ON moderation_hits(message_id)')
+        writer.execute('''CREATE TABLE IF NOT EXISTS moderation_cases (
+            case_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            player_id TEXT NOT NULL UNIQUE,
+            status TEXT NOT NULL DEFAULT 'pending',
+            max_severity TEXT NOT NULL DEFAULT 'P2',
+            hit_count INTEGER NOT NULL DEFAULT 0,
+            first_hit_at INTEGER NOT NULL,
+            last_hit_at INTEGER NOT NULL,
+            claimed_by TEXT,
+            claimed_at INTEGER,
+            claim_expires_at INTEGER,
+            resolved_by TEXT,
+            resolved_at INTEGER,
+            resolution TEXT,
+            ban_until INTEGER,
+            note TEXT
+        )''')
+        writer.execute('CREATE INDEX IF NOT EXISTS idx_moderation_cases_status ON moderation_cases(status, last_hit_at DESC)')
+        writer.execute('CREATE INDEX IF NOT EXISTS idx_moderation_cases_severity ON moderation_cases(max_severity, last_hit_at DESC)')
+        try:
+            with open(terms_file, encoding='utf-8') as source:
+                payload = json.load(source)
+            rows = payload if isinstance(payload, list) else payload.get('terms', [])
+            now = int(time.time())
+            for row in rows:
+                if not isinstance(row, dict) or not isinstance(row.get('term'), str):
+                    continue
+                severity = row.get('severity')
+                if severity not in MODERATION_SEVERITY_LABELS:
+                    continue
+                term = row['term'].strip()[:128]
+                normalized = normalize_moderation_text(term)
+                if not normalized:
+                    continue
+                match_mode = row.get('match_mode') or row.get('matchMode')
+                if match_mode not in ('contains', 'latin'):
+                    match_mode = 'latin' if re.fullmatch(r'[a-z0-9+#]+', normalized) else 'contains'
+                writer.execute(
+                    'INSERT OR IGNORE INTO moderation_terms(term,normalized,category,severity,match_mode,enabled,created_at) VALUES (?,?,?,?,?,1,?)',
+                    (term, normalized, str(row.get('category') or 'other')[:32], severity, match_mode, now),
+                )
+        except (FileNotFoundError, ValueError, TypeError):
+            pass
+
+
 def ensure_admin_insights_schema(database):
     path = Path(database).resolve().as_uri()
     with closing(sqlite3.connect(f'{path}?mode=rw', uri=True, timeout=10)) as writer, writer:
@@ -815,6 +910,8 @@ def create_app(config=None):
         ADMIN_BRIDGE_HOST=env_path('ADMIN_BRIDGE_HOST', '127.0.0.1'),
         ADMIN_BRIDGE_PORT=env_int('ADMIN_BRIDGE_PORT', 18080),
         BUILD_VERSION_FILE=env_path('XYSKY_BUILD_VERSION_FILE', '/opt/xysky/data/server/build_version.json'),
+        MODERATION_TERMS_FILE=env_path('XYSKY_MODERATION_TERMS_FILE', '/opt/xysky-admin/moderation_terms.json'),
+        MODERATION_CASE_LEASE=env_int('XYSKY_MODERATION_CASE_LEASE', 1800),
         LOG_FILES={
             '账号服务': f'{log_dir}/xysky.log',
             'QWD 房间管理': f'{log_dir}/qwd/qwd.log',
@@ -836,6 +933,10 @@ def create_app(config=None):
     ensure_admin_insights_schema(app.config['DATABASE'])
     ensure_trend_schema(app.config['TREND_DATABASE'])
     ensure_chat_messages_schema(app.config['DATABASE'])
+    try:
+        ensure_moderation_schema(app.config['CHAT_ARCHIVE_DB'], app.config['MODERATION_TERMS_FILE'])
+    except (OSError, ValueError, TypeError, sqlite3.Error) as error:
+        app.logger.warning('消息审核表初始化失败: %s', error)
 
     attempts = {}
     attempts_lock = threading.Lock()
@@ -868,6 +969,26 @@ def create_app(config=None):
                 g.chat_archive_db = sqlite3.connect(f'file:{uri}?mode=ro', uri=True, timeout=3)
                 g.chat_archive_db.row_factory = sqlite3.Row
         return g.chat_archive_db
+
+    def moderation_connection(write=False):
+        path = Path(app.config['CHAT_ARCHIVE_DB']).resolve()
+        if write:
+            connection = sqlite3.connect(path, timeout=5)
+        else:
+            if not path.is_file():
+                return None
+            uri = quote(str(path), safe='/')
+            connection = sqlite3.connect(f'file:{uri}?mode=ro', uri=True, timeout=3)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    def audit_moderation(player_id, action, summary, details=None):
+        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
+        try:
+            with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
+                insert_admin_audit(writer, player_id, app.config['ADMIN_USER'], action, summary, details)
+        except sqlite3.Error as error:
+            app.logger.warning('消息审核审计写入失败 player=%s action=%s error=%s', player_id, action, error)
 
     app.jinja_env.finalize = lambda value: '—' if value is None else value
 
@@ -3632,6 +3753,269 @@ def create_app(config=None):
         return render_template('chat_messages.html', messages=rows, selected_range=selected_range,
                                player=player, page=page, pages=pages, filtered_total=filtered_total,
                                count_in_range=count_in_range, total=total, latest_sent_at=latest_sent_at)
+
+    @app.get('/admin/chat-moderation')
+    @login_required
+    def chat_moderation():
+        state = request.args.get('state', 'pending')
+        if state == 'all':
+            state = ''
+        if state not in ('', 'pending', 'claimed', 'resolved', 'dismissed'):
+            abort(400)
+        severity = request.args.get('severity', '')
+        if severity not in ('', 'P0', 'P1', 'P2'):
+            abort(400)
+        category = request.args.get('category', '')
+        if category and category not in MODERATION_CATEGORY_LABELS:
+            abort(400)
+        player = request.args.get('player', '').strip()[:128]
+        keyword = request.args.get('q', '').strip()[:120]
+        sort = request.args.get('sort', 'severity')
+        if sort not in ('severity', 'latest'):
+            abort(400)
+        try:
+            page = max(1, int(request.args.get('page', '1')))
+        except ValueError:
+            page = 1
+        now = int(time.time())
+        cutoff = now - 30 * 86400
+        page_size = 50
+        connection = moderation_connection()
+        cases = []
+        filtered_total = 0
+        pages = 1
+        counts = {'pending': 0, 'claimed': 0, 'resolved': 0, 'p0_pending': 0, 'p1_pending': 0, 'p2_pending': 0}
+        terms_total = 0
+        if connection is not None:
+            with closing(connection):
+                base_sql = '''SELECT c.*,
+                    CASE WHEN c.status='claimed' AND c.claim_expires_at IS NOT NULL AND c.claim_expires_at<? THEN 'pending' ELSE c.status END AS effective_status,
+                    (SELECT COUNT(DISTINCT h.message_id) FROM moderation_hits h WHERE h.sender_id=c.player_id AND h.sent_at>=?) AS message_count,
+                    (SELECT GROUP_CONCAT(DISTINCT h.category) FROM moderation_hits h WHERE h.sender_id=c.player_id AND h.sent_at>=?) AS categories,
+                    (SELECT h.message FROM moderation_hits h WHERE h.sender_id=c.player_id AND h.sent_at>=? ORDER BY h.sent_at DESC,h.hit_id DESC LIMIT 1) AS latest_message,
+                    (SELECT h.matched_term FROM moderation_hits h WHERE h.sender_id=c.player_id AND h.sent_at>=? ORDER BY h.sent_at DESC,h.hit_id DESC LIMIT 1) AS latest_term
+                    FROM moderation_cases c WHERE c.last_hit_at>=?'''
+                base_params = [now, cutoff, cutoff, cutoff, cutoff, cutoff]
+                clauses = []
+                params = []
+                if state:
+                    clauses.append('q.effective_status=?')
+                    params.append(state)
+                if severity:
+                    clauses.append('q.max_severity=?')
+                    params.append(severity)
+                if category:
+                    clauses.append('EXISTS (SELECT 1 FROM moderation_hits h WHERE h.sender_id=q.player_id AND h.category=? AND h.sent_at>=?)')
+                    params.extend((category, cutoff))
+                if player:
+                    clauses.append('instr(q.player_id, ?)>0')
+                    params.append(player)
+                if keyword:
+                    clauses.append('EXISTS (SELECT 1 FROM moderation_hits h WHERE h.sender_id=q.player_id AND h.sent_at>=? AND instr(h.message, ?)>0)')
+                    params.extend((cutoff, keyword))
+                where = ('WHERE ' + ' AND '.join(clauses)) if clauses else ''
+                filtered_total = connection.execute(f'SELECT COUNT(*) FROM ({base_sql}) q {where}', (*base_params, *params)).fetchone()[0]
+                pages = max(1, math.ceil(filtered_total / page_size))
+                page = min(page, pages)
+                status_order = "CASE q.effective_status WHEN 'pending' THEN 0 WHEN 'claimed' THEN 1 ELSE 2 END"
+                severity_order = "CASE q.max_severity WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 ELSE 2 END"
+                order = f'{status_order}, {severity_order}, q.last_hit_at DESC' if sort == 'severity' else f'{severity_order}, q.last_hit_at DESC'
+                raw_cases = connection.execute(
+                    f'SELECT * FROM ({base_sql}) q {where} ORDER BY {order} LIMIT ? OFFSET ?',
+                    (*base_params, *params, page_size, (page - 1) * page_size),
+                ).fetchall()
+                cases = [dict(row) for row in raw_cases]
+                for case in cases:
+                    case['category_labels'] = [MODERATION_CATEGORY_LABELS.get(item, item) for item in (case.get('categories') or '').split(',') if item]
+                count_row = connection.execute(
+                    f'''SELECT COALESCE(SUM(CASE WHEN effective_status='pending' THEN 1 ELSE 0 END),0) AS pending,
+                       COALESCE(SUM(CASE WHEN effective_status='claimed' THEN 1 ELSE 0 END),0) AS claimed,
+                       COALESCE(SUM(CASE WHEN effective_status='resolved' THEN 1 ELSE 0 END),0) AS resolved,
+                       COALESCE(SUM(CASE WHEN effective_status='pending' AND max_severity='P0' THEN 1 ELSE 0 END),0) AS p0_pending,
+                       COALESCE(SUM(CASE WHEN effective_status='pending' AND max_severity='P1' THEN 1 ELSE 0 END),0) AS p1_pending,
+                       COALESCE(SUM(CASE WHEN effective_status='pending' AND max_severity='P2' THEN 1 ELSE 0 END),0) AS p2_pending
+                       FROM ({base_sql}) q''', base_params).fetchone()
+                counts = dict(count_row)
+                terms_total = connection.execute('SELECT COUNT(*) FROM moderation_terms WHERE enabled=1').fetchone()[0]
+        player_ids = sorted({case['player_id'] for case in cases if case.get('player_id')})
+        names = {}
+        if player_ids:
+            placeholders = ','.join('?' for _ in player_ids)
+            names = {row['user_id']: row['username'] for row in db().execute(
+                f'SELECT user_id,username FROM users WHERE user_id IN ({placeholders})', player_ids).fetchall()}
+        for case in cases:
+            case['player_name'] = names.get(case['player_id']) or case['player_id']
+        return render_template('chat_moderation.html', cases=cases, counts=counts, terms_total=terms_total,
+                               selected_state=state, selected_severity=severity, selected_category=category,
+                               player=player, keyword=keyword, sort=sort, page=page, pages=pages,
+                               filtered_total=filtered_total, page_size=page_size, admin_user=app.config['ADMIN_USER'],
+                               category_labels=MODERATION_CATEGORY_LABELS, severity_labels=MODERATION_SEVERITY_LABELS,
+                               status_labels=MODERATION_STATUS_LABELS)
+
+    @app.get('/admin/chat-moderation/<int:case_id>')
+    @login_required
+    def chat_moderation_detail(case_id):
+        now = int(time.time())
+        cutoff = now - 30 * 86400
+        connection = moderation_connection()
+        if connection is None:
+            abort(404)
+        with closing(connection):
+            case_row = connection.execute(
+                "SELECT c.*, CASE WHEN c.status='claimed' AND c.claim_expires_at IS NOT NULL AND c.claim_expires_at<? THEN 'pending' ELSE c.status END AS effective_status FROM moderation_cases c WHERE c.case_id=?",
+                (now, case_id),
+            ).fetchone()
+            if case_row is None:
+                abort(404)
+            case = dict(case_row)
+            total_hits = connection.execute('SELECT COUNT(*) FROM moderation_hits WHERE sender_id=? AND sent_at>=?', (case['player_id'], cutoff)).fetchone()[0]
+            total_messages = connection.execute('SELECT COUNT(DISTINCT message_id) FROM moderation_hits WHERE sender_id=? AND sent_at>=?', (case['player_id'], cutoff)).fetchone()[0]
+            hit_rows = connection.execute(
+                'SELECT hit_id,message_id,recipient_id,channel,level_id,message,sent_at,matched_term,category,severity '
+                'FROM moderation_hits WHERE sender_id=? AND sent_at>=? ORDER BY sent_at DESC,hit_id DESC LIMIT 1001',
+                (case['player_id'], cutoff),
+            ).fetchall()
+        truncated = len(hit_rows) > 1000
+        messages = []
+        by_message = {}
+        for hit in hit_rows[:1000]:
+            item = by_message.get(hit['message_id'])
+            if item is None:
+                item = {'message_id': hit['message_id'], 'message': hit['message'], 'sent_at': hit['sent_at'],
+                        'recipient_id': hit['recipient_id'], 'channel': hit['channel'], 'level_id': hit['level_id'], 'terms': []}
+                by_message[hit['message_id']] = item
+                messages.append(item)
+            item['terms'].append({'term': hit['matched_term'], 'category': hit['category'], 'severity': hit['severity']})
+        player_name = case['player_id']
+        user_row = db().execute('SELECT username FROM users WHERE user_id=?', (case['player_id'],)).fetchone()
+        if user_row and user_row['username']:
+            player_name = user_row['username']
+        can_manage = (case['effective_status'] == 'claimed' and case['claimed_by'] == app.config['ADMIN_USER']
+                      and (case['claim_expires_at'] or 0) >= now)
+        claimed_by_other = case['effective_status'] == 'claimed' and not can_manage
+        return render_template('chat_moderation_detail.html', case=case, player_name=player_name, messages=messages,
+                               total_hits=total_hits, total_messages=total_messages, truncated=truncated,
+                               can_manage=can_manage, claimed_by_other=claimed_by_other, admin_user=app.config['ADMIN_USER'],
+                               category_labels=MODERATION_CATEGORY_LABELS, severity_labels=MODERATION_SEVERITY_LABELS,
+                               status_labels=MODERATION_STATUS_LABELS)
+
+    @app.post('/admin/chat-moderation/<int:case_id>/claim')
+    @login_required
+    def chat_moderation_claim(case_id):
+        now = int(time.time())
+        lease = app.config['MODERATION_CASE_LEASE']
+        connection = moderation_connection(write=True)
+        if connection is None:
+            abort(404)
+        with closing(connection) as writer, writer:
+            writer.execute('BEGIN IMMEDIATE')
+            writer.execute(
+                "UPDATE moderation_cases SET status='pending',claimed_by=NULL,claimed_at=NULL,claim_expires_at=NULL WHERE status='claimed' AND claim_expires_at IS NOT NULL AND claim_expires_at<?",
+                (now,),
+            )
+            cursor = writer.execute(
+                "UPDATE moderation_cases SET status='claimed',claimed_by=?,claimed_at=?,claim_expires_at=?,resolved_by=NULL,resolved_at=NULL,resolution=NULL,note=NULL "
+                "WHERE case_id=? AND (status='pending' OR (status='claimed' AND claim_expires_at IS NOT NULL AND claim_expires_at<?))",
+                (app.config['ADMIN_USER'], now, now + lease, case_id, now),
+            )
+        if cursor.rowcount:
+            flash('已领取该玩家的消息审核案件。', 'success')
+        else:
+            flash('案件已被其他管理员领取或状态已变化，请刷新。', 'error')
+        return redirect(url_for('chat_moderation_detail', case_id=case_id))
+
+    @app.post('/admin/chat-moderation/<int:case_id>/release')
+    @login_required
+    def chat_moderation_release(case_id):
+        connection = moderation_connection(write=True)
+        if connection is None:
+            abort(404)
+        with closing(connection) as writer, writer:
+            cursor = writer.execute(
+                "UPDATE moderation_cases SET status='pending',claimed_by=NULL,claimed_at=NULL,claim_expires_at=NULL "
+                "WHERE case_id=? AND status='claimed' AND claimed_by=?",
+                (case_id, app.config['ADMIN_USER']),
+            )
+        flash('已释放审核案件。' if cursor.rowcount else '无法释放：案件不属于你或已被处理。',
+              'success' if cursor.rowcount else 'error')
+        return redirect(url_for('chat_moderation_detail', case_id=case_id))
+
+    @app.post('/admin/chat-moderation/<int:case_id>/resolve')
+    @login_required
+    def chat_moderation_resolve(case_id):
+        action = request.form.get('action')
+        if action not in ('resolved', 'dismissed'):
+            abort(400)
+        note = request.form.get('note', '').strip()[:500]
+        now = int(time.time())
+        connection = moderation_connection(write=True)
+        if connection is None:
+            abort(404)
+        with closing(connection) as writer, writer:
+            case_row = writer.execute('SELECT player_id FROM moderation_cases WHERE case_id=?', (case_id,)).fetchone()
+            if case_row is None:
+                abort(404)
+            cursor = writer.execute(
+                "UPDATE moderation_cases SET status=?,resolved_by=?,resolved_at=?,resolution=?,note=? "
+                "WHERE case_id=? AND status='claimed' AND claimed_by=?",
+                (action, app.config['ADMIN_USER'], now, action, note, case_id, app.config['ADMIN_USER']),
+            )
+        if cursor.rowcount:
+            audit_moderation(case_row['player_id'], 'chat_moderation_' + action, '处理玩家消息审核案件',
+                             {'case_id': case_id, 'action': action, 'note': note})
+            flash('审核案件已处理。' if action == 'resolved' else '审核案件已驳回。', 'success')
+        else:
+            flash('无法处理：案件不属于你或已被处理。', 'error')
+        return redirect(url_for('chat_moderation_detail', case_id=case_id))
+
+    @app.post('/admin/chat-moderation/<int:case_id>/ban')
+    @login_required
+    def chat_moderation_ban(case_id):
+        reason = request.form.get('reason', '').strip()
+        raw_hours = request.form.get('hours', '168')
+        permanent = raw_hours == 'permanent'
+        try:
+            hours = None if permanent else int(raw_hours)
+        except ValueError:
+            hours = 0
+        if not reason or len(reason) > 200 or (hours is not None and not 1 <= hours <= 8760):
+            abort(400)
+        now = int(time.time())
+        connection = moderation_connection()
+        if connection is None:
+            abort(404)
+        with closing(connection):
+            case_row = connection.execute(
+                "SELECT c.*, CASE WHEN c.status='claimed' AND c.claim_expires_at IS NOT NULL AND c.claim_expires_at<? THEN 'pending' ELSE c.status END AS effective_status FROM moderation_cases c WHERE c.case_id=?",
+                (now, case_id),
+            ).fetchone()
+        if case_row is None:
+            abort(404)
+        case = dict(case_row)
+        if case['effective_status'] != 'claimed' or case['claimed_by'] != app.config['ADMIN_USER'] or (case['claim_expires_at'] or 0) < now:
+            abort(403)
+        expires_at = 253402300799 if permanent else now + hours * 3600
+        try:
+            official_call('infraction-create', {'userId': case['player_id'], 'infractionType': 'ban', 'reason': reason,
+                                                'expiresAt': expires_at,
+                                                'extra': {'access_type': 'login', 'client_reason': reason, 'total_points': 0}})
+        except RuntimeError as error:
+            app.logger.warning('消息审核封禁失败 player=%s error=%s', case['player_id'], error)
+            flash(f'封禁失败：{error}', 'error')
+            return redirect(url_for('chat_moderation_detail', case_id=case_id))
+        writer = moderation_connection(write=True)
+        if writer is not None:
+            with closing(writer) as writer_conn, writer_conn:
+                writer_conn.execute(
+                    "UPDATE moderation_cases SET status='resolved',resolved_by=?,resolved_at=?,resolution='ban',ban_until=?,note=? "
+                    "WHERE case_id=? AND status='claimed' AND claimed_by=?",
+                    (app.config['ADMIN_USER'], now, expires_at, reason, case_id, app.config['ADMIN_USER']),
+                )
+        audit_moderation(case['player_id'], 'chat_moderation_ban', '消息审核封禁玩家',
+                         {'case_id': case_id, 'hours': hours, 'permanent': permanent, 'expires_at': expires_at, 'reason': reason})
+        duration_text = '永久' if permanent else f'{hours} 小时'
+        flash(f'已通过官方接口封禁 {case["player_id"]}，时长 {duration_text}。', 'success')
+        return redirect(url_for('chat_moderation_detail', case_id=case_id))
 
     @app.get('/admin/reports')
     @login_required

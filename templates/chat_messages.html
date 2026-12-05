@@ -5,7 +5,7 @@
 {% block title %}玩家消息{% endblock %}
 {% block content %}
 <div class="page-stack">
-  <section class="page-intro"><div><p class="eyebrow">PLAYER CHAT ARCHIVE</p><h1>玩家消息</h1><p class="page-intro__description">查看账号聊天消息；记录最多保留 30 天，不包含 UDP 游戏内聊天。</p></div><a class="button button--outline" href="{{ url_for('reports') }}">查看举报</a></section>
+  <section class="page-intro"><div><p class="eyebrow">PLAYER CHAT ARCHIVE</p><h1>玩家消息</h1><p class="page-intro__description">查看账号聊天消息；记录最多保留 30 天，不包含 UDP 游戏内聊天。</p></div><div class="moderation-card__actions"><a class="button button--outline" href="{{ url_for('chat_moderation') }}">消息审核</a><a class="button button--outline" href="{{ url_for('reports') }}">查看举报</a></div></section>
   <section class="stats-grid">
     <article class="stat-card"><div class="stat-card__top">保留期内消息总量</div><div class="stat-card__value">{{ total }}</div><div class="stat-card__hint">超过 30 天的消息会自动清理</div></article>
     <article class="stat-card stat-card--green"><div class="stat-card__top">当前时间范围</div><div class="stat-card__value">{{ count_in_range }}</div><div class="stat-card__hint">{{ {'24h':'最近 24 小时','7d':'最近 7 天','30d':'最近 30 天','all':'保留期内全部'}[selected_range] }}</div></article>

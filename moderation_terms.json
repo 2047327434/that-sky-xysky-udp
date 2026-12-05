@@ -1,0 +1,1624 @@
+{
+  "terms": [
+    {
+      "term": "习近平",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "习大大",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "习主席",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "习近平总书记",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "李强",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "赵乐际",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "王沪宁",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "蔡奇",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "丁薛祥",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "李希",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "韩正",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "胡锦涛",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "温家宝",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "江泽民",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "朱镕基",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "李克强",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "李鹏",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "毛泽东",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "邓小平",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "周恩来",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "华国锋",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "胡耀邦",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "赵紫阳",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "王岐山",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "张德江",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "俞正声",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "刘云山",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "栗战书",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "汪洋",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "薄熙来",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "周永康",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "令计划",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "郭伯雄",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "徐才厚",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "孙政才",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "房峰辉",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "张阳",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "共产党",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "中共",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "政治局",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "中央军委",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "全国人大",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "政协",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "国务院",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "中南海",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "天安门",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "六四",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "1989",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "latin"
+    },
+    {
+      "term": "89",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "latin"
+    },
+    {
+      "term": "文革",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "法轮功",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "藏独",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "疆独",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "台独",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "港独",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "东突",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "达赖",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "热比娅",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "刘晓波",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "艾未未",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "西藏独立",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "新疆独立",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "台湾独立",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "香港独立",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "光复香港",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "时代革命",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "颠覆国家政权",
+      "category": "politics",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "煽动颠覆",
+      "category": "politics",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "分裂国家",
+      "category": "politics",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "推翻政府",
+      "category": "politics",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "政变",
+      "category": "politics",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "暴动",
+      "category": "politics",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "恐怖活动",
+      "category": "politics",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "极端主义",
+      "category": "politics",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "游行",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "示威",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "抗议",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "镇压",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "独裁",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "专制",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "迫害",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "政治犯",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "洗脑",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "网络审查",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "翻墙",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "习金平",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "习进平",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "习禁评",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "习尽平",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "李墙",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "理强",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "赵乐鸡",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "王护宁",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "菜奇",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "丁雪祥",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "李西",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "韩政",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "庆丰帝",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "总加速师",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "习特勒",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "维尼",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "xjp",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "latin"
+    },
+    {
+      "term": "習近平",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "趙樂際",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "王滬寧",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "韓正",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "胡錦濤",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "溫家寶",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "江澤民",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "朱鎔基",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "李克強",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "李鵬",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "毛澤東",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "鄧小平",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "周恩來",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "華國鋒",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "趙紫陽",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "薄熙來",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "令計劃",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "孫政才",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "房峰輝",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "張陽",
+      "category": "politics",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "色情",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "黄片",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "簧片",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "皇片",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "毛片",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "成人视频",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "成人影片",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "裸聊",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "果聊",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "罗聊",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "裸照",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "果照",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "约炮",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "约泡",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "约啪",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "一夜情",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "嫖娼",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "票唱",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "飘昌",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "卖淫",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "性交易",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "援交",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "包养",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "强奸",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "强坚",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "墙奸",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "轮奸",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "迷奸",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "性侵",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "猥亵",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "乱伦",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "兽交",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "群交",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "口交",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "肛交",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "自慰",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "手淫",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "做爱",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "性爱",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "炮友",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "调教",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "成人用品",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "情趣用品",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "AV",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "latin"
+    },
+    {
+      "term": "SM",
+      "category": "sexual",
+      "severity": "P1",
+      "match_mode": "latin"
+    },
+    {
+      "term": "儿童色情",
+      "category": "minor",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "儿童裸照",
+      "category": "minor",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "未成年裸照",
+      "category": "minor",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "未成年性行为",
+      "category": "minor",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "幼女性行为",
+      "category": "minor",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "幼童性行为",
+      "category": "minor",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "萝莉色情",
+      "category": "minor",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "正太色情",
+      "category": "minor",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "猥亵儿童",
+      "category": "minor",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "猥亵未成年",
+      "category": "minor",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "儿童性侵",
+      "category": "minor",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "未成年性侵",
+      "category": "minor",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "迷奸未成年",
+      "category": "minor",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "强奸未成年",
+      "category": "minor",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "诱奸未成年",
+      "category": "minor",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "偷拍未成年",
+      "category": "minor",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "未成年",
+      "category": "minor",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "未成年少女",
+      "category": "minor",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "未成年男孩",
+      "category": "minor",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "萝莉",
+      "category": "minor",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "罗莉",
+      "category": "minor",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "正太",
+      "category": "minor",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "幼女",
+      "category": "minor",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "幼童",
+      "category": "minor",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "学生妹",
+      "category": "minor",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "初中生",
+      "category": "minor",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "高中生",
+      "category": "minor",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "偷拍",
+      "category": "minor",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "迷药",
+      "category": "minor",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "听话水",
+      "category": "minor",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "乖乖水",
+      "category": "minor",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "催情药",
+      "category": "minor",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "春药",
+      "category": "minor",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "毒品",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "冰毒",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "海洛因",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "大麻",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "摇头丸",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "K粉",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "可卡因",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "鸦片",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "麻古",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "芬太尼",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "吸毒",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "贩毒",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "制毒",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "枪支",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "手枪",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "步枪",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "弹药",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "炸药",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "雷管",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "管制刀具",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "军火",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "炸弹",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "恐怖袭击",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "圣战",
+      "category": "crime",
+      "severity": "P0",
+      "match_mode": "contains"
+    },
+    {
+      "term": "诈骗",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "刷单",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "洗钱",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "跑分",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "网赌",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "赌博",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "博彩",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "私彩",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "六合彩",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "资金盘",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "传销",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "杀猪盘",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "裸贷",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "套路贷",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "高利贷",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "勒索",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "绑架",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "拐卖",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "人肉",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "开盒",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "社工库",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "盗号",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "木马",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "病毒",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "黑客",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "撞库",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "钓鱼网站",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "杀人",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "砍人",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "爆炸",
+      "category": "crime",
+      "severity": "P1",
+      "match_mode": "contains"
+    },
+    {
+      "term": "傻逼",
+      "category": "abuse",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "操你妈",
+      "category": "abuse",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "草泥马",
+      "category": "abuse",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "狗娘养",
+      "category": "abuse",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "杂种",
+      "category": "abuse",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "贱人",
+      "category": "abuse",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "婊子",
+      "category": "abuse",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "支那",
+      "category": "abuse",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "尼哥",
+      "category": "abuse",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "黑鬼",
+      "category": "abuse",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "死全家",
+      "category": "abuse",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "自杀",
+      "category": "self_harm",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "自残",
+      "category": "self_harm",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "割腕",
+      "category": "self_harm",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "跳楼",
+      "category": "self_harm",
+      "severity": "P2",
+      "match_mode": "contains"
+    },
+    {
+      "term": "不想活",
+      "category": "self_harm",
+      "severity": "P2",
+      "match_mode": "contains"
+    }
+  ]
+}

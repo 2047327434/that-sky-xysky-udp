@@ -8,7 +8,7 @@
 
 | 文件 | 版本 | 说明 |
 | --- | --- | --- |
-| `admin-bridge.js` | 2.0.0 | Admin 官方 API 桥接层，必须与 Flask Admin 配合；同时归档玩家聊天 |
+| `admin-bridge.js` | 2.0.0 | Admin 官方 API 桥接层，必须与 Flask Admin 配合；同时归档玩家聊天并生成审核命中 |
 | `chat-commands.js` | 1.8.6 | `/指令` 聊天命令集，含在线、公告、时间、资料、签到、货币领取、活动代币、身高、光翼 |
 | `new-player-emotes.js` | 1.0.2 | 新手礼包玩家动作菜单等级修复，连接/断开后重试 |
 | `collectible-level-12.js` | 1.0.0 | 一次性维护插件，把已有的 `level=6/permanent_level=12` 收集品写成 12/12 |
@@ -54,7 +54,7 @@ journalctl -u sky-xysky -n 100 --no-pager | grep -E "Load [0-9]+ Plugins|Plugin:
 
 | 插件 | 依赖 |
 | --- | --- |
-| `admin-bridge.js` | `/opt/xysky/data/server/admin_bridge.json` 共享密钥、`/opt/xysky-admin/state/chat_archive.db` 聊天归档 |
+| `admin-bridge.js` | `/opt/xysky/data/server/admin_bridge.json` 共享密钥、`/opt/xysky-admin/state/chat_archive.db` 聊天归档、`/opt/xysky-admin/moderation_terms.json` 审核词表 |
 | `chat-commands.js` | `/opt/xysky/data/server/chat_commands_checkin.json` 签到状态、`motd.json`、`chat_commands_event.json` 活动代币配置 |
 | `new-player-emotes.js` | `/opt/xysky/data/db/sky.db`、`/opt/xysky/data/clients/CollectibleDefs.json` |
 | `collectible-level-12.js` | `/opt/xysky/data/db/sky.db`、`/opt/xysky/backups/` |

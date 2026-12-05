@@ -11,6 +11,7 @@
     <a href="{{ url_for('social') }}">内容审核</a>
     <a class="is-active" href="{{ url_for('reports') }}">举报处理{% if open_reports %} <span class="queue-count">{{ open_reports }}</span>{% endif %}</a>
     <a href="{{ url_for('chat_messages') }}">聊天归档</a>
+    <a href="{{ url_for('chat_moderation') }}">消息审核</a>
     <a href="{{ url_for('social_infractions') }}">违规 / 处罚</a>
   </nav>
 

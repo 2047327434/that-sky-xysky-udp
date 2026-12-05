@@ -1,0 +1,92 @@
+{% extends 'base.html' %}
+{% macro value(item, fallback='—') -%}
+  {{- item if item is defined and item is not none and item != '' else fallback -}}
+{%- endmacro %}
+{% block title %}消息审核{% endblock %}
+{% block content %}
+<div class="page-stack">
+  <section class="page-intro">
+    <div>
+      <p class="eyebrow">CHAT MODERATION QUEUE</p>
+      <h1>消息审核</h1>
+      <p class="page-intro__description">所有命中违禁词的消息只进入审核队列，不自动隐藏。按等级筛选并领取案件后，可查看该玩家最近 30 天的全部命中内容。</p>
+    </div>
+    <div class="moderation-card__actions">
+      <a class="button button--outline" href="{{ url_for('chat_messages') }}">聊天归档</a>
+      <a class="button button--outline" href="{{ url_for('reports') }}">举报处理</a>
+    </div>
+  </section>
+
+  <nav class="module-tabs" aria-label="社交审核导航">
+    <a href="{{ url_for('social') }}">内容审核</a>
+    <a href="{{ url_for('reports') }}">举报处理</a>
+    <a href="{{ url_for('chat_messages') }}">聊天归档</a>
+    <a class="is-active" href="{{ url_for('chat_moderation') }}">消息审核{% if counts.pending %} <span class="queue-count">{{ counts.pending }}</span>{% endif %}</a>
+    <a href="{{ url_for('social_infractions') }}">违规 / 处罚</a>
+  </nav>
+
+  <section class="overview-kpis" aria-label="消息审核概览">
+    <div class="overview-kpi overview-kpi--alert"><span class="overview-kpi__label">待审核案件</span><strong>{{ counts.pending }}</strong><span class="overview-kpi__meta">等待领取或处理</span></div>
+    <div class="overview-kpi"><span class="overview-kpi__label">P0 严重</span><strong>{{ counts.p0_pending }}</strong><span class="overview-kpi__meta">待审核中的最高等级</span></div>
+    <div class="overview-kpi"><span class="overview-kpi__label">审核中</span><strong>{{ counts.claimed }}</strong><span class="overview-kpi__meta">已被管理员领取</span></div>
+    <div class="overview-kpi"><span class="overview-kpi__label">已处理</span><strong>{{ counts.resolved }}</strong><span class="overview-kpi__meta">已完成审核</span></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">FILTER QUEUE</p><h2>筛选审核案件</h2><p class="panel__subtitle">违禁词表 {{ terms_total }} 条；命中不会修改消息可见状态。</p></div></div>
+    <form class="inline-fields filter-form" method="get">
+      <div class="field"><label for="moderation-state">状态</label><select id="moderation-state" name="state"><option value="" {% if not selected_state %}selected{% endif %}>全部状态</option><option value="pending" {% if selected_state == 'pending' %}selected{% endif %}>待审核</option><option value="claimed" {% if selected_state == 'claimed' %}selected{% endif %}>审核中</option><option value="resolved" {% if selected_state == 'resolved' %}selected{% endif %}>已处理</option><option value="dismissed" {% if selected_state == 'dismissed' %}selected{% endif %}>已驳回</option></select></div>
+      <div class="field"><label for="moderation-severity">等级</label><select id="moderation-severity" name="severity"><option value="" {% if not selected_severity %}selected{% endif %}>全部等级</option><option value="P0" {% if selected_severity == 'P0' %}selected{% endif %}>P0 严重</option><option value="P1" {% if selected_severity == 'P1' %}selected{% endif %}>P1 高</option><option value="P2" {% if selected_severity == 'P2' %}selected{% endif %}>P2 关注</option></select></div>
+      <div class="field"><label for="moderation-category">分类</label><select id="moderation-category" name="category"><option value="" {% if not selected_category %}selected{% endif %}>全部分类</option>{% for key, label in category_labels.items() %}<option value="{{ key }}" {% if selected_category == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="moderation-player">玩家 ID</label><input id="moderation-player" name="player" value="{{ player }}" maxlength="128"></div>
+      <div class="field"><label for="moderation-query">消息关键词</label><input id="moderation-query" name="q" value="{{ keyword }}" maxlength="120"></div>
+      <div class="field"><label for="moderation-sort">排序</label><select id="moderation-sort" name="sort"><option value="severity" {% if sort == 'severity' %}selected{% endif %}>待审核优先 / 等级</option><option value="latest" {% if sort == 'latest' %}selected{% endif %}>等级 / 最新命中</option></select></div>
+      <button class="button button--primary" type="submit">筛选</button>
+      <a class="button button--quiet" href="{{ url_for('chat_moderation') }}">重置</a>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">CASE QUEUE</p><h2>审核案件</h2><p class="panel__subtitle">第 {{ page }} / {{ pages }} 页 · 共 {{ filtered_total }} 个玩家案件；每页 {{ page_size }} 个。按玩家聚合，领取后查看其全部命中内容。</p></div></div>
+    {% for case in cases %}
+    {% set status_class = {'pending':'status--negative','claimed':'status--neutral','resolved':'status--positive','dismissed':'status--unknown'}.get(case.effective_status, 'status--unknown') %}
+    <article class="moderation-card">
+      <div class="moderation-card__heading">
+        <div>
+          <strong><a href="{{ url_for('chat_moderation_detail', case_id=case.case_id) }}">{{ value(case.player_name, case.player_id) }}</a></strong>
+          <span>玩家 ID {{ value(case.player_id) }} · 最近命中 {{ case.last_hit_at|date_time }} · 首次命中 {{ case.first_hit_at|date_time }}</span>
+        </div>
+        <span class="status {{ status_class }}"><span class="status__dot" aria-hidden="true"></span>{{ status_labels.get(case.effective_status, case.effective_status) }}</span>
+      </div>
+      <dl class="moderation-meta">
+        <div><dt>最高等级</dt><dd>{{ severity_labels.get(case.max_severity, case.max_severity) }}</dd></div>
+        <div><dt>命中次数</dt><dd>{{ case.hit_count }}</dd></div>
+        <div><dt>涉及消息</dt><dd>{{ case.message_count }}</dd></div>
+        <div><dt>分类</dt><dd>{{ case.category_labels|join(' / ') or '—' }}</dd></div>
+        <div><dt>最近命中词</dt><dd>{{ value(case.latest_term) }}</dd></div>
+        <div><dt>领取人</dt><dd>{{ value(case.claimed_by) }}</dd></div>
+      </dl>
+      <p class="moderation-card__message">{{ value(case.latest_message, '暂无命中消息') }}</p>
+      <div class="moderation-card__actions">
+        <a class="button button--outline" href="{{ url_for('chat_moderation_detail', case_id=case.case_id) }}">查看全部命中（{{ case.total_messages if case.total_messages is defined else case.message_count }} 条消息）</a>
+        {% if case.effective_status == 'pending' %}
+        <form method="post" action="{{ url_for('chat_moderation_claim', case_id=case.case_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button--primary" type="submit">领取审核</button></form>
+        {% elif case.effective_status == 'claimed' and case.claimed_by == admin_user %}
+        <a class="button button--primary" href="{{ url_for('chat_moderation_detail', case_id=case.case_id) }}">继续审核</a>
+        {% elif case.effective_status == 'claimed' %}
+        <span class="panel__subtitle">已被 {{ value(case.claimed_by) }} 领取</span>
+        {% endif %}
+      </div>
+    </article>
+    {% else %}
+    <div class="empty-state"><strong>没有匹配的审核案件</strong><span>新的违禁词命中会进入这里，不会自动隐藏消息。</span></div>
+    {% endfor %}
+    {% if pages > 1 %}
+    <div class="pagination"><span class="pagination__summary">第 {{ page }} / {{ pages }} 页 · 共 {{ filtered_total }} 个案件</span><div class="pagination__actions">
+      {% if page > 1 %}<a class="button button--outline" href="{{ url_for('chat_moderation', state=selected_state, severity=selected_severity, category=selected_category, player=player, q=keyword, sort=sort, page=page-1) }}">上一页</a>{% endif %}
+      {% if page < pages %}<a class="button button--outline" href="{{ url_for('chat_moderation', state=selected_state, severity=selected_severity, category=selected_category, player=player, q=keyword, sort=sort, page=page+1) }}">下一页</a>{% endif %}
+    </div></div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

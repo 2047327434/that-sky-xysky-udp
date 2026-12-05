@@ -2,6 +2,16 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
+## [2.4.0] - 2026-12-05
+
+### Added
+
+- Admin message moderation queue built on the independent chat archive: seeded 270-term list across politics, sexual, minor, crime, abuse and self-harm categories; normalized homophone/variant matching; all hits enter a review queue without automatically hiding messages; P0/P1/P2 filters; claim/release lease; player-level history and official `infraction-create` bans.
+
+### Security
+
+- Moderation evidence is retained for 30 days, claim actions are CSRF-protected, and ban actions use the official admin-bridge API with an audit event.
+
 ## [2.3.0] - 2026-12-05
 
 ### Added

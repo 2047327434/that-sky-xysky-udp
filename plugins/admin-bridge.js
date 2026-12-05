@@ -5,6 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const secretFile = process.env.ADMIN_BRIDGE_SECRET_FILE || '/opt/xysky/data/server/admin_bridge.json';
 const chatArchiveFile = process.env.CHAT_ARCHIVE_DB || '/opt/xysky-admin/state/chat_archive.db';
+const moderationTermsFile = process.env.MODERATION_TERMS_FILE || '/opt/xysky-admin/moderation_terms.json';
 let ChatDatabaseSync = null;
 try { ({ DatabaseSync: ChatDatabaseSync } = require('node:sqlite')); } catch {}
 const files = new Set(['motd.json', 'build_version.json', 'shop.json', 'generic_shops.json', 'currency_defs.json', 'event_currency_defs.json', 'quest_defs.json', 'buff_defs.json', 'consumable_defs.json', 'relationship_abilities.json', 'pickup_definitions.json', 'pickup_emitters.generated.json', 'pickup_emitter_overrides.json', 'reward_rotation_defs.json', 'vote_groups.json', 'wax_yield.json']);
@@ -65,6 +66,34 @@ function batchWindow(b, total) {
 }
 function pagination(b) { return { limit: integer(b.limit ?? 50, 'limit', 1, 200), offset: integer(b.offset ?? 0, 'offset', 0, 1000000) }; }
 
+function normalizeModerationRaw(value) {
+  return String(value == null ? '' : value).normalize('NFKC').toLowerCase()
+    .replace(/[\u200b-\u200f\u202a-\u202e\ufeff]/g, '');
+}
+
+function normalizeModeration(value) {
+  return normalizeModerationRaw(value).replace(/[\s\p{P}\p{S}_]+/gu, '');
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function moderationTermMatches(term, raw, compact) {
+  if (!term.normalized) return false;
+  if (term.match_mode === 'latin') {
+    return new RegExp(`(?<![a-z0-9])${escapeRegExp(term.normalized)}(?![a-z0-9])`).test(raw);
+  }
+  return compact.includes(term.normalized);
+}
+
+function readModerationTerms() {
+  const data = JSON.parse(fs.readFileSync(moderationTermsFile, 'utf8'));
+  const rows = Array.isArray(data) ? data : (Array.isArray(data.terms) ? data.terms : []);
+  return rows.filter(row => row && typeof row.term === 'string' && row.term.trim()
+    && ['P0', 'P1', 'P2'].includes(row.severity));
+}
+
 module.exports = {
   name: 'admin-bridge', version: '2.0.0',
   init(api) {
@@ -82,8 +111,19 @@ module.exports = {
         chatArchive.exec('CREATE INDEX IF NOT EXISTS idx_chat_archive_time ON chat_archive(sent_at DESC, message_id DESC)');
         chatArchive.exec('CREATE INDEX IF NOT EXISTS idx_chat_archive_sender_time ON chat_archive(sender_id, sent_at DESC, message_id DESC)');
         chatArchive.exec('CREATE INDEX IF NOT EXISTS idx_chat_archive_recipient_time ON chat_archive(recipient_id, sent_at DESC, message_id DESC)');
+        chatArchive.exec('CREATE TABLE IF NOT EXISTS moderation_terms (term_id INTEGER PRIMARY KEY AUTOINCREMENT, term TEXT NOT NULL UNIQUE, normalized TEXT NOT NULL, category TEXT NOT NULL, severity TEXT NOT NULL, match_mode TEXT NOT NULL DEFAULT \'contains\', enabled INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)');
+        chatArchive.exec('CREATE INDEX IF NOT EXISTS idx_moderation_terms_normalized ON moderation_terms(normalized)');
+        chatArchive.exec('CREATE TABLE IF NOT EXISTS moderation_hits (hit_id INTEGER PRIMARY KEY AUTOINCREMENT, message_id TEXT NOT NULL, sender_id TEXT NOT NULL, recipient_id TEXT, channel TEXT, level_id TEXT, message TEXT NOT NULL, sent_at INTEGER NOT NULL, term_id INTEGER NOT NULL, matched_term TEXT NOT NULL, category TEXT NOT NULL, severity TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE(message_id, term_id))');
+        chatArchive.exec('CREATE INDEX IF NOT EXISTS idx_moderation_hits_sender_time ON moderation_hits(sender_id, sent_at DESC, hit_id DESC)');
+        chatArchive.exec('CREATE INDEX IF NOT EXISTS idx_moderation_hits_message ON moderation_hits(message_id)');
+        chatArchive.exec('CREATE TABLE IF NOT EXISTS moderation_cases (case_id INTEGER PRIMARY KEY AUTOINCREMENT, player_id TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT \'pending\', max_severity TEXT NOT NULL DEFAULT \'P2\', hit_count INTEGER NOT NULL DEFAULT 0, first_hit_at INTEGER NOT NULL, last_hit_at INTEGER NOT NULL, claimed_by TEXT, claimed_at INTEGER, claim_expires_at INTEGER, resolved_by TEXT, resolved_at INTEGER, resolution TEXT, ban_until INTEGER, note TEXT)');
+        chatArchive.exec('CREATE INDEX IF NOT EXISTS idx_moderation_cases_status ON moderation_cases(status, last_hit_at DESC)');
+        chatArchive.exec('CREATE INDEX IF NOT EXISTS idx_moderation_cases_severity ON moderation_cases(max_severity, last_hit_at DESC)');
         fs.chmodSync(chatArchiveFile, 0o600);
-        chatArchive.prepare('DELETE FROM chat_archive WHERE sent_at<?').run(Math.floor(Date.now() / 1000) - 30 * 86400);
+        const now = Math.floor(Date.now() / 1000);
+        chatArchive.prepare('DELETE FROM chat_archive WHERE sent_at<?').run(now - 30 * 86400);
+        chatArchive.prepare('DELETE FROM moderation_hits WHERE sent_at<?').run(now - 30 * 86400);
+        chatArchive.prepare('DELETE FROM moderation_cases WHERE last_hit_at<?').run(now - 30 * 86400);
         api.logger.info(`admin-bridge chat archive enabled file=${chatArchiveFile}`);
       } catch (error) {
         chatArchive = null;
@@ -94,12 +134,68 @@ module.exports = {
     }
     if (chatArchive) {
       const insertChat = chatArchive.prepare('INSERT OR IGNORE INTO chat_archive(message_id,sender_id,recipient_id,channel,level_id,message,sent_at,stored_at) VALUES (?,?,?,?,?,?,?,?)');
+      const insertTerm = chatArchive.prepare('INSERT OR IGNORE INTO moderation_terms(term,normalized,category,severity,match_mode,enabled,created_at) VALUES (?,?,?,?,?,1,?)');
+      try {
+        const definitions = readModerationTerms();
+        const now = Math.floor(Date.now() / 1000);
+        for (const row of definitions) {
+          const term = String(row.term).trim();
+          const matchMode = row.match_mode || row.matchMode || (/^[a-z0-9+#]+$/i.test(term) ? 'latin' : 'contains');
+          insertTerm.run(term.slice(0, 128), normalizeModeration(term), String(row.category || 'other').slice(0, 32), row.severity, matchMode, now);
+        }
+        api.logger.info(`admin-bridge moderation terms loaded file=${moderationTermsFile} count=${definitions.length}`);
+      } catch (error) {
+        api.logger.warn('admin-bridge moderation terms unavailable: ' + error.message);
+      }
+      const moderationTerms = chatArchive.prepare('SELECT term_id,term,normalized,category,severity,match_mode FROM moderation_terms WHERE enabled=1').all();
+      const insertHit = chatArchive.prepare('INSERT OR IGNORE INTO moderation_hits(message_id,sender_id,recipient_id,channel,level_id,message,sent_at,term_id,matched_term,category,severity,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)');
+      const upsertCase = chatArchive.prepare(`INSERT INTO moderation_cases(player_id,status,max_severity,hit_count,first_hit_at,last_hit_at) VALUES (?, 'pending', ?, 1, ?, ?) ON CONFLICT(player_id) DO UPDATE SET max_severity=CASE WHEN moderation_cases.max_severity='P0' OR excluded.max_severity='P0' THEN 'P0' WHEN moderation_cases.max_severity='P1' OR excluded.max_severity='P1' THEN 'P1' ELSE 'P2' END, hit_count=moderation_cases.hit_count+1, last_hit_at=MAX(moderation_cases.last_hit_at,excluded.last_hit_at), status=CASE WHEN moderation_cases.status IN ('resolved','dismissed') THEN 'pending' ELSE moderation_cases.status END, claimed_by=CASE WHEN moderation_cases.status IN ('resolved','dismissed') THEN NULL ELSE moderation_cases.claimed_by END, claimed_at=CASE WHEN moderation_cases.status IN ('resolved','dismissed') THEN NULL ELSE moderation_cases.claimed_at END, claim_expires_at=CASE WHEN moderation_cases.status IN ('resolved','dismissed') THEN NULL ELSE moderation_cases.claim_expires_at END`);
       const pruneChats = chatArchive.prepare('DELETE FROM chat_archive WHERE sent_at<?');
-      const pruneTimer = setInterval(() => {
-        try { pruneChats.run(Math.floor(Date.now() / 1000) - 30 * 86400); }
-        catch (error) { api.logger.warn('admin-bridge chat archive prune failed: ' + error.message); }
-      }, 6 * 3600 * 1000);
+      const pruneHits = chatArchive.prepare('DELETE FROM moderation_hits WHERE sent_at<?');
+      const pruneCases = chatArchive.prepare('DELETE FROM moderation_cases WHERE last_hit_at<?');
+      const pruneModeration = now => {
+        try {
+          const cutoff = now - 30 * 86400;
+          pruneChats.run(cutoff);
+          pruneHits.run(cutoff);
+          pruneCases.run(cutoff);
+          chatArchiveCleanupAt = now;
+        } catch (error) {
+          api.logger.warn('admin-bridge chat archive prune failed: ' + error.message);
+        }
+      };
+      const recordModeration = (record) => {
+        if (!moderationTerms.length) return;
+        const raw = normalizeModerationRaw(record.message);
+        const compact = normalizeModeration(record.message);
+        const matches = moderationTerms.filter(term => moderationTermMatches(term, raw, compact));
+        if (!matches.length) return;
+        chatArchive.exec('BEGIN IMMEDIATE');
+        try {
+          for (const term of matches) {
+            const result = insertHit.run(record.messageId, record.sender, record.recipient, record.channel,
+              record.level, record.message, record.sentAt, term.term_id, term.term, term.category, term.severity, record.sentAt);
+            if (result.changes) upsertCase.run(record.sender, term.severity, record.sentAt, record.sentAt);
+          }
+          chatArchive.exec('COMMIT');
+        } catch (error) {
+          try { chatArchive.exec('ROLLBACK'); } catch {}
+          api.logger.warn('admin-bridge moderation write failed: ' + error.message);
+        }
+      };
+      const backfillModeration = () => {
+        try {
+          const cutoff = Math.floor(Date.now() / 1000) - 30 * 86400;
+          const rows = chatArchive.prepare('SELECT c.message_id,c.sender_id,c.recipient_id,c.channel,c.level_id,c.message,c.sent_at FROM chat_archive c WHERE c.sent_at>=? AND NOT EXISTS (SELECT 1 FROM moderation_hits h WHERE h.message_id=c.message_id)').all(cutoff);
+          for (const row of rows) recordModeration({ messageId: row.message_id, sender: row.sender_id, recipient: row.recipient_id, channel: row.channel, level: row.level_id, message: row.message, sentAt: row.sent_at });
+          if (rows.length) api.logger.info(`admin-bridge moderation backfill scanned=${rows.length}`);
+        } catch (error) {
+          api.logger.warn('admin-bridge moderation backfill failed: ' + error.message);
+        }
+      };
+      const pruneTimer = setInterval(() => pruneModeration(Math.floor(Date.now() / 1000)), 6 * 3600 * 1000);
       pruneTimer.unref?.();
+      setTimeout(backfillModeration, 1000).unref?.();
       api.on('onPlayerChat', async event => {
         try {
           const text = String(event.getMessage() || '').trim();
@@ -112,10 +208,8 @@ module.exports = {
           const messageId = String(body.msg_id || body.msgId || crypto.randomUUID()).slice(0, 128);
           const now = Math.floor(Date.now() / 1000);
           insertChat.run(messageId, sender, recipient, channel, level, text.slice(0, 8192), now, now);
-          if (now - chatArchiveCleanupAt >= 3600) {
-            pruneChats.run(now - 30 * 86400);
-            chatArchiveCleanupAt = now;
-          }
+          recordModeration({ messageId, sender, recipient, channel, level, message: text.slice(0, 8192), sentAt: now });
+          if (now - chatArchiveCleanupAt >= 3600) pruneModeration(now);
         } catch (error) {
           api.logger.warn('admin-bridge chat archive write failed: ' + error.message);
         }

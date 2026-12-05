@@ -4,7 +4,7 @@
 
 Skyline Admin Console 将玩家运营、活动排期、社交审核、消息通知、服务监控和官方插件能力整合到一个可审计的 Web 界面中。管理后台不直接暴露 XYSky 账号服务，而是通过本机 `admin-bridge` 插件调用官方 Repository、staticData、dailyQuest、eventEngine 和 WebSocket API。
 
-- 当前版本：`2.3.0`
+- 当前版本：`2.4.0`
 - 管理后台：Flask 3 + Gunicorn
 - 桥接插件：`admin-bridge` v2.0.0
 - 许可：AGPL-3.0
@@ -45,6 +45,7 @@ Skyline Admin Console 将玩家运营、活动排期、社交审核、消息通�
 - [配置参考](#配置参考)
 - [桥接层使用](#桥接层使用)
 - [Admin Bridge API](#admin-bridge-api)
+- [2.4.0 发布说明](docs/release-2.4.0-zh.md)
 - [2.3.0 发布说明](docs/release-2.3.0-zh.md)
 - [2.1.1 发布说明](docs/release-2.1.1-zh.md)
 - [2.1.0 发布说明](docs/release-2.1.0-zh.md)
@@ -121,6 +122,7 @@ XYSky 账号服务提供玩家数据、任务、活动、聊天、消息和 WebS
 - 内容审核队列：状态、作者、关键词、动态池筛选与批量隐藏/恢复
 - 玩家举报与社交动态举报，支持举报队列筛选和分页
 - 独立聊天归档与举报上下文联动
+- 消息审核队列：270 条预置词表、谐音/变体匹配、P0/P1/P2 筛选、领取审核、玩家全部历史命中和官方接口封禁
 - 违规记录、限制与解除
 
 ### 消息与通知
@@ -449,6 +451,7 @@ flowchart LR
 skyline-admin-console/
 ├── app.py                       # Flask 应用、路由、监控和业务编排
 ├── trend_sampler.py             # 趋势采样器
+├── moderation_terms.json        # 消息审核预置词表
 ├── unlock_preset.json           # 新手礼包解锁名称预设
 ├── official_client.py           # 本机 admin-bridge 客户端
 ├── season_editor.py             # 季节配置解析、预览和安全写入
@@ -482,7 +485,8 @@ skyline-admin-console/
 │   ├── deployment-zh.md         # 完整中文部署流程
 │   ├── release-2.1.0-zh.md      # 2.1.0 中文发布说明
 │   ├── release-2.1.1-zh.md      # 2.1.1 中文发布说明
-│   └── release-2.3.0-zh.md      # 2.3.0 中文发布说明
+│   ├── release-2.3.0-zh.md      # 2.3.0 中文发布说明
+│   └── release-2.4.0-zh.md      # 2.4.0 中文发布说明
 ├── scripts/
 │   ├── bootstrap_settings.py    # 生成密码哈希和会话密钥
 │   ├── init_bridge_secret.py    # 生成桥接共享密钥
@@ -768,7 +772,9 @@ curl -I https://admin.example.com/admin/login
 | `XYSKY_PLUGIN_DIR` | `/opt/xysky/plugins` | 插件目录 |
 | `XYSKY_WAX_YIELD_FILE` | `/opt/xysky/data/server/wax_yield.json` | 烛火倍率配置 |
 | `XYSKY_TREND_DATABASE` | `/opt/xysky-admin/state/trends.db` | 独立趋势数据库 |
-| `XYSKY_CHAT_ARCHIVE_DB` | `/opt/xysky-admin/state/chat_archive.db` | 独立聊天归档数据库 |
+| `XYSKY_CHAT_ARCHIVE_DB` | `/opt/xysky-admin/state/chat_archive.db` | 独立聊天归档与审核命中数据库 |
+| `XYSKY_MODERATION_TERMS_FILE` | `/opt/xysky-admin/moderation_terms.json` | 消息审核预置词表 |
+| `XYSKY_MODERATION_CASE_LEASE` | `1800` | 审核案件领取锁定秒数 |
 | `XYSKY_BUILD_VERSION_FILE` | `/opt/xysky/data/server/build_version.json` | 构建版本与维护模式 |
 | `XYSKY_LOG_DIR` | `/opt/xysky` | 服务日志根目录 |
 | `ADMIN_BRIDGE_SECRET_FILE` | `/opt/xysky/data/server/admin_bridge.json` | 桥接共享密钥 |

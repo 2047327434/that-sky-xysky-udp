@@ -375,6 +375,13 @@ dd { margin-top: 2px; color: #3f5b4d; font-size: 12px; font-weight: 700; overflo
 .queue-toolbar .button:disabled { opacity: .45; cursor: not-allowed; }
 .report-chat-context { margin-top: 10px; display: grid; gap: 6px; }
 .report-chat-context__message { padding: 8px 11px; border-radius: 9px; background: #f6fbf8; color: #4c6657; font-size: 11px; }
+.button--danger { color: #fff; background: linear-gradient(135deg, #d98585, #b85b5b); box-shadow: 0 8px 16px rgba(174, 86, 86, .18); }
+.button--danger:hover { box-shadow: 0 11px 22px rgba(174, 86, 86, .26); }
+.moderation-hit-terms { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.moderation-hit-term { padding: 4px 8px; border: 1px solid #e4eee7; border-radius: 999px; background: #f7fbf8; color: #5b7464; font-size: 10px; font-weight: 700; }
+.moderation-hit-term--p0 { border-color: #f0cfcf; background: #fff4f3; color: #a04e4e; }
+.moderation-hit-term--p1 { border-color: #f0dfbd; background: #fffaf0; color: #946b29; }
+.moderation-hit-term--p2 { border-color: #dfe8e2; background: #f7faf8; color: #6d8174; }
 
 /* Seasons / events */
 .season-windows { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 9px; margin-top: 14px; }
