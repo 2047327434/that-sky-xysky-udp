@@ -624,6 +624,14 @@ def ensure_admin_insights_schema(database):
             created_at INTEGER NOT NULL
         )''')
         writer.execute('CREATE INDEX IF NOT EXISTS idx_admin_audit_user_time ON admin_audit_events(user_id, created_at DESC, event_id DESC)')
+        writer.execute('''CREATE TABLE IF NOT EXISTS report_decisions (
+            report_id INTEGER PRIMARY KEY,
+            decision TEXT NOT NULL,
+            actor TEXT NOT NULL,
+            reason TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL
+        )''')
+        writer.execute('CREATE INDEX IF NOT EXISTS idx_report_decisions_decision ON report_decisions(decision)')
 
 
 def ensure_trend_schema(database):
@@ -720,6 +728,16 @@ def insert_admin_audit(connection, user_id, actor, action, summary, details=None
         writer.execute(
             'INSERT INTO admin_audit_events(user_id,actor,action,summary,details_json,created_at) VALUES (?,?,?,?,?,?)',
             (user_id, actor, action, summary, json.dumps(details or {}, ensure_ascii=False, separators=(',', ':'), allow_nan=False), int(time.time())),
+        )
+
+
+def save_report_decision(report_id, decision, actor, reason=''):
+    database = Path(current_app.config['ADMIN_STATE_DB']).resolve()
+    with closing(sqlite3.connect(database, timeout=3)) as writer, writer:
+        writer.execute(
+            'INSERT INTO report_decisions(report_id,decision,actor,reason,created_at) VALUES (?,?,?,?,?) '
+            'ON CONFLICT(report_id) DO UPDATE SET decision=excluded.decision,actor=excluded.actor,reason=excluded.reason,created_at=excluded.created_at',
+            (report_id, decision, actor, reason, int(time.time())),
         )
 
 
@@ -1025,6 +1043,15 @@ def create_app(config=None):
             g.audit_db = sqlite3.connect(f'file:{quote(str(path), safe="/")}?mode=ro', uri=True, timeout=3)
             g.audit_db.row_factory = sqlite3.Row
         return g.audit_db
+
+    def report_decisions():
+        if 'report_decisions' not in g:
+            try:
+                g.report_decisions = {row['report_id']: row['decision'] for row in audit_db().execute(
+                    'SELECT report_id, decision FROM report_decisions').fetchall()}
+            except sqlite3.Error:
+                g.report_decisions = {}
+        return g.report_decisions
 
     def chat_archive_db():
         if 'chat_archive_db' not in g:
@@ -4123,45 +4150,50 @@ def create_app(config=None):
             page = max(1, int(request.args.get('page', '1')))
         except ValueError:
             page = 1
-        clauses, params = [], []
-        if state:
-            clauses.append('r.state=?')
-            params.append(state)
-        if report_type:
-            clauses.append('CAST(r.report_type AS TEXT)=?')
-            params.append(report_type)
-        if offender:
-            clauses.append('r.offender_id=?')
-            params.append(offender)
-        if reporter:
-            clauses.append('r.reporter_user_id=?')
-            params.append(reporter)
-        if feed:
-            clauses.append('r.social_feed_id=?')
-            params.append(feed)
-        if query:
-            clauses.append("COALESCE(r.message, '') LIKE ? ESCAPE '\\'")
-            escaped = query.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
-            params.append(f'%{escaped}%')
-        where = ('WHERE ' + ' AND '.join(clauses)) if clauses else ''
+        decisions = report_decisions()
         connection = db()
-        total = connection.execute(f'SELECT COUNT(*) FROM player_reports r {where}', params).fetchone()[0]
-        pages = max(1, math.ceil(total / PAGE_SIZE))
-        page = min(page, pages)
-        order = 'r.created_at ASC' if sort == 'oldest' else 'r.created_at DESC'
-        rows = connection.execute(
+        rows = []
+        for raw in connection.execute(
             'SELECT r.id, r.reporter_user_id, r.offender_id, r.report_type, r.message, r.social_feed_id, r.chat_msg, '
             'r.state, r.created_at, COALESCE(reporter.username, r.reporter_user_id) AS reporter_name, '
             'COALESCE(offender.username, r.offender_id) AS offender_name '
             'FROM player_reports r LEFT JOIN users reporter ON reporter.user_id=r.reporter_user_id '
-            'LEFT JOIN users offender ON offender.user_id=r.offender_id '
-            f'{where} ORDER BY CASE WHEN r.state=\'open\' THEN 0 ELSE 1 END, {order} LIMIT ? OFFSET ?',
-            (*params, PAGE_SIZE, (page - 1) * PAGE_SIZE),
-        ).fetchall()
+            'LEFT JOIN users offender ON offender.user_id=r.offender_id ORDER BY r.created_at DESC'
+        ).fetchall():
+            row = dict(raw)
+            row['state'] = decisions.get(row['id'], row['state'])
+            rows.append(row)
+        counts = {}
+        types = set()
+        for row in rows:
+            counts[row['state']] = counts.get(row['state'], 0) + 1
+            if row['report_type'] is not None:
+                types.add(str(row['report_type']))
+        types = sorted(types)
+        open_reports = counts.get('open', 0)
+        if report_type:
+            rows = [row for row in rows if str(row['report_type']) == report_type]
+        if offender:
+            rows = [row for row in rows if row['offender_id'] == offender]
+        if reporter:
+            rows = [row for row in rows if row['reporter_user_id'] == reporter]
+        if feed:
+            rows = [row for row in rows if row['social_feed_id'] == feed]
+        if query:
+            folded = query.casefold()
+            rows = [row for row in rows if folded in str(row['message'] or '').casefold()]
+        if state:
+            rows = [row for row in rows if row['state'] == state]
+        rows.sort(key=lambda row: (0 if row['state'] == 'open' else 1,
+                                   row['created_at'] if sort == 'oldest' else -row['created_at']))
+        total = len(rows)
+        pages = max(1, math.ceil(total / PAGE_SIZE))
+        page = min(page, pages)
+        page_rows = rows[(page - 1) * PAGE_SIZE: page * PAGE_SIZE]
         now = int(time.time())
         report_messages = {}
         archive = chat_archive_db()
-        for report in rows:
+        for report in page_rows:
             cutoff = max(now - 30 * 86400, report['created_at'] - 7 * 86400)
             recent = []
             if archive is not None:
@@ -4177,12 +4209,7 @@ def create_app(config=None):
                     if 'no such table' not in str(error).lower():
                         app.logger.warn('report chat archive read failed: %s', error)
             report_messages[report['id']] = recent
-        counts = {row['state']: row['count'] for row in connection.execute(
-            'SELECT state, COUNT(*) AS count FROM player_reports GROUP BY state').fetchall()}
-        types = [row[0] for row in connection.execute(
-            'SELECT DISTINCT CAST(report_type AS TEXT) FROM player_reports ORDER BY report_type').fetchall()]
-        open_reports = connection.execute("SELECT COUNT(*) FROM player_reports WHERE state='open'").fetchone()[0]
-        return render_template('reports.html', reports=rows, report_messages=report_messages,
+        return render_template('reports.html', reports=page_rows, report_messages=report_messages,
                                states=('open', 'resolved', 'dismissed'), types=types,
                                selected_state=state, selected_type=report_type, offender=offender,
                                reporter=reporter, feed=feed, search=query, sort=sort,
@@ -4196,39 +4223,47 @@ def create_app(config=None):
         action = request.form.get('action')
         if action not in ('resolve', 'dismiss', 'ban'):
             abort(400)
-        if xysky_service_active():
-            flash('举报状态回写目前没有官方仓库方法，需停机维护；封禁请从“违规 / 处罚”页走官方接口。', 'error')
+        report = db().execute('SELECT offender_id, state FROM player_reports WHERE id=?', (report_id,)).fetchone()
+        if report is None:
+            abort(404)
+        reason = ''
+        if action == 'ban':
+            reason = request.form.get('reason', '').strip()
+            try:
+                hours = int(request.form.get('hours', '0'))
+            except ValueError:
+                hours = 0
+            if not reason or len(reason) > 200 or not 1 <= hours <= 8760:
+                abort(400)
+            expires_at = int(time.time()) + hours * 3600
+            try:
+                official_call('infraction-create', {'userId': report['offender_id'], 'infractionType': 'ban',
+                                                     'reason': reason, 'expiresAt': expires_at,
+                                                     'extra': {'access_type': 'login', 'client_reason': reason, 'total_points': 0}})
+            except RuntimeError as error:
+                app.logger.warning('举报页通过官方接口封禁失败 offender=%s error=%s', report['offender_id'], error)
+                flash(f'封禁失败：{error}', 'error')
+                return redirect(url_for('reports'))
+            decision = 'resolved'
+            message = '已通过官方接口创建登录限制，并将举报标记为已处理。'
+        elif action == 'resolve':
+            decision = 'resolved'
+            message = '举报已标记为已处理。'
+        else:
+            decision = 'dismissed'
+            message = '举报已驳回。'
+        try:
+            save_report_decision(report_id, decision, app.config['ADMIN_USER'], reason)
+        except sqlite3.Error as error:
+            app.logger.warning('举报审核结果写入失败 report_id=%d error=%s', report_id, error)
+            flash(f'审核结果保存失败：{error}', 'error')
             return redirect(url_for('reports'))
-        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
-        with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
-            writer.execute('BEGIN IMMEDIATE')
-            report = writer.execute('SELECT offender_id, state FROM player_reports WHERE id=?', (report_id,)).fetchone()
-            if report is None:
-                abort(404)
-            if action == 'ban':
-                reason = request.form.get('reason', '').strip()
-                try:
-                    hours = int(request.form.get('hours', '0'))
-                except ValueError:
-                    hours = 0
-                if not reason or len(reason) > 200 or not 1 <= hours <= 8760:
-                    abort(400)
-                writer.execute(
-                    "INSERT INTO infractions (user_id, infraction_type, reason, status, expires_at, access_type, client_reason, total_points, reference_id) "
-                    "VALUES (?, 'ban', ?, 'active', ?, 'login', ?, 0, ?)",
-                    (report[0], reason, int(time.time()) + hours * 3600, reason, str(report_id)),
-                )
-                state, message = 'resolved', '已创建登录限制并将举报标记为已处理。'
-            else:
-                state = 'resolved' if action == 'resolve' else 'dismissed'
-                message = '举报已标记为已处理。' if action == 'resolve' else '举报已驳回。'
-            writer.execute('UPDATE player_reports SET state=? WHERE id=?', (state, report_id))
-            if report[0]:
-                insert_admin_audit(writer, report[0], app.config['ADMIN_USER'], 'moderation', '处理玩家举报',
-                                   {'report_id': report_id, 'action': action, 'state': state})
-        app.logger.info('管理员处理玩家举报 report_id=%d action=%s', report_id, action)
+        insert_admin_audit(None, report['offender_id'], app.config['ADMIN_USER'], 'moderation', '处理玩家举报',
+                           {'report_id': report_id, 'action': action, 'state': decision})
+        app.logger.info('管理员处理玩家举报 report_id=%d action=%s decision=%s', report_id, action, decision)
         flash(message, 'success')
         return redirect(url_for('reports'))
+
 
     @app.get('/admin/social')
     @login_required
