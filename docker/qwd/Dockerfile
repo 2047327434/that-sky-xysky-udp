@@ -4,7 +4,7 @@
 FROM node:22-slim AS build
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git \
+    && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 # 可复现：CI 或用户可用 tag / commit SHA 覆盖默认分支。

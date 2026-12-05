@@ -7,7 +7,7 @@ FROM rust:1.85-slim AS build
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        git build-essential clang cmake pkg-config \
+        git ca-certificates build-essential clang cmake pkg-config \
     && rm -rf /var/lib/apt/lists/*
 
 # qwd 分支才有 QWD 节点适配器；main 是 standalone。
