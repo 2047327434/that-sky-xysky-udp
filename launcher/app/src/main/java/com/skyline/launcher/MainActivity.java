@@ -27,6 +27,7 @@ public class MainActivity extends Activity {
 
     private final List<Account> accounts = new ArrayList<>();
     private ArrayAdapter<String> adapter;
+    private ListView list;
     private EditText serverInput;
     private EditText usernameInput;
     private EditText passwordInput;
