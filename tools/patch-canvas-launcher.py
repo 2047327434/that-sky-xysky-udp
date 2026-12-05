@@ -45,7 +45,7 @@ twitch.write_text('''package git.artdeell.skymodloader.auth;\n\nimport android.c
 
 main = main_activity.read_text()
 package_line = '        SKY_PACKAGE_NAME = sharedPreferences.getString("sky_package_name", "com.tgc.sky.android");'
-package_replacement = '''        SKY_PACKAGE_NAME = sharedPreferences.getSharedPreferences("launcher_auth", Context.MODE_PRIVATE)\n                .getString("package_name", sharedPreferences.getString("sky_package_name", "com.tgc.sky.android"));'''
+package_replacement = '''        SKY_PACKAGE_NAME = getSharedPreferences("launcher_auth", Context.MODE_PRIVATE)\n                .getString("package_name", sharedPreferences.getString("sky_package_name", "com.tgc.sky.android"));'''
 assert package_line in main
 main = main.replace(package_line, package_replacement, 1)
 
