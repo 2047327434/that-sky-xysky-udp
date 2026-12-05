@@ -44,6 +44,11 @@ web_login.write_text(text)
 twitch.write_text('''package git.artdeell.skymodloader.auth;\n\nimport android.content.Context;\nimport android.content.SharedPreferences;\n\nimport com.tgc.sky.accounts.SystemAccountType;\n\npublic class Twitch extends WebLogin {\n    private static final String PREFS = "launcher_auth";\n\n    public Twitch() {\n        super("Launcher", loadToken(), SystemAccountType.kSystemAccountType_Twitch);\n    }\n\n    @Override\n    public void SignOut() {\n        try {\n            Context context = git.artdeell.skymodloader.SMLApplication.deez();\n            if (context != null) context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply();\n        } catch (Throwable ignored) {}\n        super.SignOut();\n    }\n\n    private static String loadToken() {\n        try {\n            Context context = git.artdeell.skymodloader.SMLApplication.deez();\n            if (context == null) return "";\n            SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);\n            return prefs.getString("token", "");\n        } catch (Throwable ignored) {\n            return "";\n        }\n    }\n}\n''')
 
 main = main_activity.read_text()
+package_line = '        SKY_PACKAGE_NAME = sharedPreferences.getString("sky_package_name", "com.tgc.sky.android");'
+package_replacement = '''        SKY_PACKAGE_NAME = sharedPreferences.getSharedPreferences("launcher_auth", Context.MODE_PRIVATE)\n                .getString("package_name", sharedPreferences.getString("sky_package_name", "com.tgc.sky.android"));'''
+assert package_line in main
+main = main.replace(package_line, package_replacement, 1)
+
 needle = '''    @Override\n    protected void onCreate(Bundle savedInstanceState) {\n'''
 replacement = '''    private static final int LAUNCHER_LOGIN_REQUEST = 7311;\n\n    @Override\n    protected void onCreate(Bundle savedInstanceState) {\n'''
 assert needle in main
