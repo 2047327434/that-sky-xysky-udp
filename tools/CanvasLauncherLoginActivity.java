@@ -92,6 +92,35 @@ public class LauncherLoginActivity extends Activity {
         }).start();
     }
 
+    public static boolean checkToken(String server, String token) throws Exception {
+        String host = server == null ? "" : server.trim().replaceFirst("^https?://", "").replaceAll("/.*$", "");
+        if (host.isEmpty() || token == null || token.isEmpty()) return false;
+        String escaped = JSONObject.quote(token);
+        JSONObject result = new JSONObject(requestJson("https://" + host + "/launcher/session/check", "{\"token\":" + escaped + "}"));
+        return result.optBoolean("valid", false);
+    }
+
+    private static String requestJson(String url, String body) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        connection.setConnectTimeout(10000);
+        connection.setReadTimeout(10000);
+        connection.setRequestMethod("POST");
+        connection.setDoOutput(true);
+        connection.setRequestProperty("Content-Type", "application/json");
+        try (OutputStream output = connection.getOutputStream()) { output.write(body.getBytes(StandardCharsets.UTF_8)); }
+        int code = connection.getResponseCode();
+        InputStream input = code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream();
+        java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
+        if (input != null) {
+            byte[] chunk = new byte[4096]; int count;
+            while ((count = input.read(chunk)) != -1) buffer.write(chunk, 0, count);
+            input.close();
+        }
+        connection.disconnect();
+        if (code < 200 || code >= 300) throw new Exception("服务器 HTTP " + code);
+        return new String(buffer.toByteArray(), StandardCharsets.UTF_8);
+    }
+
     private static String encode(String value) throws Exception {
         return URLEncoder.encode(value, StandardCharsets.UTF_8.name());
     }

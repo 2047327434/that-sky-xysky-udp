@@ -384,6 +384,15 @@ module.exports = {
         await db.sessionRepository.createSession(token, id, crypto.randomUUID(), crypto.randomUUID(), expiresAt);
         return { token, expiresAt, userId: id };
       },
+      'launcher-session-check': async b => {
+        const token = string(b.token, '会话令牌', 256);
+        let row = await db.sessionRepository.getSessionByToken(token);
+        if (!row) row = await db.sessionRepository.getSessionByToken(crypto.createHash('sha256').update(token).digest('hex'));
+        if (!row || (row.expires_at && Number(row.expires_at) * 1000 < Date.now())) throw new Error('会话无效或已过期');
+        const user = await db.userRepository.getUser(String(row.user_id));
+        if (!user) throw new Error('会话用户不存在');
+        return { userId: row.user_id, alias: user.username || '' };
+      },
       'session-delete': async b => {
         const id = await userExists(uid(b));
         const raw = string(b.token, '会话令牌', 256);

@@ -3653,6 +3653,18 @@ def create_app(config=None):
         return jsonify({'id': row['user_id'], 'token': result.get('token'), 'alias': row['alias'] or '',
                         'expires_at': result.get('expiresAt')})
 
+    @app.post('/launcher/session/check')
+    def launcher_session_check():
+        body = request.get_json(silent=True) or {}
+        token = str(body.get('token') or '')[:256]
+        if not token:
+            return jsonify({'error': '缺少 token'}), 400
+        try:
+            result = official_call('launcher-session-check', {'token': token}, timeout=8)
+            return jsonify({'valid': True, **result})
+        except RuntimeError:
+            return jsonify({'valid': False}), 401
+
     @app.route('/admin/launcher', methods=['GET', 'POST'])
     @login_required
     def launcher_accounts():
