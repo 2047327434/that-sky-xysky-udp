@@ -60,8 +60,6 @@ needle = '''        } catch (PackageManager.NameNotFoundException e) {\n        
 replacement = '''        } catch (Throwable e) {\n            alertDialog(e);\n        }'''
 assert needle in main
 main = main.replace(needle, replacement, 1)
-assert needle in main
-main = main.replace(needle, replacement, 1)
 main_activity.write_text(main)
 
 manifest_text = manifest.read_text()
