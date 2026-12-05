@@ -13,6 +13,7 @@ main_activity = CANVAS / 'app/src/main/java/git/artdeell/skymodloader/MainActivi
 manifest = CANVAS / 'app/src/main/AndroidManifest.xml'
 launcher_activity_source = ROOT / 'tools/CanvasLauncherLoginActivity.java'
 launcher_activity_target = CANVAS / 'app/src/main/java/git/artdeell/skymodloader/LauncherLoginActivity.java'
+canvas_gradle = CANVAS / 'app/build.gradle'
 
 text = build_config.read_text()
 text, count = text.replace(
@@ -43,7 +44,7 @@ web_login.write_text(text)
 twitch.write_text('''package git.artdeell.skymodloader.auth;\n\nimport android.content.Context;\nimport android.content.SharedPreferences;\n\nimport com.tgc.sky.accounts.SystemAccountType;\n\npublic class Twitch extends WebLogin {\n    private static final String PREFS = "launcher_auth";\n\n    public Twitch() {\n        super("Launcher", loadToken(), SystemAccountType.kSystemAccountType_Twitch);\n    }\n\n    private static String loadToken() {\n        try {\n            Context context = git.artdeell.skymodloader.SMLApplication.deez();\n            if (context == null) return "";\n            SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);\n            return prefs.getString("token", "");\n        } catch (Throwable ignored) {\n            return "";\n        }\n    }\n}\n''')
 
 main = main_activity.read_text()
-needle = '    @Override\n    protected void onCreate(Bundle savedInstanceState) {\n'
+needle = '''    @Override\n    protected void onCreate(Bundle savedInstanceState) {\n'''
 replacement = '''    private static final int LAUNCHER_LOGIN_REQUEST = 7311;\n\n    @Override\n    protected void onCreate(Bundle savedInstanceState) {\n'''
 assert needle in main
 main = main.replace(needle, replacement, 1)
@@ -51,8 +52,12 @@ needle = '''        try {\n            GameRuntime.initialize(this::initializeGa
 replacement = '''        try {\n            if (!hasLauncherToken()) {\n                startActivityForResult(new Intent(this, LauncherLoginActivity.class), LAUNCHER_LOGIN_REQUEST);\n                return;\n            }\n            GameRuntime.initialize(this::initializeGame);\n            startActivity(new Intent(this, GameActivity.class));\n'''
 assert needle in main
 main = main.replace(needle, replacement, 1)
+needle = '''    @Override\n    protected void onActivityResult(int requestCode, int resultCode, Intent data) {\n        super.onActivityResult(requestCode, resultCode, data);\n    }'''
+replacement = '''    @Override\n    protected void onActivityResult(int requestCode, int resultCode, Intent data) {\n        super.onActivityResult(requestCode, resultCode, data);\n        if (requestCode == LAUNCHER_LOGIN_REQUEST && resultCode == RESULT_OK) recreate();\n    }'''
+assert needle in main
+main = main.replace(needle, replacement, 1)
 needle = '''    private void initializeGame() throws Exception {\n'''
-replacement = '''    private boolean hasLauncherToken() {\n        String token = getSharedPreferences("launcher_auth", Context.MODE_PRIVATE).getString("token", "");\n        long expiresAt = getSharedPreferences("launcher_auth", Context.MODE_PRIVATE).getLong("expires_at", 0L);\n        return !token.isEmpty() && (expiresAt <= 0L || expiresAt * 1000L > System.currentTimeMillis());\n    }\n\n    @Override\n    protected void onActivityResult(int requestCode, int resultCode, Intent data) {\n        super.onActivityResult(requestCode, resultCode, data);\n        if (requestCode != LAUNCHER_LOGIN_REQUEST || resultCode != RESULT_OK) return;\n        recreate();\n    }\n\n    private void initializeGame() throws Exception {\n'''
+replacement = '''    private boolean hasLauncherToken() {\n        String token = getSharedPreferences("launcher_auth", Context.MODE_PRIVATE).getString("token", "");\n        long expiresAt = getSharedPreferences("launcher_auth", Context.MODE_PRIVATE).getLong("expires_at", 0L);\n        return !token.isEmpty() && (expiresAt <= 0L || expiresAt * 1000L > System.currentTimeMillis());\n    }\n\n    private void initializeGame() throws Exception {\n'''
 assert needle in main
 main = main.replace(needle, replacement, 1)
 main_activity.write_text(main)
@@ -66,5 +71,12 @@ manifest_text = manifest_text.replace(needle, '''        <activity\n            
 manifest.write_text(manifest_text)
 
 launcher_activity_target.write_text(launcher_activity_source.read_text())
+
+gradle_text = canvas_gradle.read_text()
+if "androidx.databinding:databinding-runtime" not in gradle_text:
+    marker = "    implementation 'androidx.constraintlayout:constraintlayout:2.1.4'\n"
+    assert marker in gradle_text
+    gradle_text = gradle_text.replace(marker, marker + "    implementation 'androidx.databinding:databinding-runtime:8.5.2'\n", 1)
+    canvas_gradle.write_text(gradle_text)
 
 print('patched Canvas launcher pre-authentication and token injection')
