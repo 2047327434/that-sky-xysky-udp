@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
-from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, abort, current_app, flash, g, jsonify, redirect, render_template, request, session, url_for
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from dotenv import load_dotenv
 from werkzeug.security import check_password_hash
@@ -42,6 +42,14 @@ def env_int(name, default):
         return int(os.environ.get(name, default))
     except (TypeError, ValueError):
         return default
+
+
+def xysky_service_active():
+    try:
+        return subprocess.run(['systemctl', 'is-active', '--quiet', 'sky-xysky'],
+                              capture_output=True, timeout=2).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 from official_client import OfficialClient, OfficialApiError
@@ -365,8 +373,7 @@ class MonitorSampler:
                     result[key] = database.with_name(database.name + suffix).stat().st_size
                 except FileNotFoundError:
                     pass
-            with closing(sqlite3.connect(database.resolve().as_uri() + '?mode=rw', uri=True, timeout=0.25)) as connection:
-                connection.execute('PRAGMA query_only=ON')
+            with closing(sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True, timeout=0.25)) as connection:
                 result['user_count'] = connection.execute('SELECT COUNT(*) FROM users').fetchone()[0]
                 try:
                     result['online_count'] = connection.execute(
@@ -605,7 +612,7 @@ def ensure_moderation_schema(database, terms_file):
 
 def ensure_admin_insights_schema(database):
     path = Path(database).resolve().as_uri()
-    with closing(sqlite3.connect(f'{path}?mode=rw', uri=True, timeout=10)) as writer, writer:
+    with closing(sqlite3.connect(f'{path}?mode=rwc', uri=True, timeout=10)) as writer, writer:
         writer.execute('BEGIN IMMEDIATE')
         writer.execute('''CREATE TABLE IF NOT EXISTS admin_audit_events (
             event_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -708,10 +715,12 @@ def infraction_expiry_text(row, now):
 
 
 def insert_admin_audit(connection, user_id, actor, action, summary, details=None):
-    connection.execute(
-        'INSERT INTO admin_audit_events(user_id,actor,action,summary,details_json,created_at) VALUES (?,?,?,?,?,?)',
-        (user_id, actor, action, summary, json.dumps(details or {}, ensure_ascii=False, separators=(',', ':'), allow_nan=False), int(time.time())),
-    )
+    database = Path(current_app.config['ADMIN_STATE_DB']).resolve()
+    with closing(sqlite3.connect(database, timeout=3)) as writer, writer:
+        writer.execute(
+            'INSERT INTO admin_audit_events(user_id,actor,action,summary,details_json,created_at) VALUES (?,?,?,?,?,?)',
+            (user_id, actor, action, summary, json.dumps(details or {}, ensure_ascii=False, separators=(',', ':'), allow_nan=False), int(time.time())),
+        )
 
 
 def qwd_debug_call(path, payload=None, timeout=5):
@@ -938,6 +947,7 @@ def create_app(config=None):
         DATABASE=env_path('XYSKY_DATABASE', '/opt/xysky/data/db/sky.db'),
         TREND_DATABASE=env_path('XYSKY_TREND_DATABASE', '/opt/xysky-admin/state/trends.db'),
         CHAT_ARCHIVE_DB=env_path('XYSKY_CHAT_ARCHIVE_DB', '/opt/xysky-admin/state/chat_archive.db'),
+        ADMIN_STATE_DB=env_path('XYSKY_ADMIN_STATE_DB', '/opt/xysky-admin/state/admin.db'),
         ITEM_CATALOG=env_path('XYSKY_ITEM_CATALOG', '/opt/xysky/data/clients/all_items.json'),
         CONSUMABLE_DEFS=env_path('XYSKY_CONSUMABLE_DEFS', '/opt/xysky/data/server/consumable_defs.json'),
         BUFF_DEFS=env_path('XYSKY_BUFF_DEFS', '/opt/xysky/data/server/buff_defs.json'),
@@ -976,10 +986,14 @@ def create_app(config=None):
         app.config.update(config)
     if not app.config.get('SECRET_KEY') or not app.config.get('ADMIN_USER') or not app.config.get('PASSWORD_HASH'):
         raise RuntimeError('后台认证配置不完整')
-    ensure_new_player_bundle_schema(app.config['DATABASE'])
-    ensure_admin_insights_schema(app.config['DATABASE'])
+    xysky_active = xysky_service_active()
+    if xysky_active:
+        app.logger.info('XYSKY 正在运行，跳过主数据库建表/触发器初始化；请停机后执行维护脚本')
+    else:
+        ensure_new_player_bundle_schema(app.config['DATABASE'])
+        ensure_chat_messages_schema(app.config['DATABASE'])
+    ensure_admin_insights_schema(app.config['ADMIN_STATE_DB'])
     ensure_trend_schema(app.config['TREND_DATABASE'])
-    ensure_chat_messages_schema(app.config['DATABASE'])
     try:
         ensure_moderation_schema(app.config['CHAT_ARCHIVE_DB'], app.config['MODERATION_TERMS_FILE'])
     except (OSError, ValueError, TypeError, sqlite3.Error) as error:
@@ -1001,10 +1015,16 @@ def create_app(config=None):
     def db():
         if 'db' not in g:
             path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
-            g.db = sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)
+            g.db = sqlite3.connect(f'file:{path}?mode=ro', uri=True, timeout=3)
             g.db.row_factory = sqlite3.Row
-            g.db.execute('PRAGMA query_only=ON')
         return g.db
+
+    def audit_db():
+        if 'audit_db' not in g:
+            path = Path(app.config['ADMIN_STATE_DB']).resolve()
+            g.audit_db = sqlite3.connect(f'file:{quote(str(path), safe="/")}?mode=ro', uri=True, timeout=3)
+            g.audit_db.row_factory = sqlite3.Row
+        return g.audit_db
 
     def chat_archive_db():
         if 'chat_archive_db' not in g:
@@ -1030,10 +1050,8 @@ def create_app(config=None):
         return connection
 
     def audit_moderation(player_id, action, summary, details=None):
-        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
         try:
-            with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
-                insert_admin_audit(writer, player_id, app.config['ADMIN_USER'], action, summary, details)
+            insert_admin_audit(None, player_id, app.config['ADMIN_USER'], action, summary, details)
         except sqlite3.Error as error:
             app.logger.warning('消息审核审计写入失败 player=%s action=%s error=%s', player_id, action, error)
 
@@ -1044,6 +1062,9 @@ def create_app(config=None):
         connection = g.pop('db', None)
         if connection is not None:
             connection.close()
+        audit = g.pop('audit_db', None)
+        if audit is not None:
+            audit.close()
         archive = g.pop('chat_archive_db', None)
         if archive is not None:
             archive.close()
@@ -1264,10 +1285,6 @@ def create_app(config=None):
         connection = db()
         online_since = int(time.time()) - ONLINE_WINDOW_SECONDS
         user_count = connection.execute('SELECT COUNT(*) FROM users').fetchone()[0]
-        online_count = connection.execute(
-            'SELECT COUNT(*) FROM player_status WHERE is_online = 1 AND last_seen >= ?',
-            (online_since,),
-        ).fetchone()[0]
         recent_users = [dict(row) for row in connection.execute(
             'SELECT u.user_id, u.username, u.last_login, '
             'CASE WHEN p.is_online = 1 AND p.last_seen >= ? THEN 1 ELSE 0 END AS is_online '
@@ -1275,6 +1292,16 @@ def create_app(config=None):
             'ORDER BY COALESCE(u.last_login, 0) DESC LIMIT 5',
             (online_since,),
         ).fetchall()]
+        online_count = None
+        try:
+            online_data = official_call('online')
+            value = online_data.get('count') if isinstance(online_data, dict) else None
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise RuntimeError('官方在线人数格式无效')
+            online_count = value
+            official_ok = True
+        except (RuntimeError, TypeError, ValueError):
+            official_ok = False
         stat = os.stat(app.config['DATABASE'])
         summary = {
             'user_count': user_count,
@@ -1283,11 +1310,6 @@ def create_app(config=None):
             'last_update': int(stat.st_mtime),
         }
         _, maintenance = maintenance_config()
-        try:
-            official_call('health')
-            official_ok = True
-        except RuntimeError:
-            official_ok = False
         snapshot = monitor.snapshot()
         qwd = snapshot.get('qwd') or {}
         rooms = qwd.get('rooms') or []
@@ -1300,7 +1322,7 @@ def create_app(config=None):
             'qwd_rooms': len(rooms),
             'qwd_healthy': qwd.get('healthy'),
             'qwd_nodes': qwd.get('nodes'),
-            'online_window': ONLINE_WINDOW_SECONDS,
+            'online_source': '官方 WebSocket 在线连接',
             'monitor': snapshot,
         }
 
@@ -1380,7 +1402,7 @@ def create_app(config=None):
             'qwd_rooms': payload['qwd_rooms'],
             'qwd_healthy': payload['qwd_healthy'],
             'qwd_nodes': payload['qwd_nodes'],
-            'online_window': payload['online_window'],
+            'online_source': payload['online_source'],
             'monitor': payload['monitor'],
         })
 
@@ -1682,10 +1704,11 @@ def create_app(config=None):
             audit_page = 1
         audit_where = 'WHERE user_id=?' + (' AND action=?' if audit_type else '')
         audit_params = (user_id, audit_type) if audit_type else (user_id,)
-        audit_count = connection.execute('SELECT COUNT(*) FROM admin_audit_events ' + audit_where, audit_params).fetchone()[0]
+        audit = audit_db()
+        audit_count = audit.execute('SELECT COUNT(*) FROM admin_audit_events ' + audit_where, audit_params).fetchone()[0]
         audit_pages = max(1, math.ceil(audit_count / 50))
         audit_page = min(audit_page, audit_pages)
-        audit_rows = connection.execute(
+        audit_rows = audit.execute(
             'SELECT event_id,actor,action,summary,details_json,created_at FROM admin_audit_events '
             + audit_where + ' ORDER BY created_at DESC,event_id DESC LIMIT 50 OFFSET ?',
             (*audit_params, (audit_page - 1) * 50),
@@ -1740,78 +1763,33 @@ def create_app(config=None):
             maximum = option['max_level']
             if not 0 <= level <= maximum or not 0 <= permanent_level <= maximum:
                 abort(400)
-        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
-        database = Path(app.config['DATABASE']).resolve()
-        table, key = {
-            'item': ('item_unlocks', 'unlock_id'),
-            'world': ('world_unlocks', 'unlock_id'),
-            'collectible': ('collectibles', 'collectible_id'),
+        table, key, columns = {
+            'item': ('item_unlocks', 'unlock_id', 'unlock_type,source,ack'),
+            'world': ('world_unlocks', 'unlock_id', 'unlock_type,source,ack'),
+            'collectible': ('collectibles', 'collectible_id', 'used,carrying,level,permanent_level'),
         }[kind]
-        columns = {
-            'item': 'unlock_type,source,ack',
-            'world': 'unlock_type,source,ack',
-            'collectible': 'used,carrying,level,permanent_level',
-        }[kind]
-        backup_name = None
-        try:
-            with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=5)) as writer, writer:
-                writer.execute('BEGIN IMMEDIATE')
-                if writer.execute('SELECT 1 FROM users WHERE user_id=?', (user_id,)).fetchone() is None:
-                    abort(404)
-                row = writer.execute(f'SELECT {columns} FROM {table} WHERE user_id=? AND {key}=?', (user_id, progress_id)).fetchone()
-                if not hmac.compare_digest(progress_record_hash(kind, progress_id, row), expected_hash):
-                    flash('玩家进度已发生变化，请刷新后重试。', 'error')
-                    return redirect(url_for('user_detail', user_id=user_id, progress_kind=kind, progress_query=progress_id))
-                if kind == 'item':
-                    if action == 'unlock':
-                        changed = writer.execute(
-                            "INSERT OR IGNORE INTO item_unlocks(user_id,unlock_id,unlock_type,source,ack) VALUES (?,?,'outfit','admin_panel',1)",
-                            (user_id, progress_id),
-                        ).rowcount
-                    else:
-                        changed = writer.execute('DELETE FROM item_unlocks WHERE user_id=? AND unlock_id=?',
-                                                 (user_id, progress_id)).rowcount
-                elif kind == 'world':
-                    if action == 'unlock':
-                        changed = writer.execute(
-                            'INSERT OR IGNORE INTO world_unlocks(user_id,unlock_id,unlock_type,source,ack) VALUES (?,?,?,\'status_service\',1)',
-                            (user_id, progress_id, option['unlock_type']),
-                        ).rowcount
-                    else:
-                        changed = writer.execute('DELETE FROM world_unlocks WHERE user_id=? AND unlock_id=?',
-                                                 (user_id, progress_id)).rowcount
-                elif row:
-                    changed = writer.execute(
-                        'UPDATE collectibles SET level=?,permanent_level=?,updated_at=? WHERE user_id=? AND collectible_id=?',
-                        (level, permanent_level, int(time.time()), user_id, progress_id),
-                    ).rowcount
-                else:
-                    changed = writer.execute(
-                        'INSERT INTO collectibles(user_id,collectible_id,level,permanent_level,updated_at) VALUES (?,?,?,?,?)',
-                        (user_id, progress_id, level, permanent_level, int(time.time())),
-                    ).rowcount
-                if changed:
-                    fd, backup_name = tempfile.mkstemp(prefix='sky-admin-progress-', suffix='.sqlite3', dir=database.parent)
-                    os.close(fd)
-                    try:
-                        with closing(sqlite3.connect(backup_name, timeout=5)) as backup:
-                            db().backup(backup)
-                            if backup.execute('PRAGMA quick_check').fetchall() != [('ok',)]:
-                                raise sqlite3.DatabaseError('玩家进度备份完整性检查失败')
-                        os.chmod(backup_name, 0o600)
-                    except (OSError, sqlite3.Error):
-                        Path(backup_name).unlink(missing_ok=True)
-                        raise
-                    insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'progress', '修改玩家进度',
-                                       {'kind': kind, 'progress_id': progress_id, 'action': action,
-                                        'level': level if kind == 'collectible' else None,
-                                        'permanent_level': permanent_level if kind == 'collectible' else None})
-        except (OSError, sqlite3.Error):
-            app.logger.exception('管理员修改玩家进度失败 user_id=%s kind=%s', user_id, kind)
-            flash('进度保存失败，未提交修改。请检查数据库和备份目录。', 'error')
+        row = db().execute(f'SELECT {columns} FROM {table} WHERE user_id=? AND {key}=?', (user_id, progress_id)).fetchone()
+        if not hmac.compare_digest(progress_record_hash(kind, progress_id, row), expected_hash):
+            flash('玩家进度已发生变化，请刷新后重试。', 'error')
             return redirect(url_for('user_detail', user_id=user_id, progress_kind=kind, progress_query=progress_id))
-        app.logger.info('管理员修改玩家进度 user_id=%s kind=%s progress_id=%s action=%s changed=%d backup=%s',
-                        user_id, kind, progress_id, action, changed, backup_name)
+        try:
+            result = official_call('progress-operation', {
+                'userId': user_id, 'kind': kind, 'progressId': progress_id, 'action': action,
+                'unlockType': option.get('unlock_type') if kind == 'world' else None,
+                'level': level if kind == 'collectible' else None,
+                'permanentLevel': permanent_level if kind == 'collectible' else None,
+            })
+            insert_admin_audit(None, user_id, app.config['ADMIN_USER'], 'progress', '修改玩家进度',
+                               {'kind': kind, 'progress_id': progress_id, 'action': action,
+                                'level': level if kind == 'collectible' else None,
+                                'permanent_level': permanent_level if kind == 'collectible' else None})
+        except (OSError, sqlite3.Error, RuntimeError) as error:
+            app.logger.exception('管理员修改玩家进度失败 user_id=%s kind=%s', user_id, kind)
+            flash(f'进度保存失败：{error}', 'error')
+            return redirect(url_for('user_detail', user_id=user_id, progress_kind=kind, progress_query=progress_id))
+        changed = bool(result.get('changed', True)) if isinstance(result, dict) else True
+        app.logger.info('管理员通过官方接口修改玩家进度 user_id=%s kind=%s progress_id=%s action=%s',
+                        user_id, kind, progress_id, action)
         flash('收藏品等级已保存。' if kind == 'collectible' else ('进度项已添加。' if action == 'unlock' and changed else '进度项已移除。' if changed else '玩家进度没有变化。'), 'success')
         return redirect(url_for('user_detail', user_id=user_id, progress_kind=kind, progress_query=progress_id))
 
@@ -1913,6 +1891,9 @@ def create_app(config=None):
     def revoke_session(user_id, session_id):
         if len(user_id) > 128 or len(session_id) > 128:
             abort(404)
+        if xysky_service_active():
+            flash('单会话失效目前没有官方仓库方法，需停机维护；可改用“失效全部会话”走官方接口。', 'error')
+            return redirect(url_for('user_detail', user_id=user_id))
         path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
         with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
             writer.execute('BEGIN IMMEDIATE')
@@ -1930,16 +1911,15 @@ def create_app(config=None):
     def revoke_all_sessions(user_id):
         if len(user_id) > 128:
             abort(404)
-        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
-        with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
-            writer.execute('BEGIN IMMEDIATE')
-            if writer.execute('SELECT 1 FROM users WHERE user_id=?', (user_id,)).fetchone() is None:
-                abort(404)
-            count = writer.execute('DELETE FROM sessions WHERE user_id=?', (user_id,)).rowcount
-            if count:
-                insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'session_revoke', '失效全部玩家会话', {'count': count})
-        app.logger.info('管理员失效全部玩家会话 user_id=%s count=%d', user_id, count)
-        flash(f'已失效 {count} 个会话。', 'success')
+        try:
+            official_call('session-revoke-all', {'userId': user_id})
+            insert_admin_audit(None, user_id, app.config['ADMIN_USER'], 'session_revoke', '失效全部玩家会话')
+        except (OSError, sqlite3.Error, RuntimeError) as error:
+            app.logger.warning('管理员通过官方接口失效全部玩家会话失败 user_id=%s error=%s', user_id, error)
+            flash(f'会话失效失败：{error}', 'error')
+            return redirect(url_for('user_detail', user_id=user_id))
+        app.logger.info('管理员通过官方接口失效全部玩家会话 user_id=%s', user_id)
+        flash('已失效全部会话。', 'success')
         return redirect(url_for('user_detail', user_id=user_id))
 
     def season_reload_markers():
@@ -2194,6 +2174,9 @@ def create_app(config=None):
             if enabled_value not in (None, '1'):
                 abort(400)
             enabled = enabled_value == '1'
+            if xysky_service_active():
+                flash('注册礼包使用自定义触发器和数据表，官方插件 API 未暴露这些表；请停机维护后修改。', 'error')
+                return redirect(url_for('items'))
             try:
                 candidates = unlock_candidates()
                 by_name = {item.get('name'): item for item in catalog if isinstance(item, dict)}
@@ -2252,60 +2235,28 @@ def create_app(config=None):
             app.logger.exception('读取解锁配置失败')
             flash('解锁配置暂时不可用，请检查数据文件。', 'error')
             return redirect(url_for('user_detail', user_id=user_id))
-        now = int(time.time())
-        database = Path(app.config['DATABASE']).resolve()
-        path = database.as_uri()
-        backup_name = None
+        items = list(candidates['items'])
+        worlds = [{'unlockId': name, 'unlockType': kind} for name, kind in candidates['world']]
+        wings = list(candidates['wings'])
+        collectibles = [{'collectibleId': name, 'level': level} for name, level in candidates['collects']]
+        total = max(len(items), len(worlds), len(wings), len(collectibles))
+        changed = 0
         try:
-            with closing(sqlite3.connect(f'{path}?mode=rw', uri=True, timeout=5)) as writer, writer:
-                # 保留写锁，但避免未提交页溢写阻塞独立只读连接备份原始快照。
-                writer.execute('PRAGMA cache_spill=OFF')
-                writer.execute('BEGIN IMMEDIATE')
-                if writer.execute('SELECT 1 FROM users WHERE user_id=?', (user_id,)).fetchone() is None:
-                    abort(404)
-                changed = writer.executemany(
-                    "INSERT INTO item_unlocks(user_id,unlock_id,unlock_type,source,ack,unlocked_at) VALUES (?,?,'outfit','spirit_unlock',1,?) "
-                    'ON CONFLICT(user_id,unlock_id) DO NOTHING',
-                    ((user_id, name, now) for name in candidates['items']),
-                ).rowcount
-                changed += writer.executemany(
-                    "INSERT INTO world_unlocks(user_id,unlock_id,unlock_type,source,ack,unlocked_at) VALUES (?,?,?,'status_service',1,?) "
-                    'ON CONFLICT(user_id,unlock_id) DO NOTHING',
-                    ((user_id, name, kind, now) for name, kind in candidates['world']),
-                ).rowcount
-                changed += writer.executemany(
-                    'INSERT INTO wing_buffs(user_id,name,collected,deposited,deposit_id,last_conversion,collected_at) VALUES (?,?,1,0,0,?,?) '
-                    'ON CONFLICT(user_id,name) DO NOTHING',
-                    ((user_id, name, now, now) for name in candidates['wings']),
-                ).rowcount
-                changed += writer.executemany(
-                    'INSERT INTO collectibles(user_id,collectible_id,used,carrying,level,permanent_level,updated_at) VALUES (?,?,0,0,?,?,?) '
-                    'ON CONFLICT(user_id,collectible_id) DO UPDATE SET '
-                    'level=MAX(COALESCE(collectibles.level,0),excluded.level), '
-                    'permanent_level=MAX(COALESCE(collectibles.permanent_level,0),excluded.permanent_level) '
-                    'WHERE COALESCE(collectibles.level,0)<excluded.level '
-                    'OR COALESCE(collectibles.permanent_level,0)<excluded.permanent_level',
-                    ((user_id, name, level, level, now) for name, level in candidates['collects']),
-                ).rowcount
-                if not changed:
-                    writer.rollback()
-                else:
-                    fd, backup_name = tempfile.mkstemp(prefix='sky-admin-unlock-', suffix='.sqlite3', dir=database.parent)
-                    os.close(fd)
-                    try:
-                        with closing(sqlite3.connect(backup_name, timeout=5)) as backup:
-                            db().backup(backup)
-                            if backup.execute('PRAGMA quick_check').fetchall() != [('ok',)]:
-                                raise sqlite3.DatabaseError('解锁备份完整性检查失败')
-                    except (OSError, sqlite3.Error):
-                        Path(backup_name).unlink(missing_ok=True)
-                        raise
-                    insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'unlock_all', '一键补齐玩家预设进度', {'changed': changed})
-        except (OSError, sqlite3.Error):
-            app.logger.exception('管理员一键解锁物品进度失败 user_id=%s', user_id)
-            flash('一键解锁失败，未提交修改。请检查数据库和备份目录后重试。', 'error')
+            for start in range(0, total, 200):
+                result = official_call('unlock-batch', {
+                    'userId': user_id,
+                    'items': items[start:start + 200],
+                    'worlds': worlds[start:start + 200],
+                    'wings': wings[start:start + 200],
+                    'collectibles': collectibles[start:start + 200],
+                })
+                changed += int(result.get('changed', 0)) if isinstance(result, dict) else 0
+            insert_admin_audit(None, user_id, app.config['ADMIN_USER'], 'unlock_all', '一键补齐玩家预设进度', {'changed': changed})
+        except (OSError, sqlite3.Error, RuntimeError) as error:
+            app.logger.exception('管理员通过官方接口一键解锁物品进度失败 user_id=%s', user_id)
+            flash(f'一键解锁失败：{error}', 'error')
             return redirect(url_for('user_detail', user_id=user_id))
-        app.logger.info('管理员一键解锁物品进度 user_id=%s changed=%d backup=%s', user_id, changed, backup_name)
+        app.logger.info('管理员通过官方接口一键解锁物品进度 user_id=%s changed=%d', user_id, changed)
         if changed:
             flash(f'物品进度已写入，共补齐或提升 {changed} 条记录。请重新登录游戏查看。', 'success')
         else:
@@ -2517,32 +2468,23 @@ def create_app(config=None):
         if action == 'preview_all':
             recipient = ''
 
-        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
-        now = int(time.time())
-        expires_at = now + days * 86400
         content = hashlib.sha256(json.dumps([session['csrf_token'], recipient, spell['id'], quantity,
                                              subject, body, days], ensure_ascii=False).encode()).hexdigest()
 
         if action == 'send_one':
-            with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
-                writer.execute('BEGIN IMMEDIATE')
-                if writer.execute('SELECT 1 FROM users WHERE user_id=?', (recipient,)).fetchone() is None:
-                    flash('找不到该玩家，邮件未发送。', 'error')
-                    return redirect(url_for('magic_mail'))
-                writer.execute(
-                    'INSERT INTO consumables (user_id, consumable_id, quantity, cooldown_until, updated_at) '
-                    'VALUES (?, ?, ?, 0, ?) ON CONFLICT(user_id, consumable_id) DO UPDATE SET '
-                    'quantity=consumables.quantity + excluded.quantity, updated_at=excluded.updated_at',
-                    (recipient, spell['id'], quantity, now),
-                )
-                writer.execute(
-                    'INSERT INTO messages (message_id, to_user_id, from_user_id, message_type, subject, body, '
-                    "attachments, properties, sent_at, expires_at) VALUES (?, ?, 'system', 'update', ?, ?, '[]', '{}', ?, ?)",
-                    (str(uuid.uuid4()), recipient, subject, body, now, expires_at),
-                )
-                insert_admin_audit(writer, recipient, app.config['ADMIN_USER'], 'magic', '发放魔法并发送通知',
+            try:
+                result = official_call('magic-send', {
+                    'userIds': [recipient], 'messageIds': [str(uuid.uuid4())],
+                    'spellId': spell['id'], 'quantity': quantity, 'days': days,
+                    'subject': subject, 'body': body,
+                })
+                insert_admin_audit(None, recipient, app.config['ADMIN_USER'], 'magic', '发放魔法并发送通知',
                                    {'spell_id': spell['id'], 'quantity': quantity})
-            app.logger.info('管理员直接发放魔法并发送通知 user_id=%s spell_id=%d quantity=%d', recipient, spell['id'], quantity)
+            except RuntimeError as error:
+                app.logger.warning('管理员通过官方接口发放魔法失败 user_id=%s error=%s', recipient, error)
+                flash(f'魔法发送失败：{error}', 'error')
+                return redirect(url_for('magic_mail'))
+            app.logger.info('管理员通过官方接口发放魔法并发送通知 user_id=%s spell_id=%d quantity=%d', recipient, spell['id'], quantity)
             flash(f'已向玩家 {recipient} 发放 {spell["name"]} × {quantity}，并发送通知邮件。', 'success')
             return redirect(url_for('magic_mail'))
 
@@ -2565,32 +2507,29 @@ def create_app(config=None):
         if not hmac.compare_digest(content, expected_content):
             abort(400)
         batch = uuid.UUID(batch_id)
-        with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
-            writer.execute('BEGIN IMMEDIATE')
-            recipients, roster = broadcast_recipients(writer)
-            if roster != expected_roster or not recipients:
-                flash('收件名单已变化或没有收件人，请重新预览。', 'error')
-                return render_template('magic.html', spells=spells, count=len(recipients), subject=subject,
-                                       body=body, days=days, quantity=quantity, selected_spell=spell['id']), 409
-            delivered = 0
-            for user_id in recipients:
-                inserted = writer.execute(
-                    "INSERT INTO messages (message_id, to_user_id, from_user_id, message_type, subject, body, attachments, properties, sent_at, expires_at) "
-                    "VALUES (?, ?, 'system', 'update', ?, ?, '[]', '{}', ?, ?) ON CONFLICT(message_id) DO NOTHING",
-                    (str(uuid.uuid5(batch, user_id)), user_id, subject, body, now, expires_at),
-                ).rowcount
-                if inserted:
-                    writer.execute(
-                        'INSERT INTO consumables (user_id, consumable_id, quantity, cooldown_until, updated_at) '
-                        'VALUES (?, ?, ?, 0, ?) ON CONFLICT(user_id, consumable_id) DO UPDATE SET '
-                        'quantity=consumables.quantity + excluded.quantity, updated_at=excluded.updated_at',
-                        (user_id, spell['id'], quantity, now),
-                    )
-                    insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'magic', '全服发放魔法并发送通知',
-                                       {'spell_id': spell['id'], 'quantity': quantity})
-                    delivered += inserted
+        recipients, roster = broadcast_recipients(db())
+        if roster != expected_roster or not recipients:
+            flash('收件名单已变化或没有收件人，请重新预览。', 'error')
+            return render_template('magic.html', spells=spells, count=len(recipients), subject=subject,
+                                   body=body, days=days, quantity=quantity, selected_spell=spell['id']), 409
+        delivered = 0
+        try:
+            for start in range(0, len(recipients), 200):
+                ids = recipients[start:start + 200]
+                result = official_call('magic-send', {
+                    'userIds': ids, 'messageIds': [str(uuid.uuid5(batch, user_id)) for user_id in ids],
+                    'spellId': spell['id'], 'quantity': quantity, 'days': days,
+                    'subject': subject, 'body': body,
+                })
+                delivered += int(result.get('delivered', 0)) if isinstance(result, dict) else 0
+                insert_admin_audit(None, ids[0], app.config['ADMIN_USER'], 'magic', '全服发放魔法并发送通知',
+                                   {'spell_id': spell['id'], 'quantity': quantity, 'batch': str(batch), 'count': len(ids)})
+        except RuntimeError as error:
+            app.logger.exception('管理员通过官方接口全服发放魔法失败 batch=%s', batch)
+            flash(f'全服魔法发送失败：{error}', 'error')
+            return redirect(url_for('magic_mail'))
         if delivered:
-            app.logger.info('管理员全服直接发放魔法并发送通知 batch=%s spell_id=%d quantity=%d count=%d',
+            app.logger.info('管理员通过官方接口全服发放魔法并发送通知 batch=%s spell_id=%d quantity=%d count=%d',
                             batch, spell['id'], quantity, delivered)
             flash(f'已向 {delivered} 位玩家发放 {spell["name"]} × {quantity}，并发送通知邮件。', 'success')
         else:
@@ -2744,8 +2683,7 @@ def create_app(config=None):
             app.logger.exception('读取任务定义失败')
         try:
             path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
-            with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as connection:
-                connection.execute('PRAGMA query_only=ON')
+            with closing(sqlite3.connect(f'file:{path}?mode=ro', uri=True, timeout=3)) as connection:
                 rows = connection.execute(
                     'SELECT user_id, COALESCE(username, \'\') FROM users '
                     'ORDER BY COALESCE(last_login, 0) DESC LIMIT 300'
@@ -3828,26 +3766,22 @@ def create_app(config=None):
         if not hmac.compare_digest(content, expected_content):
             abort(400)
         batch = uuid.UUID(batch_id)
-        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
-        now = int(time.time())
-        with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
-            writer.execute('BEGIN IMMEDIATE')
-            recipients, roster = broadcast_recipients(writer)
-            if roster != expected_roster or not recipients:
-                flash('收件名单已变化或没有收件人，请重新预览。', 'error')
-                return render_template('broadcast.html', count=len(recipients), subject=subject, body=body, days=days), 409
-            count = 0
-            for user_id in recipients:
-                inserted = writer.execute(
-                    "INSERT INTO messages (message_id, to_user_id, from_user_id, message_type, subject, body, attachments, properties, sent_at, expires_at) VALUES (?, ?, 'system', 'update', ?, ?, '[]', '{}', ?, ?) ON CONFLICT(message_id) DO NOTHING",
-                    (str(uuid.uuid5(batch, user_id)), user_id, subject, body, now, now + days * 86400),
-                ).rowcount
-                if inserted:
-                    insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'mail', '发送全服邮件',
-                                       {'expires_at': now + days * 86400})
-                count += inserted
+        recipients, roster = broadcast_recipients(db())
+        if roster != expected_roster or not recipients:
+            flash('收件名单已变化或没有收件人，请重新预览。', 'error')
+            return render_template('broadcast.html', count=len(recipients), subject=subject, body=body, days=days), 409
+        try:
+            result = official_call('message-broadcast', {'requestId': str(batch), 'subject': subject, 'body': body,
+                                                         'expiresAt': int(time.time()) + days * 86400})
+            count = int(result.get('delivered', 0)) if isinstance(result, dict) else 0
+            insert_admin_audit(None, recipients[0], app.config['ADMIN_USER'], 'mail', '发送全服邮件',
+                               {'expires_at': int(time.time()) + days * 86400, 'count': count})
+        except RuntimeError as error:
+            app.logger.exception('管理员通过官方接口发送全服邮件失败 batch=%s', batch)
+            flash(f'全服邮件发送失败：{error}', 'error')
+            return redirect(url_for('mail'))
         if count:
-            app.logger.info('管理员发送全服邮件 batch=%s count=%d', batch, count)
+            app.logger.info('管理员通过官方接口发送全服邮件 batch=%s count=%d', batch, count)
             flash(f'邮件已写入 {count} 个玩家收件箱；游戏内展示仍需客户端确认。', 'success')
         else:
             flash('该批邮件已经投递，未重复发送。', 'info')
@@ -4262,6 +4196,9 @@ def create_app(config=None):
         action = request.form.get('action')
         if action not in ('resolve', 'dismiss', 'ban'):
             abort(400)
+        if xysky_service_active():
+            flash('举报状态回写目前没有官方仓库方法，需停机维护；封禁请从“违规 / 处罚”页走官方接口。', 'error')
+            return redirect(url_for('reports'))
         path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
         with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
             writer.execute('BEGIN IMMEDIATE')
@@ -4309,9 +4246,9 @@ def create_app(config=None):
             page = 1
         clauses, params = [], []
         if state == 'normal':
-            clauses.append('f.is_poisoned=0')
+            clauses.append("f.state='normal'")
         elif state == 'hidden':
-            clauses.append('f.is_poisoned=1')
+            clauses.append("f.state='deleted'")
         elif state == 'reported':
             clauses.append('(f.total_report_count>0 OR EXISTS (SELECT 1 FROM social_feed_reports r WHERE r.social_feed_id=f.social_feed_id))')
         if author:
@@ -4337,7 +4274,7 @@ def create_app(config=None):
         page = min(page, pages)
         feeds = connection.execute(
             'SELECT f.social_feed_id, f.author_id, COALESCE(u.username, f.author_id) AS author_name, f.pool_type, '
-            'f.pool_name, f.level_id, f.message, f.state, f.is_poisoned, f.create_at, f.created_at, f.expire_at, '
+            'f.pool_name, f.level_id, f.message, f.state, f.create_at, f.created_at, f.expire_at, '
             'f.total_report_count, f.total_hide_count, f.total_like_count, '
             '(SELECT COUNT(*) FROM social_feed_reports r WHERE r.social_feed_id=f.social_feed_id) AS report_count '
             'FROM social_feeds f LEFT JOIN users u ON u.user_id=f.author_id '
@@ -4345,7 +4282,7 @@ def create_app(config=None):
             (*params, PAGE_SIZE, (page - 1) * PAGE_SIZE),
         ).fetchall()
         summary = connection.execute(
-            'SELECT COUNT(*) AS total, COALESCE(SUM(f.is_poisoned=1),0) AS hidden, '
+            "SELECT COUNT(*) AS total, COALESCE(SUM(f.state='deleted'),0) AS hidden, "
             'COALESCE(SUM(f.total_report_count>0 OR EXISTS (SELECT 1 FROM social_feed_reports r WHERE r.social_feed_id=f.social_feed_id)),0) AS reported, '
             "COALESCE(SUM(date(f.created_at,'unixepoch','localtime')=date('now','localtime')),0) AS today "
             'FROM social_feeds f'
@@ -4361,19 +4298,19 @@ def create_app(config=None):
         action = request.form.get('action')
         if len(feed_id) > 160 or action not in ('hide', 'restore'):
             abort(400)
-        value = 1 if action == 'hide' else 0
-        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
-        with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
-            writer.execute('BEGIN IMMEDIATE')
-            author = writer.execute('SELECT author_id FROM social_feeds WHERE social_feed_id=?', (feed_id,)).fetchone()
-            changed = writer.execute('UPDATE social_feeds SET is_poisoned=? WHERE social_feed_id=?', (value, feed_id)).rowcount
-            if changed and author and author[0]:
-                insert_admin_audit(writer, author[0], app.config['ADMIN_USER'], 'moderation', '审核社交内容',
+        target = 'deleted' if action == 'hide' else 'normal'
+        try:
+            official_call('social-state', {'socialFeedId': feed_id, 'state': target})
+            author = db().execute('SELECT author_id FROM social_feeds WHERE social_feed_id=?', (feed_id,)).fetchone()
+            if author and author['author_id']:
+                insert_admin_audit(None, author['author_id'], app.config['ADMIN_USER'], 'moderation', '审核社交内容',
                                    {'action': action, 'feed_id': feed_id})
-        if not changed:
-            abort(404)
-        app.logger.info('管理员更新社交内容审核状态 action=%s', action)
-        flash('内容已隐藏。' if value else '内容已恢复。', 'success')
+        except (RuntimeError, sqlite3.Error) as error:
+            app.logger.warning('管理员通过官方接口更新社交内容失败 feed_id=%s error=%s', feed_id, error)
+            flash(f'社交内容更新失败：{error}', 'error')
+            return redirect(url_for('social'))
+        app.logger.info('管理员通过官方接口更新社交内容审核状态 action=%s', action)
+        flash('内容已隐藏。' if action == 'hide' else '内容已恢复。', 'success')
         return redirect(url_for('social'))
 
     @app.post('/admin/social/bulk')
@@ -4389,27 +4326,28 @@ def create_app(config=None):
                 feed_ids.append(feed_id)
         if not feed_ids or len(feed_ids) > 100:
             abort(400)
-        value = 1 if action == 'hide' else 0
+        target = 'deleted' if action == 'hide' else 'normal'
         placeholders = ','.join('?' for _ in feed_ids)
-        path = quote(str(Path(app.config['DATABASE']).resolve()), safe='/')
-        with closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True, timeout=3)) as writer, writer:
-            writer.execute('BEGIN IMMEDIATE')
-            rows = writer.execute(
-                f'SELECT social_feed_id,author_id FROM social_feeds WHERE social_feed_id IN ({placeholders})',
-                feed_ids,
-            ).fetchall()
-            if len(rows) != len(feed_ids):
-                abort(404)
-            writer.execute(
-                f'UPDATE social_feeds SET is_poisoned=? WHERE social_feed_id IN ({placeholders})',
-                (value, *feed_ids),
-            )
-            for feed_id, author_id in rows:
-                if author_id:
-                    insert_admin_audit(writer, author_id, app.config['ADMIN_USER'], 'moderation', '批量审核社交内容',
-                                       {'action': action, 'feed_id': feed_id, 'bulk': True})
-        app.logger.info('管理员批量更新社交内容审核状态 action=%s count=%d', action, len(feed_ids))
-        flash(f'已批量{"隐藏" if value else "恢复"} {len(feed_ids)} 条内容。', 'success')
+        rows = db().execute(
+            f'SELECT social_feed_id,author_id FROM social_feeds WHERE social_feed_id IN ({placeholders})',
+            feed_ids,
+        ).fetchall()
+        if len(rows) != len(feed_ids):
+            abort(404)
+        try:
+            for feed_id in feed_ids:
+                official_call('social-state', {'socialFeedId': feed_id, 'state': target})
+            for row in rows:
+                if row['author_id']:
+                    insert_admin_audit(None, row['author_id'], app.config['ADMIN_USER'], 'moderation', '批量审核社交内容',
+                                       {'action': action, 'feed_id': row['social_feed_id'], 'bulk': True})
+        except (RuntimeError, sqlite3.Error) as error:
+            app.logger.warning('管理员通过官方接口批量更新社交内容失败 action=%s error=%s', action, error)
+            flash(f'批量更新失败：{error}', 'error')
+            return redirect(url_for('social'))
+        app.logger.info('管理员通过官方接口批量更新社交内容审核状态 action=%s count=%d', action, len(feed_ids))
+        label = '隐藏' if action == 'hide' else '恢复'
+        flash(f'已批量{label} {len(feed_ids)} 条内容。', 'success')
         return redirect(url_for('social'))
 
     @app.get('/admin/logs')

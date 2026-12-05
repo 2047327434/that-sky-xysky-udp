@@ -50,12 +50,12 @@
             <input type="checkbox" name="feed_id" value="{{ feed.social_feed_id }}" data-social-select-item aria-label="选择 {{ feed.social_feed_id }}">
             <div><strong>{{ value(feed.author_name, '未知作者') }}</strong><span>作者 ID {{ value(feed.author_id) }} · {{ feed.create_at|date_time }} · {{ value(feed.pool_type) }} / {{ value(feed.pool_name) }}</span></div>
           </div>
-          <span class="status {% if feed.is_poisoned %}status--negative{% else %}status--positive{% endif %}"><span class="status__dot" aria-hidden="true"></span>{% if feed.is_poisoned %}已隐藏{% else %}正常{% endif %}</span>
+          <span class="status {% if feed.state == 'deleted' %}status--negative{% else %}status--positive{% endif %}"><span class="status__dot" aria-hidden="true"></span>{% if feed.state == 'deleted' %}已隐藏{% else %}正常{% endif %}</span>
         </div>
         <dl class="moderation-meta"><div><dt>地图</dt><dd>{{ value(feed.level_id) }}</dd></div><div><dt>举报</dt><dd>{{ value(feed.report_count, '0') }} / {{ value(feed.total_report_count, '0') }}</dd></div><div><dt>隐藏</dt><dd>{{ value(feed.total_hide_count, '0') }}</dd></div><div><dt>点赞</dt><dd>{{ value(feed.total_like_count, '0') }}</dd></div><div><dt>到期</dt><dd>{{ feed.expire_at|date_time }}</dd></div></dl>
         <p class="moderation-card__message">{{ value(feed.message, '无文字内容') }}</p>
         <div class="moderation-card__actions">
-          {% if feed.is_poisoned %}<button class="button button--outline" formaction="{{ url_for('update_social', feed_id=feed.social_feed_id) }}" name="action" value="restore" type="submit">恢复内容</button>{% else %}<button class="button button--outline" formaction="{{ url_for('update_social', feed_id=feed.social_feed_id) }}" name="action" value="hide" type="submit">隐藏内容</button>{% endif %}
+          {% if feed.state == 'deleted' %}<button class="button button--outline" formaction="{{ url_for('update_social', feed_id=feed.social_feed_id) }}" name="action" value="restore" type="submit">恢复内容</button>{% else %}<button class="button button--outline" formaction="{{ url_for('update_social', feed_id=feed.social_feed_id) }}" name="action" value="hide" type="submit">隐藏内容</button>{% endif %}
           <a class="button button--quiet" href="{{ url_for('reports', feed=feed.social_feed_id) }}">查看举报{% if feed.report_count %} · {{ feed.report_count }}{% endif %}</a>
         </div>
       </article>

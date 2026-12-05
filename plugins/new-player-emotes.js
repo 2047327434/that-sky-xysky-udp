@@ -3,13 +3,13 @@
 const fs = require('fs');
 const path = require('path');
 
-const DB_PATH = '/opt/xysky/data/db/sky.db';
+const WHITEBIRD_HAIR_ID = 298050356;
+const WHITEBIRD_MASK_ID = 570479295;
 const BACKUP_DIR = '/opt/xysky/data/server/emote-repair-backups';
 const COLLECTIBLE_FILE = '/opt/xysky/data/clients/CollectibleDefs.json';
 const MAX_OUTPUT_BYTES = 256 * 1024;
 
 let maxLevels = new Map();
-let grantDb = null;
 
 function fnv1a(value) {
   let hash = 2166136261;
@@ -35,21 +35,14 @@ function loadMaxLevels(api) {
   }
 }
 
-function openGrantDb(api) {
+async function isBundleGranted(api, userId) {
   try {
-    const { DatabaseSync } = require('node:sqlite');
-    grantDb = new DatabaseSync(DB_PATH);
-    grantDb.exec('PRAGMA query_only=ON');
-  } catch (error) {
-    grantDb = null;
-    api.logger.warn('new-player-emotes grant db open failed: ' + error.message);
-  }
-}
-
-function isBundleGranted(userId) {
-  if (!grantDb) return false;
-  try {
-    return Boolean(grantDb.prepare('SELECT 1 FROM new_player_bundle_grants WHERE user_id = ?').get(userId));
+    const outfit = await api.db.playerDataRepository.getOutfit(userId);
+    const raw = outfit && (outfit.outfit_data ?? outfit.outfitData ?? null);
+    if (!raw) return false;
+    const data = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    return Boolean(data && data.hair && Number(data.hair.id) === WHITEBIRD_HAIR_ID
+      && data.mask && Number(data.mask.id) === WHITEBIRD_MASK_ID);
   } catch (error) {
     return false;
   }
@@ -86,7 +79,7 @@ function updateEmoteLevels(encoded) {
 }
 
 async function repairUser(api, userId) {
-  if (!isBundleGranted(userId)) return { skipped: 'not_bundle_user' };
+  if (!(await isBundleGranted(api, userId))) return { skipped: 'not_bundle_user' };
   const row = await api.db.playerDataRepository.getUserdata(userId);
   if (!row || typeof row.data !== 'string' || !row.data) return { skipped: 'no_userdata' };
   const result = updateEmoteLevels(row.data);
@@ -114,7 +107,6 @@ module.exports = {
   version: '1.0.2',
   init(api) {
     loadMaxLevels(api);
-    openGrantDb(api);
     api.on('onPlayerConnect', async event => {
       scheduleRepair(api, event.getUuid(), [0, 2000, 6000]);
     });
@@ -123,8 +115,6 @@ module.exports = {
     });
     api.logger.info(`new-player-emotes enabled: ${maxLevels.size} collectible defs`);
   },
-  dispose() {
-    if (grantDb) { try { grantDb.close(); } catch {} grantDb = null; }
-  },
+  dispose() {},
   _updateEmoteLevels: updateEmoteLevels
 };

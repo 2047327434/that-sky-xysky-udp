@@ -9,7 +9,7 @@ const moderationTermsFile = process.env.MODERATION_TERMS_FILE || '/opt/xysky-adm
 let ChatDatabaseSync = null;
 try { ({ DatabaseSync: ChatDatabaseSync } = require('node:sqlite')); } catch {}
 const files = new Set(['motd.json', 'build_version.json', 'shop.json', 'generic_shops.json', 'currency_defs.json', 'event_currency_defs.json', 'quest_defs.json', 'buff_defs.json', 'consumable_defs.json', 'relationship_abilities.json', 'pickup_definitions.json', 'pickup_emitters.generated.json', 'pickup_emitter_overrides.json', 'reward_rotation_defs.json', 'vote_groups.json', 'wax_yield.json']);
-const writes = new Set(['username', 'currency', 'unlock', 'consumable', 'buff', 'outfit-save', 'collectible-set', 'wing-set', 'userdata-save', 'friend-operation', 'social-comments', 'message-send', 'message-broadcast', 'message-update', 'message-delete', 'infraction-create', 'infraction-revoke', 'quest-update', 'daily-config', 'daily-refresh', 'event-write', 'event-reload', 'static-write', 'ws-send', 'ws-broadcast', 'height-set', 'grant-currency-all', 'grant-spells-all']);
+const writes = new Set(['username', 'currency', 'unlock', 'consumable', 'buff', 'outfit-save', 'collectible-set', 'wing-set', 'userdata-save', 'friend-operation', 'social-comments', 'social-state', 'progress-operation', 'unlock-batch', 'session-revoke-all', 'magic-send', 'message-send', 'message-broadcast', 'message-update', 'message-delete', 'infraction-create', 'infraction-revoke', 'quest-update', 'daily-config', 'daily-refresh', 'event-write', 'event-reload', 'static-write', 'ws-send', 'ws-broadcast', 'height-set', 'grant-currency-all', 'grant-spells-all']);
 
 function string(value, name, max = 256, optional = false) {
   if (optional && (value === undefined || value === null || value === '')) return '';
@@ -331,6 +331,51 @@ module.exports = {
         await db.collectibleRepository.upsertCollectible(id, collectibleId, 0, 0, level, permanentLevel);
         return { collectibleId, level, permanentLevel };
       },
+      'progress-operation': async b => {
+        const id = await userExists(uid(b)); const kind = string(b.kind, '进度类型', 20); const progressId = string(b.progressId, '进度 ID', 256); const action = string(b.action, '操作', 20); let changed = 0;
+        if (kind === 'item') {
+          const before = await db.itemUnlockRepository.getItemUnlock(id, progressId);
+          if (action === 'unlock') await db.itemUnlockRepository.ensureItemUnlock(id, progressId, string(b.unlockType || 'outfit', '类型', 64), 'admin_panel', 1);
+          else if (action === 'remove') await db.itemUnlockRepository.deleteItemUnlock(id, progressId);
+          else throw new Error('无效物品进度操作');
+          changed = action === 'unlock' ? (before ? 0 : 1) : (before ? 1 : 0);
+        } else if (kind === 'world') {
+          const before = await db.worldUnlockRepository.getWorldUnlock(id, progressId);
+          if (action === 'unlock') await db.worldUnlockRepository.ensureWorldUnlockFull(id, progressId, string(b.unlockType || 'status_service', '类型', 64), 'admin_panel', 1);
+          else if (action === 'remove') await db.worldUnlockRepository.deleteWorldUnlock(id, progressId);
+          else throw new Error('无效世界进度操作');
+          changed = action === 'unlock' ? (before ? 0 : 1) : (before ? 1 : 0);
+        } else if (kind === 'collectible') {
+          const level = integer(b.level, '等级', 0, 2147483647); const permanentLevel = integer(b.permanentLevel, '永久等级', 0, 2147483647);
+          const current = await db.collectibleRepository.getCollectible(id, progressId);
+          await db.collectibleRepository.upsertCollectible(id, progressId, current?.used ?? 0, current?.carrying ?? 0, level, permanentLevel);
+          changed = !current || Number(current.level || 0) !== level || Number(current.permanent_level || 0) !== permanentLevel ? 1 : 0;
+        } else throw new Error('不支持的进度类型');
+        return { userId: id, kind, progressId, action, changed, path: 'official' };
+      },
+      'unlock-batch': async b => {
+        const id = await userExists(uid(b)); const items = b.items === undefined ? [] : list(b.items, '物品列表'); const worlds = b.worlds === undefined ? [] : list(b.worlds, '世界列表'); const wings = b.wings === undefined ? [] : list(b.wings, '光翼列表'); const collectibles = b.collectibles === undefined ? [] : list(b.collectibles, '收集品列表');
+        let changed = 0;
+        for (const item of items) { const name = string(item, '物品 ID', 256); if (!await db.itemUnlockRepository.hasItemUnlock(id, name)) { await db.itemUnlockRepository.ensureItemUnlock(id, name, 'outfit', 'spirit_unlock', 1); changed += 1; } }
+        for (const row of worlds) { const item = object(row, '世界项'); const name = string(item.unlockId, '世界 ID', 256); const type = string(item.unlockType || 'status_service', '类型', 64); if (!await db.worldUnlockRepository.hasWorldUnlock(id, name)) { await db.worldUnlockRepository.ensureWorldUnlockFull(id, name, type, 'status_service', 1); changed += 1; } }
+        for (const item of wings) { const name = string(item, '光翼名称', 128); if (!await db.wingBuffRepository.getWingBuff(id, name)) { await db.wingBuffRepository.addWingBuff(id, name, Math.floor(Date.now() / 1000)); changed += 1; } }
+        for (const row of collectibles) { const item = object(row, '收集品项'); const name = string(item.collectibleId, '收集品', 128); const level = integer(item.level, '等级', 0, 2147483647); const current = await db.collectibleRepository.getCollectible(id, name); if (!current || Number(current.level || 0) < level || Number(current.permanent_level || 0) < level) { await db.collectibleRepository.upsertCollectible(id, name, current?.used ?? 0, current?.carrying ?? 0, Math.max(Number(current?.level || 0), level), Math.max(Number(current?.permanent_level || 0), level)); changed += 1; } }
+        return { userId: id, changed, path: 'official' };
+      },
+      'session-revoke-all': async b => { const id = await userExists(uid(b)); await db.sessionRepository.deleteUserSessions(id); return { userId: id, path: 'official' }; },
+      'magic-send': async b => {
+        const spellId = integer(b.spellId, '魔法 ID', 0, 4294967295); const quantity = integer(b.quantity, '数量', 1, 999); const days = integer(b.days, '有效天数', 1, 365); const subject = string(b.subject, '标题', 120); const body = string(b.body, '正文', 4000); const userIds = list(b.userIds, '收件人').map(value => string(value, '收件人', 128));
+        const now = Math.floor(Date.now() / 1000); const expiresAt = now + days * 86400; let delivered = 0;
+        for (const userId of userIds) {
+          const id = await userExists(userId); const messageId = string(b.messageIds?.[userIds.indexOf(userId)] || b.messageId || crypto.randomUUID(), '消息 ID', 128);
+          if (await db.messageRepository.getMessage(messageId, id)) continue;
+          await db.messageRepository.adminInsertMessage(messageId, id, 'system', subject, body, 'update', now, expiresAt, '[]', '{}');
+          await db.consumableRepository.addConsumable(id, spellId, quantity);
+          delivered += 1;
+        }
+        return { delivered, path: 'official' };
+      },
+      'social-state': async b => { const id = string(b.socialFeedId, '动态 ID', 160); const state = string(b.state, '状态', 20); if (!['normal', 'deleted'].includes(state)) throw new Error('无效动态状态'); await db.socialFeedRepository.updateFeedState(id, state); return { socialFeedId: id, state, path: 'official' }; },
       'wing-set': async b => {
         const id = await userExists(uid(b)); const count = integer(b.count, '光翼数量', 0, 10000);
         const current = await db.wingBuffRepository.getWingBuffs(id);

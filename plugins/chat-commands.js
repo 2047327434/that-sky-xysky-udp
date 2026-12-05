@@ -164,12 +164,11 @@ async function profileText(api, userId) {
 
 function loadBundleWingNames(api) {
   try {
-    const { DatabaseSync } = require('node:sqlite');
-    const database = new DatabaseSync('/opt/xysky/data/db/sky.db');
-    try {
-      database.exec('PRAGMA query_only=ON');
-      bundleWingNames = database.prepare('SELECT name FROM new_player_bundle_wings').all().map(row => String(row.name));
-    } finally { database.close(); }
+    const parsed = JSON.parse(fs.readFileSync('/opt/xysky/data/server/map_defs.json', 'utf8'));
+    const rows = parsed && Array.isArray(parsed.get_map_defs) ? parsed.get_map_defs : [];
+    bundleWingNames = rows
+      .filter(item => item && item.type === 'wing_buff' && typeof item.name === 'string' && item.name)
+      .map(item => item.name);
   } catch (error) {
     bundleWingNames = [];
     api.logger.warn('chat-commands wing name list load failed: ' + error.message);

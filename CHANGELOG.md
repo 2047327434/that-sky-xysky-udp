@@ -2,6 +2,24 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
+## [2.6.0] - 2026-12-05
+
+### Security
+
+- Eliminated the WAL split-brain root cause: `chat-commands`, `new-player-emotes` and `collectible-level-12` no longer open the main `sky.db` with a second `node:sqlite` runtime. Wing names load from `map_defs.json`, bundle grants are detected through the official `playerDataRepository`, and the one-off level-12 migration plugin is now a no-op. The WAL/SHM unlink interception shim is no longer required.
+
+### Changed
+
+- Admin player writes migrated to official bridge actions: progress edits (`progress-operation`), one-click unlock (`unlock-batch`), revoke all sessions (`session-revoke-all`), magic mails (`magic-send`), global mail (`message-broadcast`) and social feed state (`social-state`).
+- Admin audit events moved to the independent `ADMIN_STATE_DB` (`/opt/xysky-admin/state/admin.db`) instead of the main database.
+- Admin main-database connections open read-only (`mode=ro`) and skip schema/trigger initialization while XYSky is running.
+- Overview “有效在线” now reads the official `admin-bridge` `online` action (official WebSocket connections) instead of the SQLite `player_status` window; if the official read fails, the metric shows `—` instead of a stale database value.
+- Social content moderation now uses the official `socialFeedRepository.updateFeedState` state (`normal`/`deleted`) instead of the private `is_poisoned` flag.
+
+### Removed
+
+- Single-session revoke, report-state write-back and the new-player bundle toggle no longer write the main database while XYSky is running; they now require a maintenance window until upstream exposes equivalent APIs.
+
 ## [2.5.0] - 2026-12-05
 
 ### Added
