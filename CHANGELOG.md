@@ -2,6 +2,20 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
+## [2.7.0] - 2026-12-05
+
+### Added
+
+- Docker deployment for the Admin dashboard, QWD (Hermes room manager) and the ColorSky Rust UDP nodes: multi-stage images, a single `docker-compose.yml` orchestrating the three services on host networking, and a `docs/docker-zh.md` guide.
+- GitHub Actions `docker` workflow that builds and pushes the three images to GHCR on tag push or manual dispatch.
+- ColorSky container runs multiple room processes via supervisord (one process per room, ports `19133-19162` by default).
+- Admin container forwards host systemd over the D-Bus socket so it can keep monitoring and managing host services.
+
+### Changed
+
+- Player report resolve/dismiss decisions now persist to the independent `report_decisions` table in `ADMIN_STATE_DB` instead of writing the main database; report bans still use the official `infraction-create` API.
+- Admin copy no longer exposes implementation or official API internals in the UI.
+
 ## [2.6.0] - 2026-12-05
 
 ### Security

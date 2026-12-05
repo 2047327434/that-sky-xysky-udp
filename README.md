@@ -27,6 +27,7 @@ Skyline Admin Console 将玩家运营、活动排期、社交审核、消息通�
 - [新手大礼包实现方式](#新手大礼包实现方式)
 - [插件目录](#插件目录)
 - [部署流程](docs/deployment-zh.md)
+- [Docker 部署](docs/docker-zh.md)
 - [客户端安装包接入（Android）](#客户端安装包接入android)
 - [系统架构](#系统架构)
 - [仓库结构](#仓库结构)
@@ -473,6 +474,10 @@ skyline-admin-console/
 │   └── README.md                # 插件清单与安装说明
 ├── config/
 │   └── settings.example.json    # 管理员认证配置样例
+├── docker/
+│   ├── entrypoint.sh            # Admin 容器入口（可选 TLS）
+│   ├── qwd/                     # QWD 镜像（Dockerfile/config/entrypoint）
+│   └── colorsky/                # ColorSky Rust UDP 镜像（Dockerfile/entrypoint）
 ├── deploy/
 │   ├── xysky-admin.service      # systemd 单元
 │   ├── xysky-db-*.service       # SQLite 备份与完整性检查
@@ -484,6 +489,7 @@ skyline-admin-console/
 │   ├── api.md                   # 桥接 API 参考
 │   ├── bridge.md                # 桥接层安装、调用、扩展与排障
 │   ├── deployment-zh.md         # 完整中文部署流程
+│   ├── docker-zh.md             # Docker 部署流程
 │   ├── release-2.1.0-zh.md      # 2.1.0 中文发布说明
 │   ├── release-2.1.1-zh.md      # 2.1.1 中文发布说明
 │   ├── release-2.3.0-zh.md      # 2.3.0 中文发布说明
@@ -495,6 +501,9 @@ skyline-admin-console/
 │   ├── db_maintenance.py        # SQLite 一致性备份与完整性检查
 │   └── check.sh                 # 语法检查
 ├── .env.example
+├── .env.docker.example
+├── Dockerfile                  # Admin 镜像
+├── docker-compose.yml          # Admin + QWD + ColorSky 编排
 ├── requirements.txt
 ├── CHANGELOG.md
 ├── SECURITY.md

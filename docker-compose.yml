@@ -1,0 +1,59 @@
+# Skyline 服务端容器编排：Admin + QWD (Hermes) + ColorSky Rust UDP。
+# 注意：仅支持 Linux（host network / pid: host）。XYSky 账号服务与 motd-proxy 保持宿主 systemd。
+#
+# 用法：
+#   cp .env.docker.example .env   # 至少填 PUBLIC_IP
+#   docker compose up -d --build
+#
+# 迁移前请先停止宿主上对应端口的 systemd 单元，避免 1131 / 8443 / 19133-19162 冲突。
+
+name: skyline
+
+services:
+  admin:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ghcr.io/2047327434/that-sky-xysky-udp-admin:latest
+    network_mode: host
+    pid: host
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      ADMIN_PORT: "8443"
+    volumes:
+      - ${XYSKY_DATA_DIR:-/opt/xysky/data}:/opt/xysky/data:ro
+      - ${ADMIN_STATE_DIR:-/opt/xysky-admin/state}:/opt/xysky-admin/state
+      - ${ADMIN_SETTINGS:-/opt/xysky-admin/settings.json}:/opt/xysky-admin/settings.json:ro
+      - ${ADMIN_TLS_DIR:-/opt/xysky-admin/tls}:/opt/xysky-admin/tls:ro
+      - ${XYSKY_LOG_DIR:-/opt/xysky}:/opt/xysky:ro
+      - ${XYSKY_PLUGIN_DIR:-/opt/xysky/plugins}:/opt/xysky/plugins:ro
+      # 透传宿主 systemd：让 Admin 继续监控/管理宿主服务。
+      - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket
+      - /run/systemd/private:/run/systemd/private
+      - /proc:/proc:ro
+      - /sys:/sys:ro
+
+  qwd:
+    build:
+      context: docker/qwd
+      dockerfile: Dockerfile
+    image: ghcr.io/2047327434/that-sky-xysky-udp-qwd:latest
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      QWD_DEBUG_TOKEN: ${QWD_DEBUG_TOKEN:-}
+
+  colorsky:
+    build:
+      context: docker/colorsky
+      dockerfile: Dockerfile
+    image: ghcr.io/2047327434/that-sky-xysky-udp-colorsky:latest
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      PUBLIC_IP: ${PUBLIC_IP:?PUBLIC_IP required}
+      QWD_URL: ${QWD_URL:-ws://127.0.0.1:1131}
+      UDP_HOST: ${UDP_HOST:-0.0.0.0}
+      UDP_PORT_START: ${UDP_PORT_START:-19133}
+      UDP_PORT_END: ${UDP_PORT_END:-19162}

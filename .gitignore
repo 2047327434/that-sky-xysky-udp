@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+!.env.docker.example
 settings.json
 config/settings.json
 config/*.local.json
