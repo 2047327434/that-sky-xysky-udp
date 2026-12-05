@@ -2,6 +2,13 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
+## [Unreleased]
+
+### Added
+
+- `launcher/`: Android launcher app (Java, no AndroidX) that logs in against `/launcher/oauth_signin`, stores one session per server, and launches the installed client with the account passed as Intent extras.
+- `.github/workflows/launcher.yml`: builds the debug APK and uploads it as an artifact.
+
 ## [2.9.0] - 2026-12-06
 
 ### Added

@@ -44,3 +44,6 @@ npm-debug.log*
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Local build artifacts
+dist/

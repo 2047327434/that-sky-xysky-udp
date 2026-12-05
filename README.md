@@ -30,6 +30,7 @@ Skyline Admin Console 将玩家运营、活动排期、社交审核、消息通�
 - [Docker 部署](docs/docker-zh.md)
 - [华为账号登录与绑定](docs/huawei-login-zh.md)
 - [启动器账号登录](docs/launcher-zh.md)
+- [启动器 App（Android）](launcher/README.md)
 - [客户端安装包接入（Android）](#客户端安装包接入android)
 - [系统架构](#系统架构)
 - [仓库结构](#仓库结构)
