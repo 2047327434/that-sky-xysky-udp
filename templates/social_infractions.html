@@ -1,0 +1,114 @@
+{% extends 'base.html' %}
+{% macro value(item, fallback='—') -%}
+  {{- item if item is defined and item is not none and item != '' else fallback -}}
+{%- endmacro %}
+{% block title %}违规 / 处罚{% endblock %}
+{% block content %}
+<div class="page-stack">
+  <section class="page-intro">
+    <div>
+      <p class="eyebrow">INFRACTIONS & PUNISHMENTS</p>
+      <h1>违规 / 处罚</h1>
+      <p class="page-intro__description">查看违规统计、当前封禁账号和处罚明细。创建处罚时从预置原因选择，时长使用小时或天，不再填写时间戳。</p>
+    </div>
+    <a class="button button--outline" href="{{ url_for('social') }}">内容审核</a>
+  </section>
+
+  <nav class="module-tabs" aria-label="社交审核导航">
+    <a href="{{ url_for('social') }}">内容审核</a>
+    <a href="{{ url_for('reports') }}">举报处理</a>
+    <a href="{{ url_for('chat_messages') }}">聊天归档</a>
+    <a href="{{ url_for('chat_moderation') }}">消息审核</a>
+    <a class="is-active" href="{{ url_for('social_infractions') }}">违规 / 处罚</a>
+    <a href="{{ url_for('social_friends') }}">好友关系</a>
+  </nav>
+
+  {% if error %}<div class="flash flash--error" role="status">处罚数据读取失败：{{ error }}</div>{% endif %}
+
+  <section class="overview-kpis" aria-label="违规和处罚统计">
+    <div class="overview-kpi"><span class="overview-kpi__label">处罚记录</span><strong>{{ stats.total }}</strong><span class="overview-kpi__meta">当前筛选玩家</span></div>
+    <div class="overview-kpi overview-kpi--alert"><span class="overview-kpi__label">封禁中账号</span><strong>{{ stats.uniqueBanUsers }}</strong><span class="overview-kpi__meta">{{ stats.activeBans }} 条封禁记录</span></div>
+    <div class="overview-kpi"><span class="overview-kpi__label">生效中处罚</span><strong>{{ stats.active }}</strong><span class="overview-kpi__meta">封禁 + 警告</span></div>
+    <div class="overview-kpi"><span class="overview-kpi__label">警告中</span><strong>{{ stats.activeWarnings }}</strong><span class="overview-kpi__meta">近 30 天新增 {{ stats.recent30d }}</span></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">VIOLATION BREAKDOWN</p><h2>违规统计</h2><p class="panel__subtitle">全部 {{ stats.total }} 条记录 · 已过期 {{ stats.expired }} · 已解除 {{ stats.revoked }}</p></div></div>
+    <div class="queue-toolbar">
+      {% for type, count in (stats.byType or {}).items() %}<span class="status status--neutral">{{ type_labels.get(type, type) }} {{ count }}</span>{% endfor %}
+      {% if not stats.byType %}<span class="panel__subtitle">暂无分类统计</span>{% endif %}
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">CREATE PUNISHMENT</p><h2>创建处罚</h2><p class="panel__subtitle">原因和处罚类型均为预置选项；时长按小时或天选择，提交后由官方 infractionRepository 写入。</p></div></div>
+    <form class="inline-fields filter-form" method="post" action="{{ url_for('create_infraction') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label for="infraction-player">玩家</label><input id="infraction-player" name="userId" list="infraction-player-list" placeholder="搜索玩家名或输入玩家 ID" autocomplete="off" required><datalist id="infraction-player-list">{% for player_id, label in ops_choices.players %}<option value="{{ player_id }}">{{ label }}</option>{% endfor %}</datalist></div>
+      <div class="field"><label for="infraction-type">处罚类型</label><select id="infraction-type" name="type">{% for value, label in type_options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="infraction-reason">原因</label><select id="infraction-reason" name="reason">{% for value, label in reason_options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="infraction-duration">时长</label><select id="infraction-duration" name="duration">{% for value, label in duration_options %}<option value="{{ value }}"{% if value == '168' %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+      <button class="button button--primary" type="submit">创建处罚</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">ACTIVE BANS</p><h2>封禁中账号 <span class="queue-count">{{ stats.activeBans }}</span></h2><p class="panel__subtitle">当前 {{ stats.uniqueBanUsers }} 个账号，共 {{ stats.activeBans }} 条生效封禁；解除操作通过官方接口撤销。</p></div></div>
+    {% for ban in active_bans %}
+    <article class="moderation-card">
+      <div class="moderation-card__heading">
+        <div><strong>{{ value(ban.player_name, ban.user_id) }}</strong><span>玩家 ID {{ value(ban.user_id) }} · {{ ban.type_label }} · {{ ban.state_label }}</span></div>
+        <span class="status status--negative"><span class="status__dot" aria-hidden="true"></span>封禁中</span>
+      </div>
+      <dl class="moderation-meta">
+        <div><dt>原因</dt><dd>{{ value(ban.reason) }}</dd></div>
+        <div><dt>创建时间</dt><dd>{{ ban.created_at|date_time }}</dd></div>
+        <div><dt>剩余时间</dt><dd>{{ ban.expiry_text }}</dd></div>
+        <div><dt>到期时间</dt><dd>{% if ban.expiry_text != '永久' %}{{ ban.expires_at|date_time }}{% else %}永久{% endif %}</dd></div>
+      </dl>
+      <form class="moderation-card__actions" method="post" action="{{ url_for('revoke_infraction', infraction_id=ban.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="user_id" value="{{ ban.user_id }}">
+        <button class="button button--danger" type="submit">解除封禁</button>
+      </form>
+    </article>
+    {% else %}
+    <div class="empty-state"><strong>当前没有封禁中的账号</strong><span>创建登录封禁后会显示在这里，可直接解除。</span></div>
+    {% endfor %}
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">PUNISHMENT HISTORY</p><h2>处罚明细</h2><p class="panel__subtitle">第 {{ page }} / {{ pages }} 页 · 共 {{ filtered_total }} 条；时间为北京时间，时长按小时/天显示。</p></div></div>
+    <form class="inline-fields filter-form" method="get">
+      <div class="field"><label for="infraction-filter-player">玩家</label><input id="infraction-filter-player" name="player" value="{{ player }}" maxlength="128" placeholder="玩家 ID"></div>
+      <div class="field"><label for="infraction-filter-status">状态</label><select id="infraction-filter-status" name="status"><option value="all" {% if selected_status == 'all' %}selected{% endif %}>全部</option><option value="active" {% if selected_status == 'active' %}selected{% endif %}>生效中</option><option value="expired" {% if selected_status == 'expired' %}selected{% endif %}>已过期</option><option value="revoked" {% if selected_status == 'revoked' %}selected{% endif %}>已解除</option></select></div>
+      <div class="field"><label for="infraction-filter-type">类型</label><select id="infraction-filter-type" name="type"><option value="all" {% if selected_type == 'all' %}selected{% endif %}>全部</option>{% for value, label in type_options %}<option value="{{ value }}" {% if selected_type == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+      <button class="button button--primary" type="submit">筛选</button>
+      <a class="button button--quiet" href="{{ url_for('social_infractions') }}">重置</a>
+    </form>
+    <div class="monitor-table-wrap">
+      <table class="monitor-table">
+        <thead><tr><th scope="col">玩家</th><th scope="col">类型</th><th scope="col">原因</th><th scope="col">状态</th><th scope="col">创建时间</th><th scope="col">剩余 / 到期</th><th scope="col">操作</th></tr></thead>
+        <tbody>
+          {% for row in rows %}
+          <tr>
+            <td><strong>{{ value(row.player_name, row.user_id) }}</strong><br><small>{{ value(row.user_id) }}</small></td>
+            <td>{{ value(row.type_label) }}</td>
+            <td>{{ value(row.reason) }}</td>
+            <td><span class="status {% if row.state == 'active' %}status--negative{% elif row.state == 'expired' %}status--unknown{% else %}status--neutral{% endif %}">{{ value(row.state_label) }}</span></td>
+            <td>{{ row.created_at|date_time }}</td>
+            <td>{{ row.expiry_text }}</td>
+            <td>
+              {% if row.state == 'active' %}
+              <form method="post" action="{{ url_for('revoke_infraction', infraction_id=row.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="user_id" value="{{ row.user_id }}"><button class="button button--danger button--compact" type="submit">{% if row.infraction_type == 'ban' %}解除封禁{% else %}撤销警告{% endif %}</button></form>
+              {% else %}—{% endif %}
+            </td>
+          </tr>
+          {% else %}<tr><td colspan="7" class="monitor-empty">没有匹配的处罚记录</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if pages > 1 %}<nav class="pagination" aria-label="处罚分页"><span class="pagination__summary">第 {{ page }} / {{ pages }} 页 · 共 {{ filtered_total }} 条</span><div class="pagination__actions">{% if page > 1 %}<a class="button button--outline" href="{{ url_for('social_infractions', player=player, status=selected_status, type=selected_type, page=page-1) }}">上一页</a>{% endif %}{% if page < pages %}<a class="button button--outline" href="{{ url_for('social_infractions', player=player, status=selected_status, type=selected_type, page=page+1) }}">下一页</a>{% endif %}</div></nav>{% endif %}
+  </section>
+</div>
+{% endblock %}

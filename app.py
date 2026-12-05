@@ -71,6 +71,21 @@ MODERATION_CATEGORY_LABELS = {
 }
 MODERATION_SEVERITY_LABELS = {'P0': 'P0 严重', 'P1': 'P1 高', 'P2': 'P2 关注'}
 MODERATION_STATUS_LABELS = {'pending': '待审核', 'claimed': '审核中', 'resolved': '已处理', 'dismissed': '已驳回'}
+INFRACTION_TYPES = (('ban', '登录封禁'), ('warning', '警告'))
+INFRACTION_REASONS = (
+    ('chat_abuse', '聊天辱骂 / 骚扰'),
+    ('forbidden_content', '发布违禁内容'),
+    ('minor_safety', '涉及未成年人安全'),
+    ('fraud', '诈骗 / 交易风险'),
+    ('cheat', '作弊 / 外挂'),
+    ('advertising', '广告 / 刷屏'),
+    ('other', '其他违规'),
+)
+INFRACTION_DURATIONS = (
+    ('1', '1 小时'), ('6', '6 小时'), ('24', '1 天'), ('72', '3 天'),
+    ('168', '7 天'), ('720', '30 天'), ('8760', '365 天'), ('permanent', '永久'),
+)
+INFRACTION_STATUS_LABELS = {'active': '生效中', 'expired': '已过期', 'revoked': '已解除'}
 BEIJING_TZ = timezone(timedelta(hours=8))
 MONITOR_UNITS = (
     ('sky-xysky', '账号服务'),
@@ -658,6 +673,38 @@ def sample_admin_metrics(database='/opt/xysky/data/db/sky.db', trend_database='/
         )
         writer.execute('DELETE FROM admin_metric_samples WHERE sample_at<?', (now - 90 * 86400,))
     return sample_at
+
+
+def compact_duration(seconds):
+    seconds = max(0, int(seconds))
+    days, seconds = divmod(seconds, 86400)
+    hours, seconds = divmod(seconds, 3600)
+    minutes = seconds // 60
+    if days:
+        return f'{days} 天' + (f' {hours} 小时' if hours else '')
+    if hours:
+        return f'{hours} 小时' + (f' {minutes} 分钟' if minutes else '')
+    if minutes:
+        return f'{minutes} 分钟'
+    return f'{seconds} 秒'
+
+
+def infraction_state(row, now):
+    if row.get('status') != 'active':
+        return 'revoked'
+    expires_at = row.get('expires_at')
+    if expires_at and int(expires_at) <= now:
+        return 'expired'
+    return 'active'
+
+
+def infraction_expiry_text(row, now):
+    expires_at = row.get('expires_at')
+    if not expires_at or int(expires_at) >= 253402300799:
+        return '永久'
+    if int(expires_at) <= now:
+        return '已过期'
+    return compact_duration(int(expires_at) - now)
 
 
 def insert_admin_audit(connection, user_id, actor, action, summary, details=None):
@@ -3428,16 +3475,125 @@ def create_app(config=None):
     @app.get('/admin/social/infractions')
     @login_required
     def social_infractions():
-        player = player_arg(); payload = {'limit': 100}
-        if player:
-            payload['userId'] = player
-        data, error = official_safe('infractions', payload)
-        rows = (data or {}).get('rows', []) if isinstance(data, dict) else []
-        table = {'headers': ['ID', '玩家', '类型', '原因', '到期'], 'rows': [[row.get('id'), row.get('user_id'), row.get('infraction_type') or '—', (row.get('reason') or '')[:60], row.get('expires_at') or '—'] for row in rows]} if rows else None
-        return module_page('违规 / 处罚', '官方 infractionRepository。',
-                           cards=[{'label': '违规记录', 'value': (data or {}).get('total', 0) if isinstance(data, dict) else 0, 'hint': '官方 getAllInfractions'}],
-                           table=table, query={'action': url_for('social_infractions'), 'fields': [{'name': 'player', 'label': '玩家 ID（可选）', 'value': player}]},
-                           ops=['infractions', 'infraction-create', 'infraction-revoke'], note=error)
+        player = player_arg()
+        status = request.args.get('status', 'all')
+        if status not in ('all', 'active', 'expired', 'revoked'):
+            abort(400)
+        infraction_type = request.args.get('type', 'all')
+        if infraction_type not in ('all', 'ban', 'warning'):
+            abort(400)
+        try:
+            page = max(1, int(request.args.get('page', '1')))
+        except ValueError:
+            page = 1
+        payload = {'userId': player} if player else {}
+        data, error = official_safe('infractions-summary', payload)
+        if error:
+            fallback, fallback_error = official_safe('infractions', {'limit': 200, **payload})
+            if not fallback_error and isinstance(fallback, dict):
+                data = {'rows': fallback.get('rows') or []}
+                error = None
+        if not isinstance(data, dict):
+            data = {'rows': []}
+        now = int(time.time())
+        rows = []
+        for raw in data.get('rows') or []:
+            if not isinstance(raw, dict):
+                continue
+            row = dict(raw)
+            row['state'] = infraction_state(row, now)
+            row['state_label'] = INFRACTION_STATUS_LABELS.get(row['state'], row['state'])
+            row['type_label'] = dict(INFRACTION_TYPES).get(row.get('infraction_type'), row.get('infraction_type') or '未分类')
+            row['expiry_text'] = infraction_expiry_text(row, now)
+            rows.append(row)
+        filtered_rows = [row for row in rows
+                         if (status == 'all' or row['state'] == status)
+                         and (infraction_type == 'all' or row.get('infraction_type') == infraction_type)]
+        active_bans = []
+        for raw in data.get('active_bans') or []:
+            if not isinstance(raw, dict):
+                continue
+            row = dict(raw)
+            row['state'] = 'active'
+            row['state_label'] = INFRACTION_STATUS_LABELS['active']
+            row['type_label'] = dict(INFRACTION_TYPES).get(row.get('infraction_type'), row.get('infraction_type') or '未分类')
+            row['expiry_text'] = infraction_expiry_text(row, now)
+            active_bans.append(row)
+        if not active_bans:
+            active_bans = [row for row in rows if row['state'] == 'active' and row.get('infraction_type') == 'ban']
+        stats = dict(data.get('stats') or {})
+        if not stats:
+            active = [row for row in rows if row['state'] == 'active']
+            active_bans_calc = [row for row in active if row.get('infraction_type') == 'ban']
+            by_type = {}
+            for row in rows:
+                key = row.get('infraction_type') or 'unknown'
+                by_type[key] = by_type.get(key, 0) + 1
+            stats = {'total': len(rows), 'active': len(active), 'activeBans': len(active_bans_calc),
+                     'activeWarnings': len(active) - len(active_bans_calc),
+                     'uniqueBanUsers': len({row.get('user_id') for row in active_bans_calc if row.get('user_id')}),
+                     'expired': len([row for row in rows if row['state'] == 'expired']),
+                     'revoked': len([row for row in rows if row['state'] == 'revoked']),
+                     'recent30d': len([row for row in rows if int(row.get('created_at') or 0) >= now - 30 * 86400]),
+                     'byType': by_type}
+        user_ids = sorted({row.get('user_id') for row in rows + active_bans if row.get('user_id')})
+        names = {}
+        if user_ids:
+            placeholders = ','.join('?' for _ in user_ids)
+            names = {row['user_id']: row['username'] for row in db().execute(
+                f'SELECT user_id,username FROM users WHERE user_id IN ({placeholders})', user_ids).fetchall()}
+        for row in rows + active_bans:
+            row['player_name'] = names.get(row.get('user_id')) or row.get('user_id') or '未知玩家'
+        pages = max(1, math.ceil(len(filtered_rows) / 50))
+        page = min(page, pages)
+        visible_rows = filtered_rows[(page - 1) * 50:page * 50]
+        return render_template('social_infractions.html', rows=visible_rows, active_bans=active_bans, stats=stats,
+                               player=player, selected_status=status, selected_type=infraction_type,
+                               page=page, pages=pages, filtered_total=len(filtered_rows), error=error,
+                               type_options=INFRACTION_TYPES, type_labels=dict(INFRACTION_TYPES), reason_options=INFRACTION_REASONS,
+                               duration_options=INFRACTION_DURATIONS, status_labels=INFRACTION_STATUS_LABELS)
+
+    @app.post('/admin/social/infractions/create')
+    @login_required
+    def create_infraction():
+        user_id = request.form.get('userId', '').strip()[:128]
+        infraction_type = request.form.get('type', '')
+        reason_code = request.form.get('reason', '')
+        duration = request.form.get('duration', '168')
+        if not user_id or infraction_type not in dict(INFRACTION_TYPES) or reason_code not in dict(INFRACTION_REASONS):
+            abort(400)
+        if duration not in dict(INFRACTION_DURATIONS):
+            abort(400)
+        now = int(time.time())
+        if duration == 'permanent':
+            expires_at = 253402300799
+        else:
+            expires_at = now + int(duration) * 3600
+        reason = dict(INFRACTION_REASONS)[reason_code]
+        extra = {'access_type': 'login', 'client_reason': reason, 'total_points': 0} if infraction_type == 'ban' else {'total_points': 0}
+        try:
+            official_call('infraction-create', {'userId': user_id, 'infractionType': infraction_type,
+                                                'reason': reason, 'expiresAt': expires_at, 'extra': extra})
+        except RuntimeError as error:
+            flash(f'创建处罚失败：{error}', 'error')
+            return redirect(url_for('social_infractions', player=user_id))
+        audit_moderation(user_id, 'infraction_create', '创建玩家处罚',
+                         {'type': infraction_type, 'reason': reason, 'reason_code': reason_code, 'expires_at': expires_at})
+        flash(f'已创建{ "登录封禁" if infraction_type == "ban" else "警告" }：{reason}。', 'success')
+        return redirect(url_for('social_infractions', player=user_id))
+
+    @app.post('/admin/social/infractions/<int:infraction_id>/revoke')
+    @login_required
+    def revoke_infraction(infraction_id):
+        user_id = request.form.get('user_id', '').strip()[:128]
+        try:
+            official_call('infraction-revoke', {'id': infraction_id})
+        except RuntimeError as error:
+            flash(f'解除处罚失败：{error}', 'error')
+            return redirect(url_for('social_infractions', player=user_id))
+        audit_moderation(user_id or 'unknown', 'infraction_revoke', '解除玩家处罚', {'infraction_id': infraction_id})
+        flash('处罚已解除。', 'success')
+        return redirect(url_for('social_infractions', player=user_id))
 
     @app.get('/admin/messages/single')
     @login_required

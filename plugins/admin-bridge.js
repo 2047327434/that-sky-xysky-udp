@@ -371,6 +371,23 @@ module.exports = {
       },
       reports: async b => { const p = pagination(b); const filters = b.filters === undefined ? {} : object(b.filters, '筛选'); return { player: await db.reportRepository.listPlayerReports(filters, p), social: await db.reportRepository.listSocialFeedReports(filters, p), playerStats: await db.reportRepository.getPlayerReportStats(), socialStats: await db.reportRepository.getSocialFeedReportStats(), ...p }; },
       infractions: async b => { const rows = b.userId ? await db.infractionRepository.getActiveInfractions(await userExists(uid(b))) : await db.infractionRepository.getAllInfractions(); const p = pagination(b); return { total: rows.length, rows: rows.slice(p.offset, p.offset + p.limit), ...p }; },
+      'infractions-summary': async b => {
+        const now = Math.floor(Date.now() / 1000);
+        const all = await db.infractionRepository.getAllInfractions();
+        const userId = b.userId ? await userExists(uid(b)) : null;
+        const rows = userId ? all.filter(row => String(row.user_id) === userId) : all;
+        const isActive = row => row.status === 'active' && (!row.expires_at || Number(row.expires_at) > now);
+        const activeBans = rows.filter(row => isActive(row) && row.infraction_type === 'ban');
+        const activeWarnings = rows.filter(row => isActive(row) && row.infraction_type !== 'ban');
+        const expired = rows.filter(row => row.status === 'active' && row.expires_at && Number(row.expires_at) <= now).length;
+        const revoked = rows.filter(row => row.status !== 'active').length;
+        const byType = {};
+        for (const row of rows) { const type = String(row.infraction_type || 'unknown'); byType[type] = (byType[type] || 0) + 1; }
+        const activeBanUsers = new Set(activeBans.map(row => String(row.user_id)));
+        const sorted = rows.slice().sort((a, z) => Number(z.created_at || 0) - Number(a.created_at || 0));
+        const sortedBans = activeBans.slice().sort((a, z) => Number(a.expires_at || 0) - Number(z.expires_at || 0));
+        return { total: rows.length, stats: { total: rows.length, active: activeBans.length + activeWarnings.length, activeBans: activeBans.length, activeWarnings: activeWarnings.length, uniqueBanUsers: activeBanUsers.size, expired, revoked, recent30d: rows.filter(row => Number(row.created_at || 0) >= now - 30 * 86400).length, byType }, active_bans: sortedBans, rows: sorted.slice(0, 500) };
+      },
       'infraction-create': async b => { const id = await userExists(uid(b)); await db.infractionRepository.createInfraction(id, string(b.infractionType, '类型', 64), string(b.reason, '原因', 500), Math.floor(Date.now() / 1000), integer(b.expiresAt ?? 0, '到期秒'), b.extra === undefined ? {} : object(b.extra, '附加配置')); return db.infractionRepository.getActiveInfractions(id); },
       'infraction-revoke': async b => { const id = integer(b.id, '违规记录 ID', 1); if (!await db.infractionRepository.getInfractionById(id)) throw new Error('违规记录不存在'); await db.infractionRepository.revokeInfraction(id); return db.infractionRepository.getInfractionById(id); },
       'social-feeds': async b => {

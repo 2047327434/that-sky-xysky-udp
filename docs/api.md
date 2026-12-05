@@ -77,6 +77,7 @@ X-Admin-Actor: <operator name>
 | `outfit-save` | 保存外观，使用官方 JSON 字符串参数 |
 | `userdata-save` | 保存较新的玩家存档 |
 | `friend-operation` | 屏蔽、解除屏蔽、移除或恢复好友 |
+| `infractions-summary` | 处罚统计、封禁中账号和明细 |
 | `infraction-create` / `infraction-revoke` | 创建或撤销处罚 |
 | `social-comments` | 切换动态评论 |
 | `message-send` | 单条玩家消息 |

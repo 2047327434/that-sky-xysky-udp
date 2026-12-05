@@ -2,6 +2,12 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
+## [Unreleased]
+
+### Added
+
+- Operational infraction dashboard: violation and punishment statistics, active-ban account counts and details, one-click unban through the official bridge, preset punishment types/reasons, and hour/day duration choices instead of raw timestamps.
+
 ## [2.4.0] - 2026-12-05
 
 ### Added
