@@ -26,7 +26,7 @@ from urllib.parse import quote
 from flask import Flask, abort, current_app, flash, g, jsonify, redirect, render_template, request, session, url_for
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from dotenv import load_dotenv
-from werkzeug.security import check_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 
 import season_editor
 
@@ -634,6 +634,31 @@ def ensure_admin_insights_schema(database):
         writer.execute('CREATE INDEX IF NOT EXISTS idx_report_decisions_decision ON report_decisions(decision)')
 
 
+def ensure_launcher_schema(database):
+    path = Path(database).resolve().as_uri()
+    with closing(sqlite3.connect(f'{path}?mode=rwc', uri=True, timeout=10)) as writer, writer:
+        writer.execute('''CREATE TABLE IF NOT EXISTS launcher_accounts (
+            account_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            alias TEXT NOT NULL DEFAULT '',
+            enabled INTEGER NOT NULL DEFAULT 1,
+            created_at INTEGER NOT NULL,
+            last_login_at INTEGER
+        )''')
+        writer.execute('CREATE INDEX IF NOT EXISTS idx_launcher_accounts_user ON launcher_accounts(user_id)')
+        writer.execute('''CREATE TABLE IF NOT EXISTS launcher_codes (
+            code TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            alias TEXT NOT NULL DEFAULT '',
+            device TEXT NOT NULL DEFAULT '',
+            expires_at INTEGER NOT NULL,
+            used_at INTEGER
+        )''')
+        writer.execute('DELETE FROM launcher_codes WHERE expires_at < ?', (int(time.time()) - 3600,))
+
+
 def ensure_trend_schema(database):
     path = Path(database).resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1011,6 +1036,7 @@ def create_app(config=None):
         ensure_new_player_bundle_schema(app.config['DATABASE'])
         ensure_chat_messages_schema(app.config['DATABASE'])
     ensure_admin_insights_schema(app.config['ADMIN_STATE_DB'])
+    ensure_launcher_schema(app.config['ADMIN_STATE_DB'])
     ensure_trend_schema(app.config['TREND_DATABASE'])
     try:
         ensure_moderation_schema(app.config['CHAT_ARCHIVE_DB'], app.config['MODERATION_TERMS_FILE'])
@@ -1195,7 +1221,7 @@ def create_app(config=None):
 
     @app.before_request
     def protect_post():
-        if request.method == 'POST':
+        if request.method == 'POST' and not request.path.startswith('/launcher/'):
             expected = session.get('csrf_token', '')
             received = request.form.get('csrf_token', '')
             if not expected or not hmac.compare_digest(expected, received):
@@ -3550,6 +3576,145 @@ def create_app(config=None):
                                   {'label': '数据指纹', 'value': ((data or {}).get('revision') or '—')[:12], 'hint': '写入前校验'}],
                            query={'action': url_for('tasks_static'), 'fields': [{'name': 'filename', 'label': '文件', 'value': filename}]},
                            ops=['static-read', 'static-write'], note=error)
+
+    launcher_signer = URLSafeTimedSerializer(app.secret_key, salt='xysky-launcher-login')
+    launcher_attempts = {}
+
+    def launcher_state_path():
+        return Path(app.config['ADMIN_STATE_DB']).resolve()
+
+    def launcher_throttle(address):
+        now = time.monotonic()
+        with attempts_lock:
+            bucket = launcher_attempts.setdefault(address, deque())
+            while bucket and bucket[0] <= now - 300:
+                bucket.popleft()
+            if len(bucket) >= 8:
+                return False
+            bucket.append(now)
+            return True
+
+    def launcher_account_row(username):
+        with closing(sqlite3.connect(launcher_state_path(), timeout=3)) as connection:
+            connection.row_factory = sqlite3.Row
+            return connection.execute(
+                'SELECT account_id, username, password_hash, user_id, alias, enabled FROM launcher_accounts WHERE username=?',
+                (username,)).fetchone()
+
+    @app.route('/launcher/oauth_signin', methods=['GET', 'POST'])
+    def launcher_signin():
+        kind = (request.values.get('type') or 'Launcher').strip()[:32]
+        device = (request.values.get('token') or '').strip()[:128]
+        error = None
+        if request.method == 'POST':
+            try:
+                payload = launcher_signer.loads(request.form.get('nonce', ''), max_age=900)
+            except BadSignature:
+                abort(400)
+            kind = str(payload.get('kind') or 'Launcher')[:32]
+            device = str(payload.get('device') or '')[:128]
+            if not launcher_throttle(request.remote_addr or 'unknown'):
+                error = '尝试过于频繁，请稍后再试'
+            else:
+                username = request.form.get('username', '').strip()[:64]
+                password = request.form.get('password', '')
+                row = launcher_account_row(username) if username else None
+                if row is None or not row['enabled'] or not check_password_hash(row['password_hash'], password):
+                    error = '账号或密码错误'
+                else:
+                    code = secrets.token_urlsafe(24)
+                    now = int(time.time())
+                    with closing(sqlite3.connect(launcher_state_path(), timeout=3)) as writer, writer:
+                        writer.execute('INSERT INTO launcher_codes(code,user_id,alias,device,expires_at) VALUES (?,?,?,?,?)',
+                                       (code, row['user_id'], row['alias'], device, now + 120))
+                        writer.execute('UPDATE launcher_accounts SET last_login_at=? WHERE account_id=?', (now, row['account_id']))
+                    app.logger.info('启动器登录成功 user=%s account=%s', row['user_id'], username)
+                    return redirect(url_for('launcher_redirect', code=code))
+        nonce = launcher_signer.dumps({'device': device, 'kind': kind})
+        return render_template('launcher_login.html', nonce=nonce, device=device, kind=kind, error=error)
+
+    @app.get('/launcher/oauth_redirect')
+    def launcher_redirect():
+        code = request.args.get('code', '').strip()[:128]
+        if not code:
+            return jsonify({'error': '缺少 code'}), 400
+        now = int(time.time())
+        with closing(sqlite3.connect(launcher_state_path(), timeout=3)) as writer, writer:
+            writer.row_factory = sqlite3.Row
+            row = writer.execute('SELECT user_id, alias, expires_at, used_at FROM launcher_codes WHERE code=?', (code,)).fetchone()
+            if row is None or row['used_at'] is not None or int(row['expires_at']) < now:
+                return jsonify({'error': 'code 无效或已过期'}), 400
+            writer.execute('UPDATE launcher_codes SET used_at=? WHERE code=? AND used_at IS NULL', (now, code))
+        try:
+            result = official_call('launcher-session', {'userId': row['user_id'], 'ttlDays': 7})
+        except RuntimeError as error:
+            app.logger.warning('启动器建会话失败 user=%s error=%s', row['user_id'], error)
+            return jsonify({'error': str(error)}), 502
+        return jsonify({'id': row['user_id'], 'token': result.get('token'), 'alias': row['alias'] or '',
+                        'expires_at': result.get('expiresAt')})
+
+    @app.route('/admin/launcher', methods=['GET', 'POST'])
+    @login_required
+    def launcher_accounts():
+        error = None
+        database = launcher_state_path()
+        if request.method == 'POST':
+            action = request.form.get('action', '')
+            try:
+                if action == 'create':
+                    username = request.form.get('username', '').strip()[:64]
+                    password = request.form.get('password', '')
+                    user_id = request.form.get('user_id', '').strip()[:128]
+                    alias = request.form.get('alias', '').strip()[:64]
+                    if not username or len(password) < 6 or not user_id:
+                        raise ValueError('账号、至少 6 位密码、玩家 ID 都不能为空')
+                    data, lookup_error = official_safe('user', {'userId': user_id})
+                    if lookup_error or not (data or {}).get('user'):
+                        raise ValueError(lookup_error or '玩家不存在')
+                    with closing(sqlite3.connect(database, timeout=3)) as writer, writer:
+                        writer.execute('INSERT INTO launcher_accounts(username,password_hash,user_id,alias,enabled,created_at) VALUES (?,?,?,?,1,?)',
+                                       (username, generate_password_hash(password), user_id, alias, int(time.time())))
+                elif action in ('toggle', 'reset', 'delete'):
+                    try:
+                        account_id = int(request.form.get('account_id', '0'))
+                    except ValueError:
+                        raise ValueError('账号 ID 无效')
+                    if action == 'toggle':
+                        with closing(sqlite3.connect(database, timeout=3)) as writer, writer:
+                            writer.execute('UPDATE launcher_accounts SET enabled=1-enabled WHERE account_id=?', (account_id,))
+                    elif action == 'reset':
+                        password = request.form.get('password', '')
+                        if len(password) < 6:
+                            raise ValueError('密码至少 6 位')
+                        with closing(sqlite3.connect(database, timeout=3)) as writer, writer:
+                            writer.execute('UPDATE launcher_accounts SET password_hash=? WHERE account_id=?',
+                                           (generate_password_hash(password), account_id))
+                    else:
+                        with closing(sqlite3.connect(database, timeout=3)) as writer, writer:
+                            writer.execute('DELETE FROM launcher_accounts WHERE account_id=?', (account_id,))
+                else:
+                    raise ValueError('未知操作')
+            except sqlite3.IntegrityError:
+                error = '用户名已存在'
+            except ValueError as exc:
+                error = str(exc)
+            else:
+                app.logger.info('管理员更新启动器账号 action=%s', action)
+                flash('启动器账号已更新。', 'success')
+                return redirect(url_for('launcher_accounts'))
+        with closing(sqlite3.connect(database, timeout=3)) as connection:
+            connection.row_factory = sqlite3.Row
+            rows = [dict(row) for row in connection.execute(
+                'SELECT account_id, username, user_id, alias, enabled, created_at, last_login_at '
+                'FROM launcher_accounts ORDER BY account_id DESC')]
+        if rows:
+            ids = sorted({row['user_id'] for row in rows})
+            placeholders = ','.join('?' for _ in ids)
+            names = {row['user_id']: row['username'] for row in db().execute(
+                f'SELECT user_id,username FROM users WHERE user_id IN ({placeholders})', ids).fetchall()}
+            for row in rows:
+                row['user_name'] = names.get(row['user_id']) or ''
+        return render_template('launcher_accounts.html', rows=rows, error=error)
 
     @app.get('/admin/social/friends')
     @login_required

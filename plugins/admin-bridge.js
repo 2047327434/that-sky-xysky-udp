@@ -10,7 +10,7 @@ const SYSTEM_BROADCAST_USER_ID = process.env.SYSTEM_BROADCAST_USER_ID || '000000
 let ChatDatabaseSync = null;
 try { ({ DatabaseSync: ChatDatabaseSync } = require('node:sqlite')); } catch {}
 const files = new Set(['motd.json', 'build_version.json', 'shop.json', 'generic_shops.json', 'currency_defs.json', 'event_currency_defs.json', 'quest_defs.json', 'buff_defs.json', 'consumable_defs.json', 'relationship_abilities.json', 'pickup_definitions.json', 'pickup_emitters.generated.json', 'pickup_emitter_overrides.json', 'reward_rotation_defs.json', 'vote_groups.json', 'wax_yield.json']);
-const writes = new Set(['username', 'currency', 'unlock', 'consumable', 'buff', 'outfit-save', 'collectible-set', 'wing-set', 'userdata-save', 'friend-operation', 'social-comments', 'social-state', 'progress-operation', 'unlock-batch', 'session-revoke-all', 'magic-send', 'message-send', 'message-broadcast', 'message-update', 'message-delete', 'infraction-create', 'infraction-revoke', 'quest-update', 'quest-reset', 'quest-collect', 'quest-expire', 'quest-fail-dailies', 'player-tasks-reset', 'player-tasks-expire', 'season-progress', 'daily-config', 'daily-refresh', 'event-write', 'event-reload', 'static-write', 'ws-send', 'ws-broadcast', 'system-send', 'system-broadcast', 'height-set', 'grant-currency-all', 'grant-spells-all']);
+const writes = new Set(['username', 'currency', 'unlock', 'consumable', 'buff', 'outfit-save', 'collectible-set', 'wing-set', 'userdata-save', 'friend-operation', 'social-comments', 'social-state', 'progress-operation', 'unlock-batch', 'session-revoke-all', 'launcher-session', 'session-delete', 'magic-send', 'message-send', 'message-broadcast', 'message-update', 'message-delete', 'infraction-create', 'infraction-revoke', 'quest-update', 'quest-reset', 'quest-collect', 'quest-expire', 'quest-fail-dailies', 'player-tasks-reset', 'player-tasks-expire', 'season-progress', 'daily-config', 'daily-refresh', 'event-write', 'event-reload', 'static-write', 'ws-send', 'ws-broadcast', 'system-send', 'system-broadcast', 'height-set', 'grant-currency-all', 'grant-spells-all']);
 
 function string(value, name, max = 256, optional = false) {
   if (optional && (value === undefined || value === null || value === '')) return '';
@@ -375,6 +375,22 @@ module.exports = {
         return { userId: id, changed, path: 'official' };
       },
       'session-revoke-all': async b => { const id = await userExists(uid(b)); await db.sessionRepository.deleteUserSessions(id); return { userId: id, path: 'official' }; },
+      'launcher-session': async b => {
+        const id = await userExists(uid(b));
+        const ttlDays = integer(b.ttlDays ?? 7, '有效期天数', 1, 90);
+        const token = crypto.randomBytes(16).toString('hex');
+        const expiresAt = Math.floor(Date.now() / 1000) + ttlDays * 86400;
+        // 官方 createSession 内部会哈希令牌，这里必须传原文。
+        await db.sessionRepository.createSession(token, id, crypto.randomUUID(), crypto.randomUUID(), expiresAt);
+        return { token, expiresAt, userId: id };
+      },
+      'session-delete': async b => {
+        const id = await userExists(uid(b));
+        const raw = string(b.token, '会话令牌', 256);
+        const hashed = /^[0-9a-f]{64}$/.test(raw) ? raw : crypto.createHash('sha256').update(raw).digest('hex');
+        const result = await api.database.prepare('DELETE FROM sessions WHERE user_id=? AND session_token=?').run(id, hashed);
+        return { userId: id, removed: Number(result?.changes || 0) };
+      },
       'magic-send': async b => {
         const spellId = integer(b.spellId, '魔法 ID', 0, 4294967295); const quantity = integer(b.quantity, '数量', 1, 999); const days = integer(b.days, '有效天数', 1, 365); const subject = string(b.subject, '标题', 120); const body = string(b.body, '正文', 4000); const userIds = list(b.userIds, '收件人').map(value => string(value, '收件人', 128));
         const now = Math.floor(Date.now() / 1000); const expiresAt = now + days * 86400; let delivered = 0;

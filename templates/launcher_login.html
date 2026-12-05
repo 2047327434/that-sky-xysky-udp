@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% block title %}启动器登录{% endblock %}
+{% block content %}
+<div class="login-shell">
+  <section class="login-story" aria-label="启动器说明">
+    <div class="login-story__brand"><span class="brand__mark">S</span><span>Skyline<small>GAME LAUNCHER</small></span></div>
+    <div class="login-story__copy">
+      <p class="eyebrow eyebrow--light">SIGN IN TO PLAY</p>
+      <h1 class="login-story__headline">用启动器账号，<br>直接进入你的天空。</h1>
+      <p>账号由管理员在后台创建并绑定到指定玩家；登录成功后启动器会用这次会话进入游戏。</p>
+    </div>
+    <div class="login-story__foot"><span class="story-star">✦</span> 一条会话，一个角色</div>
+  </section>
+  <section class="login-panel" aria-labelledby="launcher-login-title">
+    <div class="login-panel__heading">
+      <p class="eyebrow">LAUNCHER ACCESS</p>
+      <h1 id="launcher-login-title">启动器登录</h1>
+      <p>使用后台发放的启动器账号。</p>
+    </div>
+    {% if error %}<p class="flash flash--error">{{ error }}</p>{% endif %}
+    <form class="login-form" action="{{ url_for('launcher_signin') }}" method="post">
+      <input type="hidden" name="nonce" value="{{ nonce }}">
+      <input type="hidden" name="device" value="{{ device }}">
+      <input type="hidden" name="kind" value="{{ kind }}">
+      <div class="field"><label for="launcher-username">启动器账号</label><input id="launcher-username" name="username" type="text" autocomplete="username" placeholder="输入启动器账号" required></div>
+      <div class="field"><label for="launcher-password">密码</label><input id="launcher-password" name="password" type="password" autocomplete="current-password" placeholder="输入密码" required></div>
+      <button class="button button--primary login-submit" type="submit">进入游戏 <span aria-hidden="true">→</span></button>
+    </form>
+    <p class="login-note">✦ 会话有效期 7 天 · 登录记录会写入审计</p>
+  </section>
+</div>
+{% endblock %}

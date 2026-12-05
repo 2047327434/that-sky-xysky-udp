@@ -2,6 +2,20 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
+## [Unreleased]
+
+### Added
+
+- Launcher accounts (`launcher_accounts`, `launcher_codes` in `ADMIN_STATE_DB`) with an admin page at `/admin/launcher` to issue, disable, reset and delete them.
+- Public launcher login flow: `GET/POST /launcher/oauth_signin` renders the credential page, `GET /launcher/oauth_redirect` consumes a one-time code and returns `{id, token, alias, expires_at}`.
+- Bridge actions `launcher-session` (official `sessionRepository.createSession`) and `session-delete` (single session removal through `api.database`).
+- `plugins/launcher-auth.js`: accepts a launcher session token at `POST /account/auth/login` when the request type is `Twitch` or `Launcher`, and falls back to the official handler otherwise.
+- `docs/launcher-zh.md` describing the contract, tables, shell-side changes and troubleshooting.
+
+### Notes
+
+- Official `createSession` hashes the token internally, so the bridge must pass the raw token; passing a pre-hashed value results in a double hash and HTTP 401 on login.
+
 ## [2.8.0] - 2026-12-06
 
 ### Added

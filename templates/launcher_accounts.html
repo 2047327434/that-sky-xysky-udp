@@ -1,0 +1,82 @@
+{% extends 'base.html' %}
+{% block title %}启动器账号{% endblock %}
+{% block content %}
+<div class="page-stack module-page">
+  <section class="page-intro">
+    <div>
+      <p class="eyebrow">LAUNCHER ACCOUNTS</p>
+      <h1>启动器账号</h1>
+      <p class="page-intro__description">给玩家发放启动器账号并绑定到指定玩家。玩家在启动器登录页输入账号密码后，服务端会通过官方会话接口下发一次会话。</p>
+    </div>
+    <a class="button button--outline" href="{{ url_for('launcher_signin') }}" target="_blank" rel="noopener">打开登录页</a>
+  </section>
+
+  {% if error %}<p class="flash flash--error">{{ error }}</p>{% endif %}
+
+  <section class="panel">
+    <div class="panel__header">
+      <div><p class="section-kicker">CREATE</p><h2>新建启动器账号</h2>
+        <p class="panel__subtitle">玩家 ID 必须是主库中已存在的账号；别名只影响登录页和启动器显示。</p></div>
+    </div>
+    <form method="post" action="{{ url_for('launcher_accounts') }}" class="settings-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="create">
+      <div class="settings-form__row">
+        <div class="field"><label for="launcher-new-username">启动器账号</label><input id="launcher-new-username" name="username" maxlength="64" required></div>
+        <div class="field"><label for="launcher-new-password">初始密码</label><input id="launcher-new-password" name="password" type="password" minlength="6" maxlength="128" required></div>
+      </div>
+      <div class="settings-form__row">
+        <div class="field"><label for="launcher-new-user">玩家 ID</label><input id="launcher-new-user" name="user_id" maxlength="128" placeholder="粘贴玩家 UUID" required></div>
+        <div class="field"><label for="launcher-new-alias">别名（可选）</label><input id="launcher-new-alias" name="alias" maxlength="64"></div>
+      </div>
+      <button class="button button--primary" type="submit">创建账号</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header">
+      <div><p class="section-kicker">ACCOUNTS</p><h2>已发放账号</h2>
+        <p class="panel__subtitle">停用后无法登录，但不会删除历史记录。</p></div>
+    </div>
+    <div class="monitor-table-wrap">
+      <table class="monitor-table">
+        <thead><tr><th>账号</th><th>绑定玩家</th><th>别名</th><th>状态</th><th>最近登录</th><th>操作</th></tr></thead>
+        <tbody>
+          {% for row in rows %}
+          <tr>
+            <td>{{ row.username }}</td>
+            <td>{{ row.user_name or '—' }}<br><small>{{ row.user_id }}</small></td>
+            <td>{{ row.alias or '—' }}</td>
+            <td>{{ '启用' if row.enabled else '停用' }}</td>
+            <td>{{ row.last_login_at|date_time if row.last_login_at else '—' }}</td>
+            <td>
+              <form method="post" action="{{ url_for('launcher_accounts') }}" class="inline-fields">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="account_id" value="{{ row.account_id }}">
+                <input type="hidden" name="action" value="toggle">
+                <button class="button button--outline button--compact" type="submit">{{ '停用' if row.enabled else '启用' }}</button>
+              </form>
+              <form method="post" action="{{ url_for('launcher_accounts') }}" class="inline-fields">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="account_id" value="{{ row.account_id }}">
+                <input type="hidden" name="action" value="reset">
+                <input name="password" type="password" minlength="6" maxlength="128" placeholder="新密码" required>
+                <button class="button button--outline button--compact" type="submit">重置密码</button>
+              </form>
+              <form method="post" action="{{ url_for('launcher_accounts') }}" class="inline-fields" onsubmit="return confirm('确定删除该启动器账号？');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="account_id" value="{{ row.account_id }}">
+                <input type="hidden" name="action" value="delete">
+                <button class="button button--outline button--compact" type="submit">删除</button>
+              </form>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6" class="monitor-empty">还没有启动器账号</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}
