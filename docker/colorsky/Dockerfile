@@ -3,7 +3,7 @@
 # 一个容器通过 supervisord 运行多个房间进程（默认端口 19133-19162），
 # 一个进程 = 一个房间，最多 8 人，与现有 systemd 逐单元布局对等。
 
-FROM rust:1.85-slim AS build
+FROM rust:1.88-slim AS build
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
