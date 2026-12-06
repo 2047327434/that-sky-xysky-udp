@@ -79,6 +79,17 @@ MODERATION_CATEGORY_LABELS = {
 }
 MODERATION_SEVERITY_LABELS = {'P0': 'P0 严重', 'P1': 'P1 高', 'P2': 'P2 关注'}
 MODERATION_STATUS_LABELS = {'pending': '待审核', 'claimed': '审核中', 'resolved': '已处理', 'dismissed': '已驳回'}
+BEHAVIOR_WINDOW_SECONDS = 7 * 86400
+BEHAVIOR_CATEGORY_LABELS = {
+    'chat_spam': '聊天刷屏',
+    'chat_repeat': '重复内容轰炸',
+    'social_harass': '社交骚扰',
+    'message_bomb': '消息轰炸',
+    'connect_churn': '连接抖动',
+    'manual_flag': '人工标记',
+}
+BEHAVIOR_LEVEL_WEIGHTS = {'report': 12}
+BEHAVIOR_LEVEL_THRESHOLDS = (('P0', 50), ('P1', 25), ('P2', 12))
 INFRACTION_TYPES = (('ban', '登录封禁'), ('warning', '警告'))
 INFRACTION_REASONS = (
     ('chat_abuse', '聊天辱骂 / 骚扰'),
@@ -965,6 +976,7 @@ def create_app(config=None):
         DATABASE=env_path('XYSKY_DATABASE', '/opt/xysky/data/db/sky.db'),
         TREND_DATABASE=env_path('XYSKY_TREND_DATABASE', '/opt/xysky-admin/state/trends.db'),
         CHAT_ARCHIVE_DB=env_path('XYSKY_CHAT_ARCHIVE_DB', '/opt/xysky-admin/state/chat_archive.db'),
+        BEHAVIOR_DB=env_path('XYSKY_BEHAVIOR_DB', '/opt/xysky-admin/state/behavior_watch.db'),
         ADMIN_STATE_DB=env_path('XYSKY_ADMIN_STATE_DB', '/opt/xysky-admin/state/admin.db'),
         ITEM_CATALOG=env_path('XYSKY_ITEM_CATALOG', '/opt/xysky/data/clients/all_items.json'),
         CONSUMABLE_DEFS=env_path('XYSKY_CONSUMABLE_DEFS', '/opt/xysky/data/server/consumable_defs.json'),
@@ -987,6 +999,7 @@ def create_app(config=None):
         BUILD_VERSION_FILE=env_path('XYSKY_BUILD_VERSION_FILE', '/opt/xysky/data/server/build_version.json'),
         MODERATION_TERMS_FILE=env_path('XYSKY_MODERATION_TERMS_FILE', '/opt/xysky-admin/moderation_terms.json'),
         MODERATION_CASE_LEASE=env_int('XYSKY_MODERATION_CASE_LEASE', 1800),
+        BEHAVIOR_CASE_LEASE=env_int('XYSKY_BEHAVIOR_CASE_LEASE', 1800),
         LOG_FILES={
             '账号服务': f'{log_dir}/xysky.log',
             'QWD 房间管理': f'{log_dir}/qwd/qwd.log',
@@ -1075,6 +1088,70 @@ def create_app(config=None):
             connection = sqlite3.connect(f'file:{uri}?mode=ro', uri=True, timeout=3)
         connection.row_factory = sqlite3.Row
         return connection
+
+    def behavior_connection(write=False):
+        path = Path(app.config['BEHAVIOR_DB']).resolve()
+        if not path.is_file():
+            return None
+        if write:
+            connection = sqlite3.connect(path, timeout=5)
+        else:
+            uri = quote(str(path), safe='/')
+            connection = sqlite3.connect(f'file:{uri}?mode=ro', uri=True, timeout=3)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    def behavior_summaries(player_ids):
+        """Return 7-day behavior summary keyed by player id (reports included)."""
+        unique = [str(item) for item in dict.fromkeys(player_ids) if item]
+        if not unique:
+            return {}
+        now = int(time.time())
+        cutoff = now - BEHAVIOR_WINDOW_SECONDS
+        placeholders = ','.join('?' for _ in unique)
+        summaries = {player_id: {'score': 0, 'level': 'none', 'events': 0, 'reports': 0,
+                                 'categories': [], 'status': None, 'last_at': None, 'flags': 0}
+                     for player_id in unique}
+        reports = db().execute(
+            f'SELECT offender_id, COUNT(*) FROM player_reports WHERE created_at>=? AND offender_id IN ({placeholders}) GROUP BY offender_id',
+            (cutoff, *unique),
+        ).fetchall()
+        for row in reports:
+            summaries[row[0]]['reports'] = int(row[1])
+        connection = behavior_connection()
+        if connection is not None:
+            with closing(connection):
+                for row in connection.execute(
+                    f'SELECT player_id, category, COUNT(*) AS count, SUM(weight) AS weight, MAX(occurred_at) AS last_at '
+                    f'FROM behavior_events WHERE occurred_at>=? AND player_id IN ({placeholders}) '
+                    'GROUP BY player_id, category ORDER BY weight DESC',
+                    (cutoff, *unique),
+                ).fetchall():
+                    summary = summaries[row['player_id']]
+                    summary['score'] += int(row['weight'] or 0)
+                    summary['events'] += int(row['count'] or 0)
+                    summary['categories'].append({'category': row['category'], 'count': int(row['count'] or 0),
+                                                  'weight': int(row['weight'] or 0)})
+                    if row['last_at'] and (summary['last_at'] is None or row['last_at'] > summary['last_at']):
+                        summary['last_at'] = row['last_at']
+                for row in connection.execute(
+                    f'SELECT player_id, status, risk_level, last_seen_at FROM behavior_cases WHERE player_id IN ({placeholders})',
+                    unique,
+                ).fetchall():
+                    summary = summaries[row['player_id']]
+                    summary['status'] = row['status']
+                    if row['last_seen_at'] and (summary['last_at'] is None or row['last_seen_at'] > summary['last_at']):
+                        summary['last_at'] = row['last_seen_at']
+                for row in connection.execute(
+                    f"SELECT player_id, COUNT(*) FROM behavior_events WHERE category='manual_flag' AND occurred_at>=? AND player_id IN ({placeholders}) GROUP BY player_id",
+                    (cutoff, *unique),
+                ).fetchall():
+                    summaries[row[0]]['flags'] = int(row[1])
+        for summary in summaries.values():
+            total = summary['score'] + summary['reports'] * BEHAVIOR_LEVEL_WEIGHTS['report']
+            summary['total_score'] = total
+            summary['level'] = next((level for level, limit in BEHAVIOR_LEVEL_THRESHOLDS if total >= limit), 'none')
+        return summaries
 
     def audit_moderation(player_id, action, summary, details=None):
         try:
@@ -1749,6 +1826,9 @@ def create_app(config=None):
                 event['details'] = {}
             timeline.append(event)
         return render_template('user.html', user=user, counts=counts, infractions=infractions, friends=friends, devices=devices,
+                               behavior=behavior_summaries([user_id]).get(user_id, {}),
+                               behavior_category_labels=BEHAVIOR_CATEGORY_LABELS,
+                               behavior_level_labels=MODERATION_SEVERITY_LABELS,
                                sessions=sessions, outfit=outfit, outfit_hash=outfit_hash, outfit_slots=slots, wings=wings,
                                timeline=timeline, audit_types=tuple(audit_labels), audit_labels=audit_labels, audit_type=audit_type,
                                audit_page=audit_page, audit_pages=audit_pages, audit_count=audit_count,
@@ -2908,12 +2988,12 @@ def create_app(config=None):
         except RuntimeError as error:
             return None, str(error)
 
-    def module_page(title, intro, *, ops=(), cards=None, table=None, items=None, note=None, query=None, form=None, back=None, links=None, tabs=None, tables=None, next_page=None, actions=None):
+    def module_page(title, intro, *, ops=(), cards=None, table=None, items=None, note=None, query=None, form=None, back=None, links=None, tabs=None, tables=None, next_page=None, actions=None, social_tab=None):
         return render_template('module_page.html', module_title=title, module_intro=intro,
                                ops_actions=list(ops), ops_title=f'{title} · 官方接口',
                                cards=cards or [], table=table, items=items or [], note=note,
                                query=query, form=form, back=back, links=links or [], tabs=tabs, tables=tables or [], next_page=next_page,
-                               actions=[action for action in (actions or []) if action])
+                               actions=[action for action in (actions or []) if action], social_tab=social_tab)
 
     def player_arg():
         return request.args.get('player', '').strip()[:128]
@@ -3562,7 +3642,7 @@ def create_app(config=None):
         return module_page('好友关系', '查看玩家好友关系。',
                            cards=[{'label': '好友数', 'value': len(rows), 'hint': '好友数'}], table=table,
                            query={'action': url_for('social_friends'), 'fields': [{'name': 'player', 'label': '玩家 ID', 'value': player}]},
-                           ops=['friends', 'friend-operation'], note=error)
+                           ops=['friends', 'friend-operation'], note=error, social_tab='social_friends')
 
     @app.get('/admin/social/feeds')
     @login_required
@@ -4304,6 +4384,214 @@ def create_app(config=None):
         flash(f'已封禁 {case["player_id"]}，时长 {duration_text}。', 'success')
         return redirect(url_for('chat_moderation_detail', case_id=case_id))
 
+    @app.get('/admin/behavior')
+    @login_required
+    def behavior_review():
+        state = request.args.get('state', 'pending')
+        if state == 'all':
+            state = ''
+        if state not in ('', 'pending', 'claimed', 'resolved', 'dismissed'):
+            abort(400)
+        level = request.args.get('level', '')
+        if level not in ('', 'P0', 'P1', 'P2'):
+            abort(400)
+        category = request.args.get('category', '')
+        if category and category not in BEHAVIOR_CATEGORY_LABELS:
+            abort(400)
+        player = request.args.get('player', '').strip()[:128]
+        try:
+            page = max(1, int(request.args.get('page', '1')))
+        except ValueError:
+            page = 1
+        now = int(time.time())
+        cutoff = now - BEHAVIOR_WINDOW_SECONDS
+        page_size = PAGE_SIZE
+        cases = []
+        filtered_total = 0
+        pages = 1
+        counts = {'pending': 0, 'claimed': 0, 'resolved': 0, 'p0_pending': 0, 'p1_pending': 0, 'p2_pending': 0}
+        connection = behavior_connection()
+        if connection is not None:
+            with closing(connection):
+                base_sql = '''SELECT c.*,
+                    CASE WHEN c.status='claimed' AND c.claim_expires_at IS NOT NULL AND c.claim_expires_at<? THEN 'pending' ELSE c.status END AS effective_status,
+                    (SELECT COUNT(*) FROM behavior_events e WHERE e.player_id=c.player_id AND e.occurred_at>=?) AS event_count_7d,
+                    (SELECT GROUP_CONCAT(DISTINCT e.category) FROM behavior_events e WHERE e.player_id=c.player_id AND e.occurred_at>=?) AS categories,
+                    (SELECT e.detail FROM behavior_events e WHERE e.player_id=c.player_id AND e.occurred_at>=? ORDER BY e.occurred_at DESC, e.event_id DESC LIMIT 1) AS latest_detail
+                    FROM behavior_cases c WHERE c.last_seen_at>=?'''
+                base_params = [now, cutoff, cutoff, cutoff, cutoff]
+                clauses = []
+                params = []
+                if state:
+                    clauses.append('q.effective_status=?')
+                    params.append(state)
+                if level:
+                    clauses.append('q.risk_level=?')
+                    params.append(level)
+                if category:
+                    clauses.append('EXISTS (SELECT 1 FROM behavior_events e WHERE e.player_id=q.player_id AND e.category=? AND e.occurred_at>=?)')
+                    params.extend((category, cutoff))
+                if player:
+                    clauses.append('instr(q.player_id, ?)>0')
+                    params.append(player)
+                where = ('WHERE ' + ' AND '.join(clauses)) if clauses else ''
+                filtered_total = connection.execute(f'SELECT COUNT(*) FROM ({base_sql}) q {where}', (*base_params, *params)).fetchone()[0]
+                pages = max(1, math.ceil(filtered_total / page_size))
+                page = min(page, pages)
+                order = ("CASE q.effective_status WHEN 'pending' THEN 0 WHEN 'claimed' THEN 1 ELSE 2 END, "
+                         "CASE q.risk_level WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 ELSE 2 END, q.last_seen_at DESC")
+                cases = [dict(row) for row in connection.execute(
+                    f'SELECT * FROM ({base_sql}) q {where} ORDER BY {order} LIMIT ? OFFSET ?',
+                    (*base_params, *params, page_size, (page - 1) * page_size),
+                ).fetchall()]
+                count_row = connection.execute(
+                    f'''SELECT COALESCE(SUM(CASE WHEN effective_status='pending' THEN 1 ELSE 0 END),0) AS pending,
+                       COALESCE(SUM(CASE WHEN effective_status='claimed' THEN 1 ELSE 0 END),0) AS claimed,
+                       COALESCE(SUM(CASE WHEN effective_status='resolved' THEN 1 ELSE 0 END),0) AS resolved,
+                       COALESCE(SUM(CASE WHEN effective_status='pending' AND risk_level='P0' THEN 1 ELSE 0 END),0) AS p0_pending,
+                       COALESCE(SUM(CASE WHEN effective_status='pending' AND risk_level='P1' THEN 1 ELSE 0 END),0) AS p1_pending,
+                       COALESCE(SUM(CASE WHEN effective_status='pending' AND risk_level='P2' THEN 1 ELSE 0 END),0) AS p2_pending
+                       FROM ({base_sql}) q''', base_params).fetchone()
+                counts = dict(count_row)
+        player_ids = [case['player_id'] for case in cases]
+        names = {}
+        if player_ids:
+            placeholders = ','.join('?' for _ in player_ids)
+            names = {row['user_id']: row['username'] for row in db().execute(
+                f'SELECT user_id,username FROM users WHERE user_id IN ({placeholders})', player_ids).fetchall()}
+        summaries = behavior_summaries(player_ids)
+        for case in cases:
+            case['player_name'] = names.get(case['player_id']) or case['player_id']
+            case['category_labels'] = [BEHAVIOR_CATEGORY_LABELS.get(item, item)
+                                       for item in (case.get('categories') or '').split(',') if item]
+            case['summary'] = summaries.get(case['player_id'], {})
+        return render_template('behavior_review.html', cases=cases, counts=counts,
+                               selected_state=state, selected_level=level, selected_category=category,
+                               player=player, page=page, pages=pages, filtered_total=filtered_total,
+                               page_size=page_size, admin_user=app.config['ADMIN_USER'],
+                               category_labels=BEHAVIOR_CATEGORY_LABELS, level_labels=MODERATION_SEVERITY_LABELS,
+                               status_labels=MODERATION_STATUS_LABELS)
+
+    @app.get('/admin/behavior/<int:case_id>')
+    @login_required
+    def behavior_review_detail(case_id):
+        now = int(time.time())
+        cutoff = now - BEHAVIOR_WINDOW_SECONDS
+        connection = behavior_connection()
+        if connection is None:
+            abort(404)
+        with closing(connection):
+            case_row = connection.execute(
+                "SELECT c.*, CASE WHEN c.status='claimed' AND c.claim_expires_at IS NOT NULL AND c.claim_expires_at<? THEN 'pending' ELSE c.status END AS effective_status "
+                'FROM behavior_cases c WHERE c.case_id=?', (now, case_id)).fetchone()
+            if case_row is None:
+                abort(404)
+            case = dict(case_row)
+            events = [dict(row) for row in connection.execute(
+                'SELECT event_id,category,severity,weight,detail,occurred_at FROM behavior_events '
+                'WHERE player_id=? AND occurred_at>=? ORDER BY occurred_at DESC, event_id DESC LIMIT 500',
+                (case['player_id'], cutoff)).fetchall()]
+            category_rows = connection.execute(
+                'SELECT category,COUNT(*) AS count,SUM(weight) AS weight,MAX(occurred_at) AS last_at '
+                'FROM behavior_events WHERE player_id=? AND occurred_at>=? GROUP BY category ORDER BY weight DESC',
+                (case['player_id'], cutoff)).fetchall()
+        for event in events:
+            event['category_label'] = BEHAVIOR_CATEGORY_LABELS.get(event['category'], event['category'])
+        player_name = case['player_id']
+        user_row = db().execute('SELECT username FROM users WHERE user_id=?', (case['player_id'],)).fetchone()
+        if user_row and user_row['username']:
+            player_name = user_row['username']
+        recent_reports = [dict(row) for row in db().execute(
+            'SELECT r.id, r.report_type, r.message, r.state, r.created_at '
+            'FROM player_reports r WHERE r.offender_id=? AND r.created_at>=? ORDER BY r.created_at DESC LIMIT 20',
+            (case['player_id'], cutoff)).fetchall()]
+        summary = behavior_summaries([case['player_id']]).get(case['player_id'], {})
+        can_manage = (case['effective_status'] == 'claimed' and case['claimed_by'] == app.config['ADMIN_USER']
+                      and (case['claim_expires_at'] or 0) >= now)
+        claimed_by_other = case['effective_status'] == 'claimed' and not can_manage
+        return render_template('behavior_detail.html', case=case, player_name=player_name, events=events,
+                               categories=[dict(row) for row in category_rows], recent_reports=recent_reports,
+                               summary=summary, can_manage=can_manage, claimed_by_other=claimed_by_other,
+                               admin_user=app.config['ADMIN_USER'], category_labels=BEHAVIOR_CATEGORY_LABELS,
+                               level_labels=MODERATION_SEVERITY_LABELS, status_labels=MODERATION_STATUS_LABELS)
+
+    @app.post('/admin/behavior/<int:case_id>/claim')
+    @login_required
+    def behavior_review_claim(case_id):
+        now = int(time.time())
+        lease = app.config['BEHAVIOR_CASE_LEASE']
+        connection = behavior_connection(write=True)
+        if connection is None:
+            abort(404)
+        with closing(connection) as writer, writer:
+            writer.execute(
+                "UPDATE behavior_cases SET status='pending',claimed_by=NULL,claimed_at=NULL,claim_expires_at=NULL "
+                "WHERE status='claimed' AND claim_expires_at IS NOT NULL AND claim_expires_at<?", (now,))
+            cursor = writer.execute(
+                "UPDATE behavior_cases SET status='claimed',claimed_by=?,claimed_at=?,claim_expires_at=? "
+                "WHERE case_id=? AND (status='pending' OR (status='claimed' AND claim_expires_at IS NOT NULL AND claim_expires_at<?))",
+                (app.config['ADMIN_USER'], now, now + lease, case_id, now))
+        flash('已领取行为审核案件。' if cursor.rowcount else '案件已被其他管理员领取或状态已变化，请刷新。',
+              'success' if cursor.rowcount else 'error')
+        return redirect(url_for('behavior_review_detail', case_id=case_id))
+
+    @app.post('/admin/behavior/<int:case_id>/release')
+    @login_required
+    def behavior_review_release(case_id):
+        connection = behavior_connection(write=True)
+        if connection is None:
+            abort(404)
+        with closing(connection) as writer, writer:
+            cursor = writer.execute(
+                "UPDATE behavior_cases SET status='pending',claimed_by=NULL,claimed_at=NULL,claim_expires_at=NULL "
+                "WHERE case_id=? AND status='claimed' AND claimed_by=?", (case_id, app.config['ADMIN_USER']))
+        flash('已释放行为审核案件。' if cursor.rowcount else '无法释放：案件不属于你或已被处理。',
+              'success' if cursor.rowcount else 'error')
+        return redirect(url_for('behavior_review_detail', case_id=case_id))
+
+    @app.post('/admin/behavior/<int:case_id>/resolve')
+    @login_required
+    def behavior_review_resolve(case_id):
+        action = request.form.get('action')
+        if action not in ('resolved', 'dismissed'):
+            abort(400)
+        note = request.form.get('note', '').strip()[:500]
+        now = int(time.time())
+        connection = behavior_connection(write=True)
+        if connection is None:
+            abort(404)
+        with closing(connection) as writer, writer:
+            case_row = writer.execute('SELECT player_id FROM behavior_cases WHERE case_id=?', (case_id,)).fetchone()
+            if case_row is None:
+                abort(404)
+            cursor = writer.execute(
+                "UPDATE behavior_cases SET status=?,resolved_by=?,resolved_at=?,resolution=?,note=? "
+                "WHERE case_id=? AND status='claimed' AND claimed_by=?",
+                (action, app.config['ADMIN_USER'], now, action, note, case_id, app.config['ADMIN_USER']))
+        if cursor.rowcount:
+            audit_moderation(case_row['player_id'], 'behavior_' + action, '处理玩家行为审核案件',
+                             {'case_id': case_id, 'action': action, 'note': note})
+            flash('行为案件已处理。' if action == 'resolved' else '行为案件已驳回。', 'success')
+        else:
+            flash('无法处理：案件不属于你或已被处理。', 'error')
+        return redirect(url_for('behavior_review_detail', case_id=case_id))
+
+    @app.post('/admin/behavior/flag')
+    @login_required
+    def behavior_flag():
+        player_id = request.form.get('player_id', '').strip()[:128]
+        note = request.form.get('note', '').strip()[:300]
+        if not player_id or not note:
+            flash('请填写玩家 ID 与标记说明。', 'error')
+            return redirect(url_for('behavior_review'))
+        try:
+            official_call('behavior-flag', {'userId': player_id, 'note': note})
+            flash('已记录人工标记，行为案件进入待审核队列。', 'success')
+            audit_moderation(player_id, 'behavior_flag', '人工标记疑似异常行为', {'note': note})
+        except RuntimeError as error:
+            flash(f'标记失败：{error}', 'error')
+        return redirect(url_for('behavior_review', state='pending'))
+
     @app.get('/admin/reports')
     @login_required
     def reports():
@@ -4379,7 +4667,11 @@ def create_app(config=None):
                     if 'no such table' not in str(error).lower():
                         app.logger.warn('report chat archive read failed: %s', error)
             report_messages[report['id']] = recent
+        report_behaviors = behavior_summaries([report['offender_id'] for report in page_rows])
         return render_template('reports.html', reports=page_rows, report_messages=report_messages,
+                               report_behaviors=report_behaviors,
+                               behavior_category_labels=BEHAVIOR_CATEGORY_LABELS,
+                               behavior_level_labels=MODERATION_SEVERITY_LABELS,
                                states=('open', 'resolved', 'dismissed'), types=types,
                                selected_state=state, selected_type=report_type, offender=offender,
                                reporter=reporter, feed=feed, search=query, sort=sort,

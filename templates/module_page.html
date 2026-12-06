@@ -11,6 +11,11 @@
     </div>
   </section>
 
+  {% if social_tab %}
+  {% from '_social_nav.html' import social_tabs %}
+  {{ social_tabs(social_tab) }}
+  {% endif %}
+
   {% if tabs %}
   <nav class="module-tabs" aria-label="目录分类">{% for tab in tabs %}<a class="{{ 'is-active' if tab.active else '' }}" href="{{ tab.url }}">{{ tab.label }}</a>{% endfor %}</nav>
   {% endif %}
@@ -25,7 +30,7 @@
 
   {% if query %}
   <section class="panel module-toolbar">
-    <form method="get" action="{{ query.action }}" class="module-query">
+    <form method="get" action="{{ query.action }}" class="module-query filter-grid">
       {% for item in query.fields %}
       {% if item.type == 'hidden' %}
       <input type="hidden" name="{{ item.name }}" value="{{ item.value }}">

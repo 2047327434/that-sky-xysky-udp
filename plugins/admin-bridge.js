@@ -5,12 +5,13 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const secretFile = process.env.ADMIN_BRIDGE_SECRET_FILE || '/opt/xysky/data/server/admin_bridge.json';
 const chatArchiveFile = process.env.CHAT_ARCHIVE_DB || '/opt/xysky-admin/state/chat_archive.db';
+const behaviorWatchFile = process.env.BEHAVIOR_DB || '/opt/xysky-admin/state/behavior_watch.db';
 const moderationTermsFile = process.env.MODERATION_TERMS_FILE || '/opt/xysky-admin/moderation_terms.json';
 const SYSTEM_BROADCAST_USER_ID = process.env.SYSTEM_BROADCAST_USER_ID || '00000000-0000-0000-0000-000000000001';
 let ChatDatabaseSync = null;
 try { ({ DatabaseSync: ChatDatabaseSync } = require('node:sqlite')); } catch {}
 const files = new Set(['motd.json', 'build_version.json', 'shop.json', 'generic_shops.json', 'currency_defs.json', 'event_currency_defs.json', 'quest_defs.json', 'buff_defs.json', 'consumable_defs.json', 'relationship_abilities.json', 'pickup_definitions.json', 'pickup_emitters.generated.json', 'pickup_emitter_overrides.json', 'reward_rotation_defs.json', 'vote_groups.json', 'wax_yield.json']);
-const writes = new Set(['username', 'currency', 'unlock', 'consumable', 'buff', 'outfit-save', 'collectible-set', 'wing-set', 'userdata-save', 'friend-operation', 'social-comments', 'social-state', 'progress-operation', 'unlock-batch', 'session-revoke-all', 'session-delete', 'magic-send', 'message-send', 'message-broadcast', 'message-update', 'message-delete', 'infraction-create', 'infraction-revoke', 'quest-update', 'quest-reset', 'quest-collect', 'quest-expire', 'quest-fail-dailies', 'player-tasks-reset', 'player-tasks-expire', 'season-progress', 'daily-config', 'daily-refresh', 'event-write', 'event-reload', 'static-write', 'ws-send', 'ws-broadcast', 'system-send', 'system-broadcast', 'height-set', 'grant-currency-all', 'grant-spells-all']);
+const writes = new Set(['username', 'currency', 'unlock', 'consumable', 'buff', 'outfit-save', 'collectible-set', 'wing-set', 'userdata-save', 'friend-operation', 'social-comments', 'social-state', 'progress-operation', 'unlock-batch', 'session-revoke-all', 'session-delete', 'behavior-flag', 'magic-send', 'message-send', 'message-broadcast', 'message-update', 'message-delete', 'infraction-create', 'infraction-revoke', 'quest-update', 'quest-reset', 'quest-collect', 'quest-expire', 'quest-fail-dailies', 'player-tasks-reset', 'player-tasks-expire', 'season-progress', 'daily-config', 'daily-refresh', 'event-write', 'event-reload', 'static-write', 'ws-send', 'ws-broadcast', 'system-send', 'system-broadcast', 'height-set', 'grant-currency-all', 'grant-spells-all']);
 
 function string(value, name, max = 256, optional = false) {
   if (optional && (value === undefined || value === null || value === '')) return '';
@@ -107,10 +108,26 @@ function decorateQuest(row) {
 }
 
 module.exports = {
-  name: 'admin-bridge', version: '2.0.0',
+  name: 'admin-bridge', version: '2.1.0',
   init(api) {
     const db = api.db;
     const uid = b => string(b.userId, '玩家 ID', 128);
+    let behaviorDb = null;
+    if (ChatDatabaseSync) {
+      try {
+        fs.mkdirSync(path.dirname(behaviorWatchFile), { recursive: true, mode: 0o700 });
+        behaviorDb = new ChatDatabaseSync(behaviorWatchFile);
+        behaviorDb.exec('PRAGMA journal_mode=DELETE');
+        behaviorDb.exec('PRAGMA busy_timeout=3000');
+        behaviorDb.exec('CREATE TABLE IF NOT EXISTS behavior_events (event_id INTEGER PRIMARY KEY AUTOINCREMENT, player_id TEXT NOT NULL, category TEXT NOT NULL, severity TEXT NOT NULL, weight INTEGER NOT NULL, detail TEXT NOT NULL DEFAULT \'\', occurred_at INTEGER NOT NULL)');
+        behaviorDb.exec('CREATE INDEX IF NOT EXISTS idx_behavior_events_player ON behavior_events(player_id, occurred_at DESC)');
+        behaviorDb.exec('CREATE TABLE IF NOT EXISTS behavior_cases (case_id INTEGER PRIMARY KEY AUTOINCREMENT, player_id TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT \'pending\', risk_level TEXT NOT NULL DEFAULT \'P2\', score INTEGER NOT NULL DEFAULT 0, event_count INTEGER NOT NULL DEFAULT 0, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, claimed_by TEXT, claimed_at INTEGER, claim_expires_at INTEGER, resolved_by TEXT, resolved_at INTEGER, resolution TEXT, note TEXT)');
+        fs.chmodSync(behaviorWatchFile, 0o600);
+      } catch (error) {
+        behaviorDb = null;
+        api.logger.warn('admin-bridge behavior store unavailable: ' + error.message);
+      }
+    }
     let chatArchive = null;
     let chatArchiveCleanupAt = 0;
     if (ChatDatabaseSync) {
@@ -243,7 +260,40 @@ module.exports = {
       return true;
     }
     const handlers = {
-      health: async () => ({ version: '2.0.0', repositories: Object.keys(db), staticFiles: [...files], events: ['onPlayerChat', 'onPlayerConnect', 'onPlayerDisconnect'] }),
+      health: async () => ({ version: '2.1.0', repositories: Object.keys(db), staticFiles: [...files], events: ['onPlayerChat', 'onPlayerConnect', 'onPlayerDisconnect'] }),
+      'behavior-player': async b => {
+        const id = await userExists(uid(b));
+        if (!behaviorDb) throw new Error('行为库不可用');
+        const now = Math.floor(Date.now() / 1000);
+        const cutoff = now - 7 * 86400;
+        const categories = behaviorDb.prepare('SELECT category,severity,COUNT(*) AS count,SUM(weight) AS weight,MAX(occurred_at) AS last_at FROM behavior_events WHERE player_id=? AND occurred_at>=? GROUP BY category,severity ORDER BY weight DESC').all(id, cutoff);
+        const events = behaviorDb.prepare('SELECT category,severity,weight,detail,occurred_at FROM behavior_events WHERE player_id=? AND occurred_at>=? ORDER BY occurred_at DESC, event_id DESC LIMIT 30').all(id, cutoff);
+        const caseRow = behaviorDb.prepare('SELECT * FROM behavior_cases WHERE player_id=?').get(id) || null;
+        return { available: true, playerId: id, windowDays: 7, case: caseRow, categories, events };
+      },
+      'behavior-flag': async b => {
+        const id = await userExists(uid(b));
+        if (!behaviorDb) throw new Error('行为库不可用');
+        const note = string(b.note, '标记说明', 300);
+        const now = Math.floor(Date.now() / 1000);
+        behaviorDb.exec('BEGIN IMMEDIATE');
+        try {
+          behaviorDb.prepare('INSERT INTO behavior_events(player_id,category,severity,weight,detail,occurred_at) VALUES (?,?,?,?,?,?)')
+            .run(id, 'manual_flag', 'P0', 30, note, now);
+          behaviorDb.prepare(`INSERT INTO behavior_cases(player_id,status,risk_level,score,event_count,first_seen_at,last_seen_at)
+            VALUES (?, 'pending', 'P0', 30, 1, ?, ?)
+            ON CONFLICT(player_id) DO UPDATE SET risk_level='P0', score=behavior_cases.score+30,
+              event_count=behavior_cases.event_count+1, last_seen_at=excluded.last_seen_at,
+              status=CASE WHEN behavior_cases.status IN ('resolved','dismissed') THEN 'pending' ELSE behavior_cases.status END`)
+            .run(id, now, now);
+          behaviorDb.exec('COMMIT');
+        } catch (error) {
+          try { behaviorDb.exec('ROLLBACK'); } catch {}
+          throw error;
+        }
+        api.logger.info(`admin-bridge behavior flag player=${id}`);
+        return { playerId: id, flagged: true, note };
+      },
       metrics: async () => {
         const defs = api.staticData.getCurrencyDefs();
         const fields = defs && Array.isArray(defs.currencies)

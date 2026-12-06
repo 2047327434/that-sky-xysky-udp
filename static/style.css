@@ -759,3 +759,114 @@ td.overview-mono { overflow: hidden; color: #5f7568; font-family: ui-monospace, 
   .season-card__times { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .season-unset__grid { grid-template-columns: minmax(0,1fr); }
 }
+
+/* 移动端适配：内容溢出、边距与触控尺寸 */
+.moderation-card__message,
+.report-chat-context__message p,
+.page-intro__description,
+.moderation-hit-term,
+.moderation-meta dd,
+.panel__subtitle { overflow-wrap: anywhere; word-break: break-word; }
+.table-scroll { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+@media (max-width: 760px) {
+  .main-content, .site-footer { width: 100%; padding-left: 12px; padding-right: 12px; }
+  .main-content { padding-top: 14px; padding-bottom: 30px; }
+  .page-stack { gap: 12px; }
+  .panel { padding: 13px; border-radius: 13px; }
+  .panel__header { flex-direction: column; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
+  .page-intro { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .page-intro h1, .profile-heading h1 { font-size: 21px; }
+  .page-intro__description { font-size: 12px; line-height: 1.65; }
+  .overview-kpis { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
+  .overview-kpi { min-height: 0; padding: 10px 11px; }
+  .overview-kpi strong { font-size: 19px; line-height: 1.25; }
+  .inline-fields, .filter-form { flex-direction: column; align-items: stretch; gap: 8px; }
+  .inline-fields .field, .filter-form .field { width: 100%; min-width: 0; }
+  .inline-fields .button, .filter-form .button { width: 100%; min-height: 42px; }
+  .moderation-card { padding: 12px; }
+  .moderation-card__heading { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .moderation-card__actions { flex-direction: column; align-items: stretch; gap: 8px; }
+  .moderation-card__actions .button, .moderation-card__actions form { width: 100%; }
+  .moderation-meta { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px 12px; }
+  .metric-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .profile-grid { grid-template-columns: minmax(0,1fr); }
+  .module-tabs { flex-wrap: wrap; gap: 6px; }
+  .module-tabs a { flex: 0 0 auto; padding: 7px 10px; font-size: 12px; }
+  .pagination { flex-direction: column; align-items: stretch; gap: 8px; }
+  .pagination__actions { display: flex; gap: 8px; }
+  .pagination__actions .button { flex: 1 1 0; min-height: 42px; }
+}
+
+@media (max-width: 480px) {
+  .main-content, .site-footer { padding-left: 9px; padding-right: 9px; }
+  .page-stack { gap: 10px; }
+  .panel { padding: 11px; }
+  .overview-kpis { grid-template-columns: minmax(0,1fr); gap: 7px; }
+  .moderation-meta, .metric-grid { grid-template-columns: minmax(0,1fr); }
+  .button { min-height: 44px; }
+  .moderation-hit-term { max-width: 100%; }
+  .page-intro h1, .profile-heading h1 { font-size: 19px; }
+  .topbar { padding: 0 9px; }
+}
+
+/* 宽表格在窄屏内滚动，避免撑破页面 */
+@media (max-width: 760px) {
+  table { display: block; width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; white-space: nowrap; }
+  table th, table td { overflow-wrap: anywhere; }
+}
+
+/* 社交审核导航：统一顺序、单行滚动、移动端不换行 */
+.page-intro + .module-tabs, .page-intro ~ .module-tabs { margin-top: 2px; }
+.module-tabs { scrollbar-width: none; -ms-overflow-style: none; }
+.module-tabs::-webkit-scrollbar { display: none; }
+.module-tabs a { white-space: nowrap; }
+.module-tabs a.is-active { box-shadow: inset 0 0 0 1px rgba(62,170,120,.18); }
+@media (max-width: 760px) {
+  .module-tabs { flex-wrap: nowrap; gap: 6px; padding: 0 2px 6px; scroll-snap-type: x proximity; }
+  .module-tabs a { scroll-snap-align: start; padding: 8px 11px; font-size: 12px; }
+  .module-tabs a.is-active { scroll-margin-left: 4px; }
+  .queue-count { margin-left: 4px; }
+}
+
+/* 行为审核：人工标记折叠卡片 */
+.panel--flush { padding: 0; overflow: hidden; }
+.flag-box__summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 13px 15px; cursor: pointer; list-style: none; background: var(--surface-soft); }
+.flag-box__summary::-webkit-details-marker { display: none; }
+.flag-box__title { color: var(--green-dark); font-size: 13px; font-weight: 800; }
+.flag-box__hint { color: var(--faint); font-size: 11px; }
+.flag-box__summary::after { content: '展开'; margin-left: auto; color: var(--faint); font-size: 11px; font-weight: 700; }
+.flag-box[open] .flag-box__summary::after { content: '收起'; }
+.flag-box[open] .flag-box__summary { border-bottom: 1px solid var(--line); }
+.flag-box__body { padding: 14px 15px 16px; }
+.flag-box__body .panel__subtitle { margin: 0 0 10px; }
+@media (max-width: 480px) {
+  .flag-box__summary { padding: 12px 12px; }
+  .flag-box__body { padding: 12px 12px 14px; }
+}
+
+/* 社交与审核：统一筛选区与分页布局 */
+.filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; align-items: end; }
+.filter-grid .field { min-width: 0; }
+.filter-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.filter-actions .button { flex: 0 0 auto; }
+.queue-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; }
+.pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.pagination__summary { color: var(--faint); font-size: 11px; }
+.pagination__actions { display: flex; gap: 8px; }
+.overview-kpis + .panel, .panel + .panel { margin-top: 0; }
+@media (max-width: 760px) {
+  .filter-grid { grid-template-columns: minmax(0,1fr); }
+  .filter-actions { width: 100%; }
+  .filter-actions .button { flex: 1 1 0; }
+  .pagination { flex-direction: column; align-items: stretch; }
+  .pagination__actions .button { flex: 1 1 0; }
+  .queue-toolbar { gap: 8px; }
+  .queue-toolbar .button { flex: 1 1 auto; }
+}
+
+/* 举报卡片内的折叠证据区 */
+.moderation-card .flag-box { margin-top: 10px; border: 1px solid var(--line); border-radius: 11px; overflow: hidden; background: #fff; }
+.moderation-card .flag-box__summary { padding: 10px 12px; }
+.moderation-card .flag-box__body { padding: 11px 12px 13px; }
+.moderation-card .flag-box + .flag-box { margin-top: 8px; }

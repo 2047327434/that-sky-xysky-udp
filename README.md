@@ -6,7 +6,7 @@ Skyline Admin Console 将玩家运营、活动排期、社交审核、消息通�
 
 - 当前版本：`2.5.0`
 - 管理后台：Flask 3 + Gunicorn
-- 桥接插件：`admin-bridge` v2.0.0
+- 桥接插件：`admin-bridge` v2.1.0
 - 许可：AGPL-3.0
 - 上游项目：[that-sky-project/that-sky-xysky-udp](https://github.com/that-sky-project/that-sky-xysky-udp)
 

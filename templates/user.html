@@ -70,6 +70,23 @@
           <p class="panel__subtitle settings-form__note">只允许修改服务目录与预设中定义的进度项。收藏品等级不能超过定义上限；修改后请玩家重新登录查看。</p>
         </details>
       </section>
+      <section class="panel" aria-labelledby="behavior-title">
+        <div class="panel__header"><div><p class="section-kicker">BEHAVIOR</p><h2 id="behavior-title">近 7 天异常行为</h2><p class="panel__subtitle">服务端可观测信号与人工标记</p></div></div>
+        {% if behavior and behavior.events %}
+        <dl class="metric-grid">
+          <div><dt>风险等级</dt><dd>{{ behavior_level_labels.get(behavior.level, behavior.level) }}</dd></div>
+          <div><dt>风险分</dt><dd>{{ behavior.total_score }}</dd></div>
+          <div><dt>事件数</dt><dd>{{ behavior.events }}</dd></div>
+          <div><dt>被举报</dt><dd>{{ behavior.reports }}</dd></div>
+        </dl>
+        <div class="moderation-hit-terms">
+          {% for item in behavior.categories %}<span class="moderation-hit-term">{{ behavior_category_labels.get(item.category, item.category) }} · {{ item.count }} 次</span>{% endfor %}
+        </div>
+        <a class="button button--outline" href="{{ url_for('behavior_review', player=user.user_id) }}">在行为审核中查看</a>
+        {% else %}
+        <p class="muted-line">近 7 天没有异常行为记录。</p>
+        {% endif %}
+      </section>
       <section class="panel" aria-labelledby="resources-title">
         <div class="panel__header"><div><p class="section-kicker">RESOURCES</p><h2 id="resources-title">货币与资源</h2><p class="panel__subtitle">账户中的资源记录</p></div></div>
         <dl class="metric-grid">

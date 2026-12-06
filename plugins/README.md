@@ -8,7 +8,7 @@
 
 | 文件 | 版本 | 说明 |
 | --- | --- | --- |
-| `admin-bridge.js` | 2.0.0 | Admin 官方 API 桥接层，必须与 Flask Admin 配合；同时归档玩家聊天并生成审核命中 |
+| `admin-bridge.js` | 2.1.0 | Admin 官方 API 桥接层，必须与 Flask Admin 配合；归档玩家聊天与审核命中，并提供行为库读写动作 |
 | `account-link.js` | 1.0.0 | 游戏内华为账号绑定：接管官方未实现的 `POST /account/link_external`，验签后经官方 `userBindRepository` 写入 |
 | `chat-commands.js` | 1.8.6 | `/指令` 聊天命令集，含在线、公告、时间、资料、签到、货币领取、活动代币、身高、光翼 |
 | `new-player-emotes.js` | 1.0.2 | 新手礼包玩家动作菜单等级修复，连接/断开后重试 |
@@ -19,6 +19,7 @@
 | `spam-scorer.js` | 1.0.0 | 垃圾消息评分 |
 | `spam-blocker.js` | 1.0.0 | 垃圾消息拦截 |
 | `connection-logger.js` | 1.0.0 | 连接日志 |
+| `behavior-watch.js` | 1.0.0 | 玩家行为监测：近 7 天聊天刷屏、重复内容、社交骚扰、消息轰炸、连接抖动，独立库 `behavior_watch.db` |
 
 ## 一键安装
 
@@ -60,6 +61,7 @@ journalctl -u sky-xysky -n 100 --no-pager | grep -E "Load [0-9]+ Plugins|Plugin:
 | `new-player-emotes.js` | `/opt/xysky/data/db/sky.db`、`/opt/xysky/data/clients/CollectibleDefs.json` |
 | `collectible-level-12.js` | `/opt/xysky/data/db/sky.db`、`/opt/xysky/backups/` |
 | `wax-yield.js` | `/opt/xysky/data/server/wax_yield.json` |
+| `behavior-watch.js` | `/opt/xysky-admin/state/behavior_watch.db`、`/opt/xysky/data/server/behavior_rules.json`（可选阈值） |
 
 ## 光翼指令
 

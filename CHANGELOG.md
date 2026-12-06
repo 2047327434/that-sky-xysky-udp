@@ -2,9 +2,17 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
-## [Unreleased]
+## [2.10.0] - 2026-12-06
 
 ### Added
+
+- `plugins/behavior-watch.js`: 记录玩家近 7 天可观测异常行为（聊天刷屏、重复内容、社交骚扰、消息轰炸、连接抖动），独立库 `behavior_watch.db`，按风险分分级进入审核队列。
+- 后台「行为审核」页面：队列筛选、领取、处理/驳回，案件详情展示 7 天事件时间线与相关举报。
+- 举报处理页与玩家资料页新增近 7 天异常行为摘要；支持人工标记疑似开挂。
+- 桥接动作 `behavior-player`、`behavior-flag`。
+- 后台样式补充移动端断点：收紧边距、表单单列、按钮触控尺寸、长文本与宽表格溢出处理。
+- 社交与审核页面统一布局：共享页签组件、筛选网格、指标卡与分页结构，移动端单列与触控尺寸适配。
+- 举报卡片内的聊天与行为证据改为可折叠区块，缩短列表长度。
 
 
 ## [2.8.0] - 2026-12-06

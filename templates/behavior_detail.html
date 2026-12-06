@@ -1,0 +1,86 @@
+{% extends 'base.html' %}
+{% macro value(item, fallback='—') -%}
+  {{- item if item is defined and item is not none and item != '' else fallback -}}
+{%- endmacro %}
+{% block title %}行为案件{% endblock %}
+{% block content %}
+<div class="page-stack">
+  <section class="page-intro">
+    <div>
+      <p class="eyebrow">BEHAVIOR REVIEW CASE</p>
+      <h1>{{ value(player_name, case.player_id) }}</h1>
+      <p class="page-intro__description">玩家 ID {{ value(case.player_id) }} · 最近事件 {{ case.last_seen_at|date_time }}。以下为该玩家最近 7 天记录的行为事件，只代表可观测信号，不等同于作弊结论。</p>
+    </div>
+    <a class="button button--outline" href="{{ url_for('behavior_review') }}">返回行为队列</a>
+  </section>
+
+  <section class="overview-kpis" aria-label="案件概览">
+    <div class="overview-kpi"><span class="overview-kpi__label">风险等级</span><strong>{{ level_labels.get(case.risk_level, case.risk_level) }}</strong><span class="overview-kpi__meta">{{ status_labels.get(case.effective_status, case.effective_status) }}</span></div>
+    <div class="overview-kpi"><span class="overview-kpi__label">风险分</span><strong>{{ summary.get('total_score', case.score) }}</strong><span class="overview-kpi__meta">事件 {{ summary.get('events', case.event_count) }} 次 · 被举报 {{ summary.get('reports', 0) }} 次</span></div>
+    <div class="overview-kpi"><span class="overview-kpi__label">领取人</span><strong class="stat-card__value--text">{{ value(case.claimed_by) }}</strong><span class="overview-kpi__meta">{% if case.claim_expires_at %}至 {{ case.claim_expires_at|date_time }}{% else %}未领取{% endif %}</span></div>
+    <div class="overview-kpi"><span class="overview-kpi__label">处理结果</span><strong class="stat-card__value--text">{{ value(case.resolution) }}</strong><span class="overview-kpi__meta">{% if case.resolved_at %}{{ case.resolved_at|date_time }}{% else %}尚未处理{% endif %}</span></div>
+  </section>
+
+  {% if case.effective_status == 'pending' %}
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">CLAIM CASE</p><h2>领取案件</h2><p class="panel__subtitle">领取后锁定 30 分钟，期间可查看完整事件并执行处理。</p></div></div>
+    <form method="post" action="{{ url_for('behavior_review_claim', case_id=case.case_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button--primary" type="submit">领取审核</button></form>
+  </section>
+  {% elif can_manage %}
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">REVIEW ACTION</p><h2>审核操作</h2><p class="panel__subtitle">处理结论会记入审计日志；如需封禁，请到违规 / 处罚或举报处理中执行。</p></div></div>
+    <form method="post" action="{{ url_for('behavior_review_release', case_id=case.case_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button--quiet" type="submit">释放领取</button></form>
+    <form class="inline-fields settings-form--ban" method="post" action="{{ url_for('behavior_review_resolve', case_id=case.case_id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label for="behavior-note">审核备注</label><input id="behavior-note" name="note" maxlength="500" placeholder="可选，记录判断依据"></div>
+      <button class="button button--outline" name="action" value="resolved" type="submit">确认处理</button>
+      <button class="button button--quiet" name="action" value="dismissed" type="submit">驳回</button>
+    </form>
+  </section>
+  {% elif claimed_by_other %}
+  <section class="panel"><div class="empty-state"><strong>案件正在被其他管理员审核</strong><span>领取人 {{ value(case.claimed_by) }}；领取到期后可重新领取。</span></div></section>
+  {% else %}
+  <section class="panel"><div class="empty-state"><strong>案件已{{ status_labels.get(case.effective_status, case.effective_status) }}</strong><span>{% if case.resolved_by %}处理人 {{ case.resolved_by }} · {{ case.resolved_at|date_time }}{% endif %}{% if case.note %} · {{ case.note }}{% endif %}</span></div></section>
+  {% endif %}
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">CATEGORY SUMMARY</p><h2>分类汇总</h2><p class="panel__subtitle">最近 7 天各分类的事件数与权重。</p></div></div>
+    <dl class="moderation-meta">
+      {% for row in categories %}
+      <div><dt>{{ category_labels.get(row.category, row.category) }}</dt><dd>{{ row.count }} 次 · 权重 {{ row.weight }} · 最近 {{ row.last_at|date_time }}</dd></div>
+      {% else %}
+      <div><dt>暂无事件</dt><dd>最近 7 天没有记录到异常行为。</dd></div>
+      {% endfor %}
+    </dl>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">EVENT TIMELINE</p><h2>事件时间线</h2><p class="panel__subtitle">按时间倒序显示最近 500 条；7 天后自动清理。</p></div></div>
+    {% for event in events %}
+    <article class="moderation-card">
+      <div class="moderation-card__heading">
+        <div><strong>{{ event.occurred_at|date_time }}</strong><span>{{ event.category_label }} · {{ level_labels.get(event.severity, event.severity) }} · 权重 {{ event.weight }}</span></div>
+      </div>
+      <p class="moderation-card__message">{{ value(event.detail, '无详情') }}</p>
+    </article>
+    {% else %}
+    <div class="empty-state"><strong>没有保留期内的事件</strong><span>行为事件仅保留最近 7 天。</span></div>
+    {% endfor %}
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">RELATED REPORTS</p><h2>相关举报</h2><p class="panel__subtitle">最近 7 天该玩家被举报的记录。</p></div></div>
+    {% for report in recent_reports %}
+    <article class="moderation-card">
+      <div class="moderation-card__heading">
+        <div><strong>{{ value(report.report_type) }}</strong><span>{{ report.created_at|date_time }} · 举报编号 {{ report.id }}</span></div>
+        <span class="status {% if report.state == 'open' %}status--negative{% else %}status--neutral{% endif %}"><span class="status__dot" aria-hidden="true"></span>{% if report.state == 'open' %}待处理{% elif report.state == 'resolved' %}已处理{% else %}已驳回{% endif %}</span>
+      </div>
+      <p class="moderation-card__message">{{ value(report.message, '未填写说明') }}</p>
+    </article>
+    {% else %}
+    <div class="empty-state"><strong>近期没有被举报记录</strong><span>举报会在这里汇总。</span></div>
+    {% endfor %}
+  </section>
+</div>
+{% endblock %}

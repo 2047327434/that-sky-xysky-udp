@@ -1,18 +1,14 @@
 {% extends 'base.html' %}
+{% from '_social_nav.html' import social_tabs %}
 {% macro value(item, fallback='—') -%}
   {{- item if item is defined and item is not none and item != '' else fallback -}}
 {%- endmacro %}
 {% block title %}社交内容审核{% endblock %}
 {% block content %}
 <div class="page-stack">
-  <section class="page-intro"><div><p class="eyebrow">SOCIAL FEED MODERATION</p><h1>社交内容审核</h1><p class="page-intro__description">集中处理留言、烛火与社交动态；隐藏不删除原始审核记录。</p></div><a class="button button--outline" href="{{ url_for('reports') }}">举报处理</a></section>
+  <section class="page-intro"><div><p class="eyebrow">SOCIAL FEED MODERATION</p><h1>社交内容审核</h1><p class="page-intro__description">集中处理留言、烛火与社交动态；隐藏不删除原始审核记录。</p></div></section>
 
-  <nav class="module-tabs" aria-label="社交审核导航">
-    <a class="is-active" href="{{ url_for('social') }}">内容审核</a>
-    <a href="{{ url_for('reports') }}">举报处理{% if open_reports %} <span class="queue-count">{{ open_reports }}</span>{% endif %}</a>
-    <a href="{{ url_for('chat_messages') }}">聊天归档</a>
-    <a href="{{ url_for('social_infractions') }}">违规 / 处罚</a>
-  </nav>
+  {{ social_tabs('social', report_count=open_reports if open_reports is defined else 0) }}
 
   <section class="overview-kpis" aria-label="审核概览">
     <div class="overview-kpi"><span class="overview-kpi__label">全部内容</span><strong>{{ summary.total or 0 }}</strong><span class="overview-kpi__meta">社交动态总数</span></div>
@@ -22,14 +18,14 @@
   </section>
 
   <section class="panel">
-    <form class="inline-fields filter-form" method="get">
+    <div class="panel__header"><div><p class="section-kicker">FILTER</p><h2>筛选内容</h2><p class="panel__subtitle">隐藏不删除原始记录；可配合批量操作处理同页内容。</p></div></div>
+    <form class="filter-grid" method="get">
       <div class="field"><label for="feed-state">可见 / 举报状态</label><select id="feed-state" name="state"><option value="">全部内容</option><option value="normal" {% if selected_state == 'normal' %}selected{% endif %}>正常</option><option value="hidden" {% if selected_state == 'hidden' %}selected{% endif %}>已隐藏</option><option value="reported" {% if selected_state == 'reported' %}selected{% endif %}>有举报</option></select></div>
       <div class="field"><label for="feed-author">作者 ID</label><input id="feed-author" name="author" value="{{ author }}" maxlength="128"></div>
       <div class="field"><label for="feed-search">内容关键词</label><input id="feed-search" name="search" value="{{ search }}" maxlength="120"></div>
       <div class="field"><label for="feed-pool">动态池类型</label><input id="feed-pool" name="pool_type" value="{{ pool_type }}" maxlength="64" placeholder="例如 public"></div>
       <div class="field"><label for="feed-sort">排序</label><select id="feed-sort" name="sort"><option value="newest" {% if sort == 'newest' %}selected{% endif %}>最新优先</option><option value="oldest" {% if sort == 'oldest' %}selected{% endif %}>最早优先</option><option value="reports" {% if sort == 'reports' %}selected{% endif %}>举报最多</option><option value="hides" {% if sort == 'hides' %}selected{% endif %}>隐藏最多</option></select></div>
-      <button class="button button--primary" type="submit">筛选</button>
-      <a class="button button--quiet" href="{{ url_for('social') }}">重置</a>
+      <div class="filter-actions"><button class="button button--primary" type="submit">筛选</button><a class="button button--quiet" href="{{ url_for('social') }}">重置</a></div>
     </form>
   </section>
 

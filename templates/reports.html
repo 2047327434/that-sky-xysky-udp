@@ -1,19 +1,14 @@
 {% extends 'base.html' %}
+{% from '_social_nav.html' import social_tabs %}
 {% macro value(item, fallback='—') -%}
   {{- item if item is defined and item is not none and item != '' else fallback -}}
 {%- endmacro %}
 {% block title %}举报与处罚{% endblock %}
 {% block content %}
 <div class="page-stack">
-  <section class="page-intro"><div><p class="eyebrow">REPORTS & INFRACTIONS</p><h1>举报处理</h1><p class="page-intro__description">先处理待审举报，再结合聊天上下文和社交内容决定处理结果。</p></div><a class="button button--outline" href="{{ url_for('social') }}">内容审核</a></section>
+  <section class="page-intro"><div><p class="eyebrow">REPORTS & INFRACTIONS</p><h1>举报处理</h1><p class="page-intro__description">先处理待审举报，再结合聊天上下文和社交内容决定处理结果。</p></div></section>
 
-  <nav class="module-tabs" aria-label="社交审核导航">
-    <a href="{{ url_for('social') }}">内容审核</a>
-    <a class="is-active" href="{{ url_for('reports') }}">举报处理{% if open_reports %} <span class="queue-count">{{ open_reports }}</span>{% endif %}</a>
-    <a href="{{ url_for('chat_messages') }}">聊天归档</a>
-    <a href="{{ url_for('chat_moderation') }}">消息审核</a>
-    <a href="{{ url_for('social_infractions') }}">违规 / 处罚</a>
-  </nav>
+  {{ social_tabs('reports', report_count=open_reports) }}
 
   <section class="overview-kpis" aria-label="举报概览">
     <div class="overview-kpi overview-kpi--alert"><span class="overview-kpi__label">待处理</span><strong>{{ counts.get('open', 0) }}</strong><span class="overview-kpi__meta">需要运营跟进</span></div>
@@ -23,7 +18,8 @@
   </section>
 
   <section class="panel">
-    <form class="inline-fields filter-form" method="get">
+    <div class="panel__header"><div><p class="section-kicker">FILTER</p><h2>筛选举报</h2><p class="panel__subtitle">待处理优先；可按被举报人、举报人与社交内容定位。</p></div></div>
+    <form class="filter-grid" method="get">
       <div class="field"><label for="report-state">状态</label><select id="report-state" name="state"><option value="">全部状态</option><option value="open" {% if selected_state == 'open' %}selected{% endif %}>待处理</option><option value="resolved" {% if selected_state == 'resolved' %}selected{% endif %}>已处理</option><option value="dismissed" {% if selected_state == 'dismissed' %}selected{% endif %}>已驳回</option></select></div>
       <div class="field"><label for="report-type">类型</label><select id="report-type" name="type"><option value="">全部类型</option>{% for type in types %}<option value="{{ type }}" {% if type == selected_type %}selected{% endif %}>{{ type }}</option>{% endfor %}</select></div>
       <div class="field"><label for="report-offender">被举报玩家 ID</label><input id="report-offender" name="offender" value="{{ offender }}" maxlength="128"></div>
@@ -31,8 +27,7 @@
       <div class="field"><label for="report-feed">社交内容 ID</label><input id="report-feed" name="feed" value="{{ feed }}" maxlength="160"></div>
       <div class="field"><label for="report-search">举报说明关键词</label><input id="report-search" name="search" value="{{ search }}" maxlength="120"></div>
       <div class="field"><label for="report-sort">排序</label><select id="report-sort" name="sort"><option value="newest" {% if sort == 'newest' %}selected{% endif %}>待处理优先 / 最新</option><option value="oldest" {% if sort == 'oldest' %}selected{% endif %}>待处理优先 / 最早</option></select></div>
-      <button class="button button--primary" type="submit">筛选</button>
-      <a class="button button--quiet" href="{{ url_for('reports') }}">重置</a>
+      <div class="filter-actions"><button class="button button--primary" type="submit">筛选</button><a class="button button--quiet" href="{{ url_for('reports') }}">重置</a></div>
     </form>
   </section>
 
@@ -44,9 +39,9 @@
       <dl class="moderation-meta"><div><dt>类型</dt><dd>{{ value(report.report_type) }}</dd></div><div><dt>社交内容</dt><dd>{{ value(report.social_feed_id) }}</dd></div><div><dt>聊天引用</dt><dd>{{ value(report.chat_msg) }}</dd></div></dl>
       <p class="moderation-card__message">{{ value(report.message, '未填写说明') }}</p>
       <div class="moderation-card__actions"><a class="button button--quiet" href="{{ url_for('chat_messages', player=report.offender_id, range='30d') }}">查看被举报玩家完整聊天记录</a></div>
-      <section class="report-chat-context" aria-label="被举报玩家近期聊天">
-        <h3>被举报玩家近期消息</h3>
-        <p class="panel__subtitle">显示举报前 7 天内且仍在 30 天保留期中的账号聊天。</p>
+      <details class="flag-box report-fold">
+        <summary class="flag-box__summary"><span class="flag-box__title">被举报玩家近期消息</span><span class="flag-box__hint">{{ report_messages[report.id]|length }} 条 · 举报前 7 天</span></summary>
+        <div class="flag-box__body report-chat-context" aria-label="被举报玩家近期聊天">
         {% for chat in report_messages[report.id] %}
         <article class="report-chat-context__message">
           <div><time>{{ chat.sent_at|date_time }}</time>{% if report.chat_msg and (chat.message_id == report.chat_msg or chat.message == report.chat_msg) %}<strong>举报引用消息</strong>{% endif %}</div>
@@ -54,7 +49,30 @@
           <small>消息 ID {{ chat.message_id }} · 对话对象 {{ chat.recipient_id }}{% if chat.channel %} · {{ chat.channel }}{% endif %}</small>
         </article>
         {% else %}<p class="empty-state">该时间范围内没有已归档的账号聊天。</p>{% endfor %}
-      </section>
+        </div>
+      </details>
+      {% set behavior = report_behaviors.get(report.offender_id, {}) %}
+      <details class="flag-box report-fold">
+        <summary class="flag-box__summary"><span class="flag-box__title">近 7 天异常行为</span><span class="flag-box__hint">{% if behavior and behavior.events %}风险 {{ behavior.total_score }} · 事件 {{ behavior.events }} 次{% else %}无记录{% endif %}</span></summary>
+        <div class="flag-box__body report-chat-context" aria-label="被举报玩家近 7 天异常行为">
+        {% if behavior and behavior.events %}
+        <dl class="moderation-meta">
+          <div><dt>风险等级</dt><dd>{{ behavior_level_labels.get(behavior.level, behavior.level) }}</dd></div>
+          <div><dt>风险分</dt><dd>{{ behavior.total_score }}</dd></div>
+          <div><dt>事件数</dt><dd>{{ behavior.events }}</dd></div>
+          <div><dt>被举报</dt><dd>{{ behavior.reports }} 次</dd></div>
+          <div><dt>人工标记</dt><dd>{{ behavior.flags }} 次</dd></div>
+          <div><dt>最近事件</dt><dd>{{ behavior.last_at|date_time if behavior.last_at else '—' }}</dd></div>
+        </dl>
+        <div class="moderation-hit-terms">
+          {% for item in behavior.categories %}<span class="moderation-hit-term">{{ behavior_category_labels.get(item.category, item.category) }} · {{ item.count }} 次</span>{% endfor %}
+        </div>
+        {% else %}
+        <p class="muted-line">近 7 天没有异常行为记录。</p>
+        {% endif %}
+        <div class="moderation-card__actions"><a class="button button--quiet" href="{{ url_for('behavior_review', player=report.offender_id) }}">查看行为审核记录</a></div>
+        </div>
+      </details>
       {% if report.state == 'open' %}
       <form method="post" action="{{ url_for('update_report', report_id=report.id) }}" class="inline-fields moderation-card__actions"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button--outline" name="action" value="resolve" type="submit">标记已处理</button><button class="button button--outline" name="action" value="dismiss" type="submit">驳回</button><div class="field"><label class="sr-only" for="reason-{{ report.id }}">限制原因</label><input id="reason-{{ report.id }}" name="reason" maxlength="200" placeholder="限制原因"></div><div class="field"><label class="sr-only" for="hours-{{ report.id }}">时长</label><input id="hours-{{ report.id }}" name="hours" type="number" min="1" max="8760" value="24"></div><button class="button button--primary" name="action" value="ban" type="submit">登录限制</button></form>
       {% endif %}

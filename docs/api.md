@@ -60,6 +60,7 @@ X-Admin-Actor: <operator name>
 | `event-preview` | 校验并预览活动文档；`at` 为毫秒时间戳，省略时使用当前时间 |
 | `static-read` | 读取白名单静态数据文件 |
 | `daily-config` | 每日任务配置 |
+| `behavior-player` | 玩家近 7 天行为事件、分类权重与案件状态 |
 
 ### 3.2 写入
 
@@ -85,6 +86,7 @@ X-Admin-Actor: <operator name>
 | `message-update` / `message-delete` | 更新或删除消息 |
 | `quest-update` | 修改任务进度；可同时传 `progress`、`status`、`userData` |
 | `daily-config` / `daily-refresh` | 更新或刷新每日任务 |
+| `behavior-flag` | 人工标记疑似异常行为，写入行为库并进入待审核队列 |
 | `event-write` / `event-reload` | 写入或重载活动文档 |
 | `static-write` | 写入白名单静态文件，要求 revision 指纹 |
 | `ws-send` / `ws-broadcast` | WebSocket 实时通知 |

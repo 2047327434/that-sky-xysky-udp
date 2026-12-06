@@ -1,0 +1,97 @@
+{% extends 'base.html' %}
+{% from '_social_nav.html' import social_tabs %}
+{% macro value(item, fallback='—') -%}
+  {{- item if item is defined and item is not none and item != '' else fallback -}}
+{%- endmacro %}
+{% block title %}行为审核{% endblock %}
+{% block content %}
+<div class="page-stack">
+  <section class="page-intro">
+    <div>
+      <p class="eyebrow">BEHAVIOR REVIEW QUEUE</p>
+      <h1>行为审核</h1>
+      <p class="page-intro__description">记录玩家近 7 天可观测的异常行为：聊天刷屏、重复内容、社交骚扰、消息轰炸、连接抖动与人工标记。服务端看不到移动类作弊，人工标记用于补充判断。</p>
+    </div>
+  </section>
+
+  {{ social_tabs('behavior', behavior_count=counts.pending) }}
+
+  <section class="overview-kpis" aria-label="行为审核概览">
+    <div class="overview-kpi overview-kpi--alert"><span class="overview-kpi__label">待审核案件</span><strong>{{ counts.pending }}</strong><span class="overview-kpi__meta">等待领取或处理</span></div>
+    <div class="overview-kpi"><span class="overview-kpi__label">P0 严重</span><strong>{{ counts.p0_pending }}</strong><span class="overview-kpi__meta">待审核中的最高等级</span></div>
+    <div class="overview-kpi"><span class="overview-kpi__label">审核中</span><strong>{{ counts.claimed }}</strong><span class="overview-kpi__meta">已被管理员领取</span></div>
+    <div class="overview-kpi"><span class="overview-kpi__label">已处理</span><strong>{{ counts.resolved }}</strong><span class="overview-kpi__meta">已完成审核</span></div>
+  </section>
+
+  <section class="panel panel--flush">
+    <details class="flag-box">
+      <summary class="flag-box__summary">
+        <span class="flag-box__title">人工标记疑似异常行为</span>
+        <span class="flag-box__hint">标记后进入待审核队列</span>
+      </summary>
+      <div class="flag-box__body">
+        <form class="filter-grid" method="post" action="{{ url_for('behavior_flag') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="field"><label for="behavior-flag-player">玩家 ID</label><input id="behavior-flag-player" name="player_id" maxlength="128" required placeholder="粘贴玩家 UUID"></div>
+          <div class="field"><label for="behavior-flag-note">标记说明</label><input id="behavior-flag-note" name="note" maxlength="300" required placeholder="例如：疑似加速，观察到瞬移干扰他人"></div>
+          <button class="button button--primary" type="submit">记录标记</button>
+        </form>
+      </div>
+    </details>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">FILTER QUEUE</p><h2>筛选案件</h2><p class="panel__subtitle">保留最近 7 天的行为事件；风险分会在领取后展示完整时间线。</p></div></div>
+    <form class="filter-grid" method="get">
+      <div class="field"><label for="behavior-state">状态</label><select id="behavior-state" name="state"><option value="" {% if not selected_state %}selected{% endif %}>全部状态</option><option value="pending" {% if selected_state == 'pending' %}selected{% endif %}>待审核</option><option value="claimed" {% if selected_state == 'claimed' %}selected{% endif %}>审核中</option><option value="resolved" {% if selected_state == 'resolved' %}selected{% endif %}>已处理</option><option value="dismissed" {% if selected_state == 'dismissed' %}selected{% endif %}>已驳回</option></select></div>
+      <div class="field"><label for="behavior-level">等级</label><select id="behavior-level" name="level"><option value="" {% if not selected_level %}selected{% endif %}>全部等级</option><option value="P0" {% if selected_level == 'P0' %}selected{% endif %}>P0 严重</option><option value="P1" {% if selected_level == 'P1' %}selected{% endif %}>P1 高</option><option value="P2" {% if selected_level == 'P2' %}selected{% endif %}>P2 关注</option></select></div>
+      <div class="field"><label for="behavior-category">分类</label><select id="behavior-category" name="category"><option value="" {% if not selected_category %}selected{% endif %}>全部分类</option>{% for key, label in category_labels.items() %}<option value="{{ key }}" {% if selected_category == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="behavior-player">玩家 ID</label><input id="behavior-player" name="player" value="{{ player }}" maxlength="128"></div>
+      <div class="filter-actions"><button class="button button--primary" type="submit">筛选</button><a class="button button--quiet" href="{{ url_for('behavior_review') }}">重置</a></div>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">CASE QUEUE</p><h2>行为案件</h2><p class="panel__subtitle">第 {{ page }} / {{ pages }} 页 · 共 {{ filtered_total }} 个玩家案件；每页 {{ page_size }} 个。按玩家聚合，领取后查看 7 天事件。</p></div></div>
+    {% for case in cases %}
+    {% set status_class = {'pending':'status--negative','claimed':'status--neutral','resolved':'status--positive','dismissed':'status--unknown'}.get(case.effective_status, 'status--unknown') %}
+    <article class="moderation-card">
+      <div class="moderation-card__heading">
+        <div>
+          <strong><a href="{{ url_for('behavior_review_detail', case_id=case.case_id) }}">{{ value(case.player_name, case.player_id) }}</a></strong>
+          <span>玩家 ID {{ value(case.player_id) }} · 最近事件 {{ case.last_seen_at|date_time }} · 首次 {{ case.first_seen_at|date_time }}</span>
+        </div>
+        <span class="status {{ status_class }}"><span class="status__dot" aria-hidden="true"></span>{{ status_labels.get(case.effective_status, case.effective_status) }}</span>
+      </div>
+      <dl class="moderation-meta">
+        <div><dt>风险等级</dt><dd>{{ level_labels.get(case.risk_level, case.risk_level) }}</dd></div>
+        <div><dt>风险分</dt><dd>{{ case.summary.get('total_score', case.score) }}</dd></div>
+        <div><dt>事件数</dt><dd>{{ case.event_count_7d or case.event_count }}</dd></div>
+        <div><dt>被举报</dt><dd>{{ case.summary.get('reports', 0) }} 次</dd></div>
+        <div><dt>分类</dt><dd>{{ case.category_labels|join(' / ') or '—' }}</dd></div>
+        <div><dt>领取人</dt><dd>{{ value(case.claimed_by) }}</dd></div>
+      </dl>
+      <p class="moderation-card__message">{{ value(case.latest_detail, '暂无事件详情') }}</p>
+      <div class="moderation-card__actions">
+        <a class="button button--outline" href="{{ url_for('behavior_review_detail', case_id=case.case_id) }}">查看 7 天事件</a>
+        {% if case.effective_status == 'pending' %}
+        <form method="post" action="{{ url_for('behavior_review_claim', case_id=case.case_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button--primary" type="submit">领取审核</button></form>
+        {% elif case.effective_status == 'claimed' and case.claimed_by == admin_user %}
+        <a class="button button--primary" href="{{ url_for('behavior_review_detail', case_id=case.case_id) }}">继续审核</a>
+        {% elif case.effective_status == 'claimed' %}
+        <span class="panel__subtitle">已被 {{ value(case.claimed_by) }} 领取</span>
+        {% endif %}
+      </div>
+    </article>
+    {% else %}
+    <div class="empty-state"><strong>没有匹配的行为案件</strong><span>玩家出现可观测异常或人工标记后会进入这里。</span></div>
+    {% endfor %}
+    {% if pages > 1 %}
+    <div class="pagination"><span class="pagination__summary">第 {{ page }} / {{ pages }} 页 · 共 {{ filtered_total }} 个案件</span><div class="pagination__actions">
+      {% if page > 1 %}<a class="button button--outline" href="{{ url_for('behavior_review', state=selected_state, level=selected_level, category=selected_category, player=player, page=page-1) }}">上一页</a>{% endif %}
+      {% if page < pages %}<a class="button button--outline" href="{{ url_for('behavior_review', state=selected_state, level=selected_level, category=selected_category, player=player, page=page+1) }}">下一页</a>{% endif %}
+    </div></div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

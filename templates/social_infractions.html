@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from '_social_nav.html' import social_tabs %}
 {% macro value(item, fallback='—') -%}
   {{- item if item is defined and item is not none and item != '' else fallback -}}
 {%- endmacro %}
@@ -11,17 +12,9 @@
       <h1>违规 / 处罚</h1>
       <p class="page-intro__description">查看违规统计、当前封禁账号和处罚明细。创建处罚时从预置原因选择，时长使用小时或天，不再填写时间戳。</p>
     </div>
-    <a class="button button--outline" href="{{ url_for('social') }}">内容审核</a>
   </section>
 
-  <nav class="module-tabs" aria-label="社交审核导航">
-    <a href="{{ url_for('social') }}">内容审核</a>
-    <a href="{{ url_for('reports') }}">举报处理</a>
-    <a href="{{ url_for('chat_messages') }}">聊天归档</a>
-    <a href="{{ url_for('chat_moderation') }}">消息审核</a>
-    <a class="is-active" href="{{ url_for('social_infractions') }}">违规 / 处罚</a>
-    <a href="{{ url_for('social_friends') }}">好友关系</a>
-  </nav>
+  {{ social_tabs('social_infractions') }}
 
   {% if error %}<div class="flash flash--error" role="status">处罚数据读取失败：{{ error }}</div>{% endif %}
 
@@ -42,7 +35,7 @@
 
   <section class="panel">
     <div class="panel__header"><div><p class="section-kicker">CREATE PUNISHMENT</p><h2>创建处罚</h2><p class="panel__subtitle">原因和处罚类型均为预置选项；时长按小时或天选择，提交后立即生效。</p></div></div>
-    <form class="inline-fields filter-form" method="post" action="{{ url_for('create_infraction') }}">
+    <form class="filter-grid" method="post" action="{{ url_for('create_infraction') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="field"><label for="infraction-player">玩家</label><input id="infraction-player" name="userId" list="infraction-player-list" placeholder="搜索玩家名或输入玩家 ID" autocomplete="off" required><datalist id="infraction-player-list">{% for player_id, label in ops_choices.players %}<option value="{{ player_id }}">{{ label }}</option>{% endfor %}</datalist></div>
       <div class="field"><label for="infraction-type">处罚类型</label><select id="infraction-type" name="type">{% for value, label in type_options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></div>
@@ -79,12 +72,11 @@
 
   <section class="panel">
     <div class="panel__header"><div><p class="section-kicker">PUNISHMENT HISTORY</p><h2>处罚明细</h2><p class="panel__subtitle">第 {{ page }} / {{ pages }} 页 · 共 {{ filtered_total }} 条；时间为北京时间，时长按小时/天显示。</p></div></div>
-    <form class="inline-fields filter-form" method="get">
+    <form class="filter-grid" method="get">
       <div class="field"><label for="infraction-filter-player">玩家</label><input id="infraction-filter-player" name="player" value="{{ player }}" maxlength="128" placeholder="玩家 ID"></div>
       <div class="field"><label for="infraction-filter-status">状态</label><select id="infraction-filter-status" name="status"><option value="all" {% if selected_status == 'all' %}selected{% endif %}>全部</option><option value="active" {% if selected_status == 'active' %}selected{% endif %}>生效中</option><option value="expired" {% if selected_status == 'expired' %}selected{% endif %}>已过期</option><option value="revoked" {% if selected_status == 'revoked' %}selected{% endif %}>已解除</option></select></div>
       <div class="field"><label for="infraction-filter-type">类型</label><select id="infraction-filter-type" name="type"><option value="all" {% if selected_type == 'all' %}selected{% endif %}>全部</option>{% for value, label in type_options %}<option value="{{ value }}" {% if selected_type == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
-      <button class="button button--primary" type="submit">筛选</button>
-      <a class="button button--quiet" href="{{ url_for('social_infractions') }}">重置</a>
+      <div class="filter-actions"><button class="button button--primary" type="submit">筛选</button><a class="button button--quiet" href="{{ url_for('social_infractions') }}">重置</a></div>
     </form>
     <div class="monitor-table-wrap">
       <table class="monitor-table">
@@ -108,7 +100,12 @@
         </tbody>
       </table>
     </div>
-    {% if pages > 1 %}<nav class="pagination" aria-label="处罚分页"><span class="pagination__summary">第 {{ page }} / {{ pages }} 页 · 共 {{ filtered_total }} 条</span><div class="pagination__actions">{% if page > 1 %}<a class="button button--outline" href="{{ url_for('social_infractions', player=player, status=selected_status, type=selected_type, page=page-1) }}">上一页</a>{% endif %}{% if page < pages %}<a class="button button--outline" href="{{ url_for('social_infractions', player=player, status=selected_status, type=selected_type, page=page+1) }}">下一页</a>{% endif %}</div></nav>{% endif %}
+    {% if pages > 1 %}
+    <div class="pagination"><span class="pagination__summary">第 {{ page }} / {{ pages }} 页 · 共 {{ filtered_total }} 条</span><div class="pagination__actions">
+      {% if page > 1 %}<a class="button button--outline" href="{{ url_for('social_infractions', player=player, status=selected_status, type=selected_type, page=page-1) }}">上一页</a>{% endif %}
+      {% if page < pages %}<a class="button button--outline" href="{{ url_for('social_infractions', player=player, status=selected_status, type=selected_type, page=page+1) }}">下一页</a>{% endif %}
+    </div></div>
+    {% endif %}
   </section>
 </div>
 {% endblock %}
