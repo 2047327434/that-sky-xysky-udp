@@ -967,21 +967,21 @@ td.overview-mono { overflow: hidden; color: #5f7568; font-family: ui-monospace, 
 }
 
 /* 子账号权限选择器 */
-.account-form { display: grid; gap: 12px; }
+.account-form { display: grid; gap: 10px; }
 .account-form__row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; }
 .account-form__actions { display: flex; justify-content: flex-end; gap: 8px; }
-.perm-card { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft); }
+.perm-card { display: grid; gap: 8px; padding: 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft); }
 .perm-card__head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .perm-card__title { color: #33513f; font-size: 13px; font-weight: 800; }
 .perm-card__count { color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
 .perm-card__quick { display: flex; gap: 6px; margin-left: auto; }
-.perm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
-.perm-item { position: relative; display: flex; align-items: flex-start; gap: 9px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; background: #fff; cursor: pointer; transition: border-color .15s, background .15s, box-shadow .15s; }
+.perm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(196px, 1fr)); gap: 6px; }
+.perm-item { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 9px; background: #fff; cursor: pointer; transition: border-color .15s, background .15s, box-shadow .15s; }
 .perm-item input { position: absolute; opacity: 0; pointer-events: none; }
-.perm-item::before { content: ''; flex: 0 0 auto; width: 15px; height: 15px; margin-top: 1px; border: 1.5px solid #cfe3d6; border-radius: 5px; background: #fff; transition: background .15s, border-color .15s, box-shadow .15s; }
-.perm-item__body { display: grid; gap: 2px; min-width: 0; }
-.perm-item__body strong { color: #35513f; font-size: 12.5px; font-weight: 700; }
-.perm-item__body small { color: var(--faint); font-size: 11px; line-height: 1.45; }
+.perm-item::before { content: ''; flex: 0 0 auto; width: 14px; height: 14px; margin-top: 2px; border: 1.5px solid #cfe3d6; border-radius: 4px; background: #fff; transition: background .15s, border-color .15s, box-shadow .15s; }
+.perm-item__body { display: grid; gap: 1px; min-width: 0; }
+.perm-item__body strong { color: #35513f; font-size: 12px; font-weight: 700; line-height: 1.35; }
+.perm-item__body small { color: var(--faint); font-size: 10.5px; line-height: 1.4; }
 .perm-item:hover { border-color: #bfe3cd; }
 .perm-item--on { border-color: #7fce9f; background: #f2fbf5; box-shadow: inset 0 0 0 1px rgba(70,174,127,.16); }
 .perm-item--on::before { border-color: #46ae7f; background: #46ae7f; box-shadow: inset 0 0 0 3px #fff; }
