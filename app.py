@@ -1325,7 +1325,7 @@ def create_app(config=None):
         return [item for item in rows if item in ADMIN_PERMISSIONS]
 
     def current_admin():
-        return session.get('admin_user') or current_admin()
+        return session.get('admin_user') or app.config['ADMIN_USER']
 
     def current_role():
         return session.get('admin_role') or ('admin' if not session.get('admin_id') else 'sub')
