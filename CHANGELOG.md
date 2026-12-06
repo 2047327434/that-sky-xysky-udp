@@ -7,15 +7,6 @@ All notable changes to Skyline Admin Console are documented here. The format fol
 ### Added
 
 
-## [2.9.0] - 2026-12-06
-
-### Added
-
-
-### Notes
-
-- Official `createSession` hashes the token internally, so the bridge must pass the raw token; passing a pre-hashed value results in a double hash and HTTP 401 on login.
-
 ## [2.8.0] - 2026-12-06
 
 ### Added
