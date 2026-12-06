@@ -15,6 +15,8 @@ manifest = CANVAS / 'app/src/main/AndroidManifest.xml'
 strings_xml = CANVAS / 'app/src/main/res/values/strings.xml'
 launcher_activity_source = ROOT / 'tools/CanvasLauncherLoginActivity.java'
 launcher_activity_target = CANVAS / 'app/src/main/java/git/artdeell/skymodloader/LauncherLoginActivity.java'
+skyline_home_source = ROOT / 'tools/SkylineHomeActivity.java'
+skyline_home_target = CANVAS / 'app/src/main/java/git/artdeell/skymodloader/SkylineHomeActivity.java'
 canvas_gradle = CANVAS / 'app/build.gradle'
 
 text = build_config.read_text()
@@ -103,9 +105,15 @@ if needle not in manifest_text:
     needle = '''        <activity\n            android:name=".elfmod.ModManagerActivity"'''
 assert needle in manifest_text
 manifest_text = manifest_text.replace(needle, '''        <activity\n            android:name=".LauncherLoginActivity"\n            android:exported="false"\n            android:screenOrientation="portrait" />\n\n''' + needle, 1)
+
+manager_block = '''        <activity\n            android:name=".elfmod.ModManagerActivity"\n            android:exported="true"\n            android:label="@string/app_name"\n            android:screenOrientation="portrait"\n            android:resizeableActivity="true"\n            android:theme="@style/AppTheme">\n            <intent-filter>\n                <action android:name="android.intent.action.MAIN" />\n                <category android:name="android.intent.category.LAUNCHER" />\n            </intent-filter>\n        </activity>'''
+manager_replacement = '''        <activity\n            android:name=".SkylineHomeActivity"\n            android:exported="true"\n            android:label="@string/app_name"\n            android:screenOrientation="portrait"\n            android:theme="@style/AppTheme">\n            <intent-filter>\n                <action android:name="android.intent.action.MAIN" />\n                <category android:name="android.intent.category.LAUNCHER" />\n            </intent-filter>\n        </activity>\n\n        <activity\n            android:name=".elfmod.ModManagerActivity"\n            android:exported="false"\n            android:label="@string/app_name"\n            android:screenOrientation="portrait"\n            android:resizeableActivity="true"\n            android:theme="@style/AppTheme" />'''
+assert manager_block in manifest_text
+manifest_text = manifest_text.replace(manager_block, manager_replacement, 1)
 manifest.write_text(manifest_text)
 
 launcher_activity_target.write_text(launcher_activity_source.read_text())
+skyline_home_target.write_text(skyline_home_source.read_text())
 
 gradle_text = canvas_gradle.read_text()
 if "androidx.databinding:databinding-runtime" not in gradle_text:
