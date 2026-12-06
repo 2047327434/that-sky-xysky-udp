@@ -9,58 +9,90 @@
     <div>
       <p class="eyebrow">ADMIN ACCOUNTS</p>
       <h1>子账号管理</h1>
-      <p class="page-intro__description">子账号只能使用被分配的模块，权限在每次请求时从服务端校验，页面隐藏不构成防护。</p>
+      <p class="page-intro__description">子账号只能使用被分配的模块，权限在每次请求时由服务端校验，页面隐藏不构成防护。</p>
     </div>
   </section>
 
   {% if error %}<div class="flash flash--error" role="status">{{ error }}</div>{% endif %}
 
   <section class="panel">
-    <div class="panel__header"><div><p class="section-kicker">NEW ACCOUNT</p><h2>新建子账号</h2><p class="panel__subtitle">账号 3-32 位字母数字，密码至少 8 位。</p></div></div>
-    <form class="filter-grid" method="post" action="{{ url_for('admin_accounts') }}">
+    <div class="panel__header"><div><p class="section-kicker">NEW ACCOUNT</p><h2>新建子账号</h2><p class="panel__subtitle">账号 3-32 位字母数字，密码至少 8 位；总览对所有账号默认开放。</p></div></div>
+    <form method="post" action="{{ url_for('admin_accounts') }}" class="account-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <div class="field"><label for="acc-username">账号</label><input id="acc-username" name="username" maxlength="32" required autocomplete="off"></div>
-      <div class="field"><label for="acc-password">初始密码</label><input id="acc-password" name="password" type="password" minlength="8" maxlength="128" required autocomplete="new-password"></div>
-      <div class="field"><label for="acc-display">显示名</label><input id="acc-display" name="display_name" maxlength="32"></div>
-      <div class="field field--wide"><label>权限</label>
+      <div class="account-form__row">
+        <div class="field"><label for="acc-username">账号</label><input id="acc-username" name="username" maxlength="32" required autocomplete="off" placeholder="例如 ops_morning"></div>
+        <div class="field"><label for="acc-password">初始密码</label><input id="acc-password" name="password" type="password" minlength="8" maxlength="128" required autocomplete="new-password" placeholder="至少 8 位"></div>
+        <div class="field"><label for="acc-display">显示名</label><input id="acc-display" name="display_name" maxlength="32" placeholder="可选"></div>
+      </div>
+      <div class="perm-card" data-perm-scope>
+        <div class="perm-card__head">
+          <span class="perm-card__title">权限分配</span>
+          <span class="perm-card__count" data-perm-count>已选 0 项</span>
+          <span class="perm-card__quick">
+            <button class="button button--quiet button--compact" type="button" data-perm-all>全选</button>
+            <button class="button button--quiet button--compact" type="button" data-perm-none>清空</button>
+          </span>
+        </div>
         <div class="perm-grid">
           {% for key, label in permission_labels.items() %}
-          <label class="perm-item"><input type="checkbox" name="permissions" value="{{ key }}"> <span>{{ label }}</span></label>
+          <label class="perm-item">
+            <input type="checkbox" name="permissions" value="{{ key }}">
+            <span class="perm-item__body"><strong>{{ label }}</strong><small>{{ permission_hints.get(key, '') }}</small></span>
+          </label>
           {% endfor %}
         </div>
       </div>
-      <div class="filter-actions"><button class="button button--primary" type="submit">创建子账号</button></div>
+      <div class="account-form__actions"><button class="button button--primary" type="submit">创建子账号</button></div>
     </form>
   </section>
 
   <section class="panel">
-    <div class="panel__header"><div><p class="section-kicker">ACCOUNTS</p><h2>现有子账号</h2><p class="panel__subtitle">共 {{ accounts|length }} 个；修改权限后立即生效，禁用会中断该账号当前会话。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">ACCOUNTS</p><h2>现有子账号</h2><p class="panel__subtitle">共 {{ accounts|length }} 个；改权限立即生效，禁用会中断该账号当前会话。</p></div></div>
     {% for account in accounts %}
-    <article class="moderation-card">
+    <article class="moderation-card account-card">
       <div class="moderation-card__heading">
-        <div>
+        <div class="account-card__identity">
           <strong>{{ value(account.display_name, account.username) }}</strong>
-          <span>账号 {{ account.username }}{% if account.created_by %} · 创建人 {{ account.created_by }}{% endif %} · {% if account.enabled %}启用{% else %}已禁用{% endif %}{% if account.last_login_at %} · 最近登录 {{ account.last_login_at|date_time }}{% endif %}</span>
+          <span>账号 {{ account.username }}{% if account.created_by %} · 创建人 {{ account.created_by }}{% endif %}{% if account.last_login_at %} · 最近登录 {{ account.last_login_at|date_time }}{% endif %}</span>
+          <div class="perm-chips">
+            {% for key in account.perms %}<span class="perm-chip">{{ permission_labels.get(key, key) }}</span>{% else %}<span class="perm-chip perm-chip--empty">未分配权限</span>{% endfor %}
+          </div>
         </div>
         <span class="status {% if account.enabled %}status--positive{% else %}status--negative{% endif %}"><span class="status__dot" aria-hidden="true"></span>{% if account.enabled %}可用{% else %}禁用{% endif %}</span>
       </div>
-      <form class="perm-form" method="post" action="{{ url_for('admin_account_update', account_id=account.account_id) }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <div class="field"><label for="display-{{ account.account_id }}">显示名</label><input id="display-{{ account.account_id }}" name="display_name" value="{{ account.display_name }}" maxlength="32"></div>
-        <div class="field field--wide"><label>权限</label>
-          <div class="perm-grid">
-            {% for key, label in permission_labels.items() %}
-            <label class="perm-item"><input type="checkbox" name="permissions" value="{{ key }}" {% if key in account.perms %}checked{% endif %}> <span>{{ label }}</span></label>
-            {% endfor %}
+
+      <details class="account-edit">
+        <summary>编辑权限与状态</summary>
+        <form method="post" action="{{ url_for('admin_account_update', account_id=account.account_id) }}" class="account-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="account-form__row">
+            <div class="field"><label for="display-{{ account.account_id }}">显示名</label><input id="display-{{ account.account_id }}" name="display_name" value="{{ account.display_name }}" maxlength="32"></div>
+            <label class="account-switch"><input type="checkbox" name="enabled" value="1" {% if account.enabled %}checked{% endif %}> <span>启用该账号</span></label>
           </div>
-        </div>
-        <label class="confirm-line"><input type="checkbox" name="enabled" value="1" {% if account.enabled %}checked{% endif %}> <span>启用该账号</span></label>
-        <div class="filter-actions">
-          <button class="button button--outline" type="submit">保存修改</button>
-        </div>
-      </form>
-      <div class="inline-fields admin-account-actions">
-        <form method="post" action="{{ url_for('admin_account_password', account_id=account.account_id) }}">
+          <div class="perm-card" data-perm-scope>
+            <div class="perm-card__head">
+              <span class="perm-card__title">权限分配</span>
+              <span class="perm-card__count" data-perm-count>已选 0 项</span>
+              <span class="perm-card__quick">
+                <button class="button button--quiet button--compact" type="button" data-perm-all>全选</button>
+                <button class="button button--quiet button--compact" type="button" data-perm-none>清空</button>
+              </span>
+            </div>
+            <div class="perm-grid">
+              {% for key, label in permission_labels.items() %}
+              <label class="perm-item">
+                <input type="checkbox" name="permissions" value="{{ key }}" {% if key in account.perms %}checked{% endif %}>
+                <span class="perm-item__body"><strong>{{ label }}</strong><small>{{ permission_hints.get(key, '') }}</small></span>
+              </label>
+              {% endfor %}
+            </div>
+          </div>
+          <div class="account-form__actions"><button class="button button--outline" type="submit">保存修改</button></div>
+        </form>
+      </details>
+
+      <div class="account-card__actions">
+        <form class="account-password" method="post" action="{{ url_for('admin_account_password', account_id=account.account_id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <div class="field"><label for="pwd-{{ account.account_id }}">重置密码</label><input id="pwd-{{ account.account_id }}" name="password" type="password" minlength="8" maxlength="128" placeholder="至少 8 位" required></div>
           <button class="button button--quiet" type="submit">重置</button>

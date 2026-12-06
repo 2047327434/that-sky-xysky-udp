@@ -77,3 +77,27 @@
     applyWidths();
   }
 }());
+
+// 子账号权限选择：计数与全选/清空
+(function () {
+  var scopes = document.querySelectorAll('[data-perm-scope]');
+  Array.prototype.forEach.call(scopes, function (scope) {
+    var boxes = Array.prototype.slice.call(scope.querySelectorAll('input[type="checkbox"][name="permissions"]'));
+    var label = scope.querySelector('[data-perm-count]');
+    function paint(box) {
+      var item = box.closest ? box.closest('.perm-item') : null;
+      if (item) item.classList.toggle('perm-item--on', box.checked);
+    }
+    function sync() {
+      var checked = boxes.filter(function (box) { return box.checked; }).length;
+      if (label) label.textContent = '已选 ' + checked + ' 项';
+      boxes.forEach(paint);
+    }
+    boxes.forEach(function (box) { box.addEventListener('change', sync); });
+    var all = scope.querySelector('[data-perm-all]');
+    var none = scope.querySelector('[data-perm-none]');
+    if (all) all.addEventListener('click', function () { boxes.forEach(function (box) { box.checked = true; }); sync(); });
+    if (none) none.addEventListener('click', function () { boxes.forEach(function (box) { box.checked = false; }); sync(); });
+    sync();
+  });
+}());

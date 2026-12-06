@@ -140,6 +140,20 @@ ADMIN_PERMISSIONS = {
 }
 
 # 路径前缀 → 权限模块；未命中且属于 /admin/ 的请求一律拒绝（fail closed）
+ADMIN_PERMISSION_HINTS = {
+    'dashboard': '在线人数、趋势与告警概览',
+    'players': '玩家资料、货币、物品、Buff 与会话',
+    'tasks': '每日任务、季节排期、活动与季节投票',
+    'social': '内容审核、举报、消息审核、行为审核',
+    'messages': '单人消息、全服邮件、MOTD',
+    'notify': 'WebSocket 通知与全服广播',
+    'plugins': '插件状态与官方操作面板',
+    'monitor': '服务状态、资源占用与重启',
+    'logs': '账号服务与代理日志',
+    'nodes': 'QWD 节点与房间',
+    'trends': '玩家与货币趋势报表',
+}
+
 PERMISSION_PREFIXES = (
     ('/admin/admins', 'admins'),
     ('/admin/ban-requests', 'dashboard'),
@@ -3640,7 +3654,7 @@ def create_app(config=None):
                     app.logger.warning('创建子账号失败: %s', exc)
                     error = '创建失败，请查看服务日志'
         return render_template('admin_accounts.html', accounts=admin_account_rows(), error=error,
-                               permission_labels=ADMIN_PERMISSIONS)
+                               permission_labels=ADMIN_PERMISSIONS, permission_hints=ADMIN_PERMISSION_HINTS)
 
     @app.post('/admin/admins/<int:account_id>/update')
     @login_required

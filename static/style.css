@@ -965,3 +965,44 @@ td.overview-mono { overflow: hidden; color: #5f7568; font-family: ui-monospace, 
 @media (max-width: 760px) {
   .perm-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
 }
+
+/* 子账号权限选择器 */
+.account-form { display: grid; gap: 12px; }
+.account-form__row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; }
+.account-form__actions { display: flex; justify-content: flex-end; gap: 8px; }
+.perm-card { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft); }
+.perm-card__head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.perm-card__title { color: #33513f; font-size: 13px; font-weight: 800; }
+.perm-card__count { color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.perm-card__quick { display: flex; gap: 6px; margin-left: auto; }
+.perm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+.perm-item { position: relative; display: flex; align-items: flex-start; gap: 9px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; background: #fff; cursor: pointer; transition: border-color .15s, background .15s, box-shadow .15s; }
+.perm-item input { position: absolute; opacity: 0; pointer-events: none; }
+.perm-item::before { content: ''; flex: 0 0 auto; width: 15px; height: 15px; margin-top: 1px; border: 1.5px solid #cfe3d6; border-radius: 5px; background: #fff; transition: background .15s, border-color .15s, box-shadow .15s; }
+.perm-item__body { display: grid; gap: 2px; min-width: 0; }
+.perm-item__body strong { color: #35513f; font-size: 12.5px; font-weight: 700; }
+.perm-item__body small { color: var(--faint); font-size: 11px; line-height: 1.45; }
+.perm-item:hover { border-color: #bfe3cd; }
+.perm-item--on { border-color: #7fce9f; background: #f2fbf5; box-shadow: inset 0 0 0 1px rgba(70,174,127,.16); }
+.perm-item--on::before { border-color: #46ae7f; background: #46ae7f; box-shadow: inset 0 0 0 3px #fff; }
+.perm-item input:focus-visible + .perm-item__body { outline: 2px solid #8fd3ab; outline-offset: 3px; border-radius: 6px; }
+.button--compact { min-height: 28px; padding: 4px 9px; font-size: 11px; }
+.account-card__identity { display: grid; gap: 4px; min-width: 0; }
+.perm-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
+.perm-chip { padding: 2px 8px; border-radius: 999px; background: var(--green-soft); color: var(--green-dark); font-size: 11px; font-weight: 600; }
+.perm-chip--empty { background: #f4f6f4; color: var(--faint); }
+.account-edit { margin-top: 9px; border-top: 1px dashed var(--line); padding-top: 8px; }
+.account-edit summary { color: var(--green-dark); cursor: pointer; font-size: 12px; font-weight: 700; list-style: none; }
+.account-edit summary::-webkit-details-marker { display: none; }
+.account-edit summary::after { content: '展开'; margin-left: 6px; color: var(--faint); font-size: 11px; font-weight: 500; }
+.account-edit[open] summary::after { content: '收起'; }
+.account-edit .account-form { margin-top: 10px; }
+.account-switch { display: inline-flex; align-items: center; gap: 6px; color: #3f5b4d; font-size: 12px; }
+.account-card__actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 14px; margin-top: 10px; }
+.account-password { display: flex; align-items: end; gap: 8px; }
+@media (max-width: 760px) {
+  .perm-grid { grid-template-columns: minmax(0,1fr); }
+  .account-form__row { grid-template-columns: minmax(0,1fr); }
+  .account-password { width: 100%; }
+  .account-card__actions { flex-direction: column; align-items: stretch; }
+}
