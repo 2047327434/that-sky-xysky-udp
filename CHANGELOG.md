@@ -9,7 +9,12 @@ All notable changes to Skyline Admin Console are documented here. The format fol
 - `data/server/*.example.json`：插件与后台依赖的运行时配置模板（桥接密钥、烛火倍率、行为阈值、签到状态、活动代币、公告、维护模式）。
 - `scripts/init_data_dir.py`：按模板补齐 `/opt/xysky/data`，仅创建缺失文件，首次生成桥接密钥，支持 dry-run。
 - `docs/data-zh.md`：数据目录说明、禁用清单与初始化步骤。
-- `.gitignore` 排除 `data/**`，仅保留说明与示例。
+- `.gitignore` 排除 `data/*` 与 `data/server/*`，仅保留说明与示例。
+
+### Changed
+
+- README 重构：更新到 2.10.1 状态，插件表补齐 12 个插件，删除启动器与旧发布说明引用，部署步骤改为链接详情文档。
+- Android 客户端接入与新手大礼包说明移出 README，归档到 `docs/android-client-zh.md` 与 `docs/new-player-bundle-zh.md`。
 
 ## [2.10.0] - 2026-12-06
 
