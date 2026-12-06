@@ -870,3 +870,17 @@ td.overview-mono { overflow: hidden; color: #5f7568; font-family: ui-monospace, 
 .moderation-card .flag-box__summary { padding: 10px 12px; }
 .moderation-card .flag-box__body { padding: 11px 12px 13px; }
 .moderation-card .flag-box + .flag-box { margin-top: 8px; }
+
+/* 监控：网络流量表按内容分配列宽，速率右对齐 */
+.monitor-table--network { table-layout: auto; }
+.monitor-table--network th:nth-child(1),
+.monitor-table--network td:nth-child(1) { width: 44%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.monitor-table--network th:nth-child(2),
+.monitor-table--network td:nth-child(2),
+.monitor-table--network th:nth-child(3),
+.monitor-table--network td:nth-child(3) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+  .monitor-table--network { min-width: 0; }
+  .monitor-table--network th:nth-child(1),
+  .monitor-table--network td:nth-child(1) { width: 40%; }
+}

@@ -15,6 +15,7 @@ All notable changes to Skyline Admin Console are documented here. The format fol
 
 - README 重构：更新到 2.10.1 状态，插件表补齐 12 个插件，删除启动器与旧发布说明引用，部署步骤改为链接详情文档。
 - Android 客户端接入与新手大礼包说明移出 README，归档到 `docs/android-client-zh.md` 与 `docs/new-player-bundle-zh.md`。
+- 监控页网络流量表按内容分配列宽，速率右对齐；新增 `human_rate` 过滤器修复「不可用/s」文案。
 
 ## [2.10.0] - 2026-12-06
 

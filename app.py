@@ -1314,6 +1314,11 @@ def create_app(config=None):
             index += 1
         return f'{value:.1f} {units[index]}'
 
+    @app.template_filter('human_rate')
+    def human_rate(value):
+        text = human_bytes(value)
+        return text if text == '不可用' else f'{text}/s'
+
     @app.template_filter('duration')
     def duration(value):
         try:

@@ -75,10 +75,10 @@
     <section class="panel monitor-panel" aria-labelledby="monitor-network-title">
       <div class="panel__header"><div><p class="section-kicker">NETWORK</p><h2 id="monitor-network-title">网络流量</h2><p class="panel__subtitle">网卡累计计数差值计算的实时速率</p></div></div>
       <dl class="monitor-summary">
-        <div><dt>总接收</dt><dd id="monitor-rx-rate">{{ monitor_snapshot.network.rx_bytes_per_second|human_bytes }}/s</dd></div>
-        <div><dt>总发送</dt><dd id="monitor-tx-rate">{{ monitor_snapshot.network.tx_bytes_per_second|human_bytes }}/s</dd></div>
+        <div><dt>总接收</dt><dd id="monitor-rx-rate">{{ monitor_snapshot.network.rx_bytes_per_second|human_rate }}</dd></div>
+        <div><dt>总发送</dt><dd id="monitor-tx-rate">{{ monitor_snapshot.network.tx_bytes_per_second|human_rate }}</dd></div>
       </dl>
-      <div class="monitor-table-wrap"><table class="monitor-table"><thead><tr><th scope="col">网卡</th><th scope="col">接收</th><th scope="col">发送</th></tr></thead><tbody id="monitor-interfaces">{% for item in monitor_snapshot.network.interfaces|default([]) %}<tr><td>{{ item.name }}</td><td>{{ item.rx_bytes_per_second|human_bytes }}/s</td><td>{{ item.tx_bytes_per_second|human_bytes }}/s</td></tr>{% else %}<tr><td colspan="3" class="monitor-empty">暂无网络数据</td></tr>{% endfor %}</tbody></table></div>
+      <div class="monitor-table-wrap"><table class="monitor-table monitor-table--network"><thead><tr><th scope="col">网卡</th><th scope="col">接收</th><th scope="col">发送</th></tr></thead><tbody id="monitor-interfaces">{% for item in monitor_snapshot.network.interfaces|default([]) %}<tr><td>{{ item.name }}</td><td>{{ item.rx_bytes_per_second|human_rate }}</td><td>{{ item.tx_bytes_per_second|human_rate }}</td></tr>{% else %}<tr><td colspan="3" class="monitor-empty">暂无网络数据</td></tr>{% endfor %}</tbody></table></div>
     </section>
 
     <section class="panel monitor-panel" aria-labelledby="monitor-ports-title">
