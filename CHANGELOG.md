@@ -2,6 +2,12 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
+## [2.13.1] - 2026-12-06
+
+### Fixed
+
+- 修复消息审核、行为审核、举报处理等页面 500：`current_admin()` 误写成自调用导致 RecursionError，现回退到配置中的主管理员用户名。
+
 ## [2.13.0] - 2026-12-06
 
 ### Changed
