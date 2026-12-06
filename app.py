@@ -1358,11 +1358,37 @@ def create_app(config=None):
         connection.row_factory = sqlite3.Row
         return connection
 
+    def close_moderation_case(case_id, actor, resolution, note, ban_until=None):
+        connection = moderation_connection(write=True)
+        if connection is None:
+            return False
+        with closing(connection) as writer, writer:
+            cursor = writer.execute(
+                "UPDATE moderation_cases SET status='resolved',resolved_by=?,resolved_at=?,resolution=?,note=?,ban_until=? "
+                "WHERE case_id=? AND status IN ('pending','claimed')",
+                (actor, int(time.time()), resolution, note, ban_until, case_id))
+        return bool(cursor.rowcount)
+
+    def reopen_moderation_case(case_id, note):
+        connection = moderation_connection(write=True)
+        if connection is None:
+            return False
+        with closing(connection) as writer, writer:
+            cursor = writer.execute(
+                "UPDATE moderation_cases SET status='pending',claimed_by=NULL,claimed_at=NULL,claim_expires_at=NULL,"
+                "resolved_by=NULL,resolved_at=NULL,resolution=NULL,ban_until=NULL,note=? WHERE case_id=?",
+                (note, case_id))
+        return bool(cursor.rowcount)
+
     def submit_ban_request(target_user, reason, hours, source='user', source_ref=None):
         connection = ban_requests_connection(write=True)
         if connection is None:
             raise RuntimeError('申请库不可用')
         with closing(connection) as writer, writer:
+            pending = writer.execute(
+                "SELECT request_id FROM ban_requests WHERE target_user=? AND status='pending'", (target_user,)).fetchone()
+            if pending is not None:
+                raise RuntimeError(f'该玩家已有待审批的封禁申请（#{pending[0]}）')
             cursor = writer.execute(
                 'INSERT INTO ban_requests(requester,target_user,reason,hours,source,source_ref,status,created_at) '
                 "VALUES (?,?,?,?,?,?,'pending',?)",
@@ -3761,13 +3787,7 @@ def create_app(config=None):
             except (sqlite3.Error, ValueError):
                 app.logger.warning('封禁审批后更新举报状态失败 request=%s', request_id)
         if row['source'] == 'chat' and row['source_ref']:
-            case_connection = moderation_connection(write=True)
-            if case_connection is not None:
-                with closing(case_connection) as writer, writer:
-                    writer.execute(
-                        "UPDATE moderation_cases SET status='resolved',resolved_by=?,resolved_at=?,resolution='ban',ban_until=?,note=? "
-                        'WHERE case_id=?',
-                        (current_admin(), int(time.time()), expires_at, note or row['reason'], int(row['source_ref'])))
+            close_moderation_case(int(row['source_ref']), current_admin(), 'ban', note or row['reason'], expires_at)
         writer = ban_requests_connection(write=True)
         with closing(writer) as writer_conn, writer_conn:
             writer_conn.execute(
@@ -3785,6 +3805,13 @@ def create_app(config=None):
         if current_role() != 'admin':
             abort(403)
         note = request.form.get('note', '').strip()[:200]
+        reader = ban_requests_connection()
+        row = None
+        if reader is not None:
+            with closing(reader):
+                row = reader.execute('SELECT * FROM ban_requests WHERE request_id=?', (request_id,)).fetchone()
+        if row is None:
+            abort(404)
         connection = ban_requests_connection(write=True)
         if connection is None:
             abort(404)
@@ -3793,8 +3820,11 @@ def create_app(config=None):
                 "UPDATE ban_requests SET status='rejected',decided_by=?,decided_at=?,decision_note=? WHERE request_id=? AND status='pending'",
                 (current_admin(), int(time.time()), note, request_id))
         if cursor.rowcount:
-            insert_admin_audit(None, None, current_admin(), 'ban_request', '驳回封禁申请', {'request_id': request_id, 'note': note})
-            flash('已驳回封禁申请。', 'info')
+            if row['source'] == 'chat' and row['source_ref']:
+                reopen_moderation_case(int(row['source_ref']), f'封禁申请被驳回：{note or "主管理员未说明原因"}')
+            insert_admin_audit(None, row['target_user'], current_admin(), 'ban_request', '驳回封禁申请',
+                               {'request_id': request_id, 'note': note, 'reopened_case': row['source_ref']})
+            flash('已驳回封禁申请，来源案件已重新打开。' if row['source'] == 'chat' else '已驳回封禁申请。', 'info')
         else:
             flash('该申请已处理。', 'error')
         return redirect(url_for('ban_requests_page'))
@@ -5173,11 +5203,14 @@ def create_app(config=None):
             abort(403)
         if current_role() != 'admin':
             try:
-                submit_ban_request(case['player_id'], reason, None if permanent else hours, source='chat', source_ref=case_id)
+                request_id = submit_ban_request(case['player_id'], reason, None if permanent else hours,
+                                                source='chat', source_ref=case_id)
             except RuntimeError as error:
                 flash(f'提交封禁申请失败：{error}', 'error')
                 return redirect(url_for('chat_moderation_detail', case_id=case_id))
-            flash('已提交封禁申请，等待主管理员确认后才会生效。', 'info')
+            close_moderation_case(case_id, current_admin(), 'ban_requested',
+                                  f'已提交封禁申请 #{request_id}，等待主管理员确认')
+            flash('已提交封禁申请，案件已结案；主管理员批准后才会下发登录限制。', 'info')
             return redirect(url_for('chat_moderation_detail', case_id=case_id))
         expires_at = 253402300799 if permanent else now + hours * 3600
         try:
@@ -5188,14 +5221,7 @@ def create_app(config=None):
             app.logger.warning('消息审核封禁失败 player=%s error=%s', case['player_id'], error)
             flash(f'封禁失败：{error}', 'error')
             return redirect(url_for('chat_moderation_detail', case_id=case_id))
-        writer = moderation_connection(write=True)
-        if writer is not None:
-            with closing(writer) as writer_conn, writer_conn:
-                writer_conn.execute(
-                    "UPDATE moderation_cases SET status='resolved',resolved_by=?,resolved_at=?,resolution='ban',ban_until=?,note=? "
-                    "WHERE case_id=? AND status='claimed' AND claimed_by=?",
-                    (current_admin(), now, expires_at, reason, case_id, current_admin()),
-                )
+        close_moderation_case(case_id, current_admin(), 'ban', reason, expires_at)
         audit_moderation(case['player_id'], 'chat_moderation_ban', '消息审核封禁玩家',
                          {'case_id': case_id, 'hours': hours, 'permanent': permanent, 'expires_at': expires_at, 'reason': reason})
         duration_text = '永久' if permanent else f'{hours} 小时'

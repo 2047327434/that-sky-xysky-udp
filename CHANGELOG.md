@@ -2,6 +2,14 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
+## [Unreleased]
+
+### Changed
+
+- 消息审核：主管理员直接封禁、子账号提交封禁申请都会立即结案（子账号案件记为 `ban_requested`），领取到期后不再重复出现在队列。
+- 同一玩家只允许一条待审批封禁申请，重复提交会被拒绝并提示已有申请编号。
+- 封禁申请被驳回时，来源案件自动重新打开并清空领取状态，便于重新处理。
+
 ## [2.13.1] - 2026-12-06
 
 ### Fixed
