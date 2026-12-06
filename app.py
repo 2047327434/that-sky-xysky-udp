@@ -3184,10 +3184,10 @@ def create_app(config=None):
             field('userId', '玩家', 'player'), field('limit', '条数', 'number', '50'), field('offset', '偏移', 'number', '0')]},
         'message-send': {'label': '发送站内消息', 'fields': [
             field('toUserId', '收件玩家', 'player'), field('requestId', '请求 ID（唯一）'), field('subject', '标题'), field('body', '正文', 'textarea'),
-            field('messageType', '消息类型', 'text', 'update'), field('expiresAt', '过期时间（秒时间戳）', 'number', '')]},
+            field('messageType', '消息类型', 'text', 'update'), field('expiresDays', '有效期（天）', 'number', '30')]},
         'message-update': {'label': '更新站内消息', 'fields': [
             field('messageId', '消息 ID'), field('subject', '标题'), field('body', '正文', 'textarea'),
-            field('messageType', '消息类型', 'text', 'update'), field('expiresAt', '过期时间（秒时间戳）', 'number', '')]},
+            field('messageType', '消息类型', 'text', 'update'), field('expiresDays', '有效期（天）', 'number', '30')]},
         'message-delete': {'label': '删除站内消息', 'fields': [field('messageId', '消息 ID')]},
         'ws-send': {'label': 'WebSocket 通知 / 广播', 'fields': [
             field('userId', '目标玩家 ID（留空则广播）'), field('excludeUserId', '排除玩家 ID'),
@@ -3270,7 +3270,7 @@ def create_app(config=None):
         'event-reload': {'label': '重新加载活动配置', 'fields': []},
         'message-broadcast': {'label': '全服站内消息', 'fields': [
             field('requestId', '请求 ID（唯一）'), field('subject', '标题'), field('body', '正文', 'textarea'),
-            field('expiresAt', '过期时间（秒时间戳）', 'number', '')]},
+            field('expiresDays', '有效期（天）', 'number', '30')]},
         'messages-status': {'label': '消息已读与领取状态', 'fields': [
             field('userId', '玩家', 'player'), field('limit', '条数', 'number', '50')]},
         'ws-broadcast': {'label': '全服 WebSocket 广播', 'fields': [
@@ -3304,6 +3304,11 @@ def create_app(config=None):
                 payload[item['name']] = [part.strip() for part in raw.replace('，', ',').split(',') if part.strip()]
             else:
                 payload[item['name']] = raw
+        if 'expiresDays' in payload:
+            days = payload.pop('expiresDays')
+            if not isinstance(days, int) or not 1 <= days <= 365:
+                raise ValueError('有效期需为 1 到 365 天')
+            payload['expiresAt'] = int(time.time()) + days * 86400
         return payload
 
     @app.route('/admin/official', methods=['GET'])
