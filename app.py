@@ -884,7 +884,8 @@ def insert_admin_audit(connection, user_id, actor, action, summary, details=None
     with closing(sqlite3.connect(database, timeout=3)) as writer, writer:
         writer.execute(
             'INSERT INTO admin_audit_events(user_id,actor,action,summary,details_json,created_at) VALUES (?,?,?,?,?,?)',
-            (user_id, actor, action, summary, json.dumps(details or {}, ensure_ascii=False, separators=(',', ':'), allow_nan=False), int(time.time())),
+            (user_id or '', actor, action, summary,
+             json.dumps(details or {}, ensure_ascii=False, separators=(',', ':'), allow_nan=False), int(time.time())),
         )
 
 
@@ -1618,8 +1619,8 @@ def create_app(config=None):
 
     @app.errorhandler(sqlite3.Error)
     def database_error(error):
-        app.logger.error('读取玩家数据失败: %s', type(error).__name__)
-        return '玩家数据库暂时不可用，请稍后重试。', 503
+        app.logger.error('数据库操作失败: %s path=%s detail=%s', type(error).__name__, request.path, error)
+        return '数据库暂时不可用，请稍后重试。', 503
 
     def login_required(view):
         @functools.wraps(view)

@@ -7,6 +7,7 @@ All notable changes to Skyline Admin Console are documented here. The format fol
 ### Fixed
 
 - 修复消息审核、行为审核、举报处理等页面 500：`current_admin()` 误写成自调用导致 RecursionError，现回退到配置中的主管理员用户名。
+- 修复审计写入空 `user_id` 触发 NOT NULL 约束、导致子账号创建、封禁审批、季节投票排期返回「数据库不可用」的问题。
 
 ## [2.13.0] - 2026-12-06
 
