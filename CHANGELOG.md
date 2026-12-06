@@ -2,6 +2,15 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
+## [2.12.0] - 2026-12-06
+
+### Added
+
+- 子账号管理：主管理员可创建子账号并分配模块权限，支持禁用、重置密码、删除。
+- 服务端权限强制校验：按路径映射模块，未映射的 `/admin` 请求一律 403；子账号权限每请求从库重新读取，改权限立即生效，禁用即失效。
+- 子账号数据表 `admin_accounts`（role/permissions/enabled/审计字段），密码使用 scrypt 哈希。
+- `docs/admin-accounts-zh.md` 说明权限模型与验证方式。
+
 ## [Unreleased]
 
 ### Added

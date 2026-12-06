@@ -125,6 +125,80 @@ MONITOR_PORTS = (
     ('历史 UDP 入口', 9312, 'udp'),
     ('未启用 HTTPS 配置端口', 25566, 'tcp'),
 )
+ADMIN_PERMISSIONS = {
+    'dashboard': '总览',
+    'players': '玩家中心',
+    'tasks': '任务与活动',
+    'social': '社交与审核',
+    'messages': '消息中心',
+    'notify': '实时通知',
+    'plugins': '官方插件',
+    'monitor': '服务监控',
+    'nodes': '节点管理',
+    'trends': '趋势报表',
+    'logs': '服务日志',
+}
+
+# 路径前缀 → 权限模块；未命中且属于 /admin/ 的请求一律拒绝（fail closed）
+PERMISSION_PREFIXES = (
+    ('/admin/admins', 'admins'),
+    ('/admin/api/overview', 'dashboard'),
+    ('/admin/api/monitor', 'monitor'),
+    ('/admin/api/nodes', 'nodes'),
+    ('/admin/api/trends', 'trends'),
+    ('/admin/players', 'players'),
+    ('/admin/users', 'players'),
+    ('/admin/user/', 'players'),
+    ('/admin/economy', 'players'),
+    ('/admin/items', 'players'),
+    ('/admin/wax-yield', 'players'),
+    ('/admin/tasks', 'tasks'),
+    ('/admin/seasons', 'tasks'),
+    ('/admin/season-vote', 'tasks'),
+    ('/admin/social', 'social'),
+    ('/admin/reports', 'social'),
+    ('/admin/chat-messages', 'social'),
+    ('/admin/chat-moderation', 'social'),
+    ('/admin/behavior', 'social'),
+    ('/admin/messages', 'messages'),
+    ('/admin/mail', 'messages'),
+    ('/admin/motd', 'messages'),
+    ('/admin/magic', 'messages'),
+    ('/admin/notify', 'notify'),
+    ('/admin/plugins', 'plugins'),
+    ('/admin/official', 'plugins'),
+    ('/admin/ops/', 'plugins'),
+    ('/admin/monitor', 'monitor'),
+    ('/admin/logs', 'logs'),
+    ('/admin/nodes', 'nodes'),
+    ('/admin/trends', 'trends'),
+    ('/admin/service/', 'monitor'),
+    ('/admin/maintenance', 'dashboard'),
+    ('/admin/', 'dashboard'),
+)
+
+PUBLIC_PATHS = {'/', '/vote', '/admin/login', '/admin/logout'}
+
+NAV_ENDPOINT_MODULES = {
+    'dashboard': 'dashboard',
+    'players_list': 'players', 'players_profile_entry': 'players', 'player_height': 'players',
+    'players_online': 'players', 'economy': 'players', 'player_items': 'players', 'player_buffs': 'players',
+    'user_detail': 'players', 'player_profile': 'players',
+    'tasks_daily': 'tasks', 'tasks_progress': 'tasks', 'seasons': 'tasks', 'tasks_events': 'tasks',
+    'tasks_preview': 'tasks', 'season_vote_admin': 'tasks', 'tasks_static': 'tasks',
+    'social': 'social', 'reports': 'social', 'chat_messages': 'social', 'chat_moderation': 'social',
+    'behavior_review': 'social', 'social_infractions': 'social', 'social_friends': 'social',
+    'chat_moderation_detail': 'social', 'behavior_review_detail': 'social',
+    'messages_single': 'messages', 'messages_broadcast': 'messages', 'messages_status': 'messages',
+    'motd': 'messages', 'mail': 'messages', 'magic_mail': 'messages', 'broadcast_mail': 'messages',
+    'notify_single': 'notify', 'notify_broadcast': 'notify',
+    'plugins_page': 'plugins', 'official_operations': 'plugins',
+    'monitor_page': 'monitor', 'monitor_data': 'monitor', 'logs': 'logs',
+    'nodes_page': 'nodes', 'nodes_data': 'nodes', 'nodes_merge': 'nodes',
+    'trends_page': 'trends', 'trends_data': 'trends',
+    'admin_accounts': 'admins',
+}
+
 SEASON_NAMES = {
     'season_01': '感恩季（春季）', 'season_02': '感恩季',
     'season_03': '追光季', 'season_04': '归属季', 'season_05': '音韵季',
@@ -645,6 +719,24 @@ def ensure_admin_insights_schema(database):
         writer.execute('CREATE INDEX IF NOT EXISTS idx_report_decisions_decision ON report_decisions(decision)')
 
 
+def ensure_admin_accounts_schema(database):
+    path = Path(database).resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path, timeout=10)) as writer, writer:
+        writer.execute("""CREATE TABLE IF NOT EXISTS admin_accounts (
+            account_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            display_name TEXT NOT NULL DEFAULT '',
+            role TEXT NOT NULL DEFAULT 'sub',
+            permissions TEXT NOT NULL DEFAULT '[]',
+            enabled INTEGER NOT NULL DEFAULT 1,
+            created_at INTEGER NOT NULL,
+            created_by TEXT NOT NULL DEFAULT '',
+            last_login_at INTEGER
+        )""")
+
+
 def ensure_season_vote_schema(database):
     path = Path(database).resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1044,6 +1136,7 @@ def create_app(config=None):
         ensure_new_player_bundle_schema(app.config['DATABASE'])
         ensure_chat_messages_schema(app.config['DATABASE'])
     ensure_admin_insights_schema(app.config['ADMIN_STATE_DB'])
+    ensure_admin_accounts_schema(app.config['ADMIN_STATE_DB'])
     ensure_season_vote_schema(app.config['SEASON_VOTE_DB'])
     ensure_trend_schema(app.config['TREND_DATABASE'])
     try:
@@ -1174,9 +1267,51 @@ def create_app(config=None):
             summary['level'] = next((level for level, limit in BEHAVIOR_LEVEL_THRESHOLDS if total >= limit), 'none')
         return summaries
 
+    def admin_accounts_connection(write=False):
+        path = Path(app.config['ADMIN_STATE_DB']).resolve()
+        if write:
+            connection = sqlite3.connect(path, timeout=5)
+        else:
+            uri = quote(str(path), safe='/')
+            connection = sqlite3.connect(f'file:{uri}?mode=ro', uri=True, timeout=3)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    def admin_permissions(value):
+        try:
+            rows = json.loads(value or '[]')
+        except (TypeError, ValueError):
+            return []
+        if not isinstance(rows, list):
+            return []
+        return [item for item in rows if item in ADMIN_PERMISSIONS]
+
+    def current_admin():
+        return session.get('admin_user') or current_admin()
+
+    def current_role():
+        return session.get('admin_role') or ('admin' if not session.get('admin_id') else 'sub')
+
+    def current_permissions():
+        if current_role() == 'admin':
+            return set(ADMIN_PERMISSIONS)
+        # 总览对所有已登录账号开放，避免子账号登录后直接 403
+        return set(session.get('admin_perms') or []) | {'dashboard'}
+
+    def can(module):
+        return module in current_permissions()
+
+    def required_permission(path):
+        for prefix, module in PERMISSION_PREFIXES:
+            if path == prefix or path.startswith(prefix if prefix.endswith('/') else prefix + '/') or path == prefix.rstrip('/'):
+                return module
+        if path.startswith('/admin'):
+            return None
+        return 'dashboard'
+
     def audit_moderation(player_id, action, summary, details=None):
         try:
-            insert_admin_audit(None, player_id, app.config['ADMIN_USER'], action, summary, details)
+            insert_admin_audit(None, player_id, current_admin(), action, summary, details)
         except sqlite3.Error as error:
             app.logger.warning('消息审核审计写入失败 player=%s action=%s error=%s', player_id, action, error)
 
@@ -1292,6 +1427,59 @@ def create_app(config=None):
         return {'csrf_token': csrf_token, 'ops_forms': OFFICIAL_FORMS, 'ops_choices': choices}
 
     @app.before_request
+    def refresh_account_session():
+        if not session.get('authenticated'):
+            return None
+        account_id = session.get('admin_id')
+        if not account_id:
+            return None
+        connection = admin_accounts_connection()
+        row = None
+        if connection is not None:
+            with closing(connection):
+                row = connection.execute(
+                    'SELECT account_id, username, role, permissions, enabled FROM admin_accounts WHERE account_id=?',
+                    (account_id,)).fetchone()
+        if row is None or not row['enabled']:
+            session.clear()
+            return redirect(url_for('login'))
+        session['admin_user'] = row['username']
+        session['admin_role'] = row['role']
+        session['admin_perms'] = admin_permissions(row['permissions'])
+        return None
+
+    @app.before_request
+    def enforce_permissions():
+        path = request.path
+        if path.startswith('/static/') or path in PUBLIC_PATHS:
+            return None
+        if not session.get('authenticated'):
+            return None
+        required = required_permission(path)
+        if required == 'admins':
+            if current_role() != 'admin':
+                abort(403)
+            return None
+        if required is None:
+            abort(403)
+        if required not in current_permissions():
+            abort(403)
+        return None
+
+    @app.context_processor
+    def inject_permissions():
+        allowed = current_permissions() if session.get('authenticated') else set()
+        endpoints = {endpoint for endpoint, module in NAV_ENDPOINT_MODULES.items() if module in allowed}
+        return {'allowed_modules': allowed, 'allowed_endpoints': endpoints,
+                'is_super_admin': current_role() == 'admin'}
+
+    @app.errorhandler(403)
+    def forbidden(error):
+        if not session.get('authenticated'):
+            return redirect(url_for('login'))
+        return render_template('forbidden.html', module_path=request.path), 403
+
+    @app.before_request
     def protect_post():
         if request.method == 'POST' and request.path != '/vote':
             expected = session.get('csrf_token', '')
@@ -1392,14 +1580,42 @@ def create_app(config=None):
                 if len(history) >= 5:
                     abort(429)
                 history.append(now)
-            username = request.form.get('username', '').strip()
+            username = request.form.get('username', '').strip()[:64]
             password = request.form.get('password', '')
-            valid_password = check_password_hash(app.config['PASSWORD_HASH'], password)
-            if hmac.compare_digest(username.encode('utf-8'), app.config['ADMIN_USER'].encode('utf-8')) and valid_password:
+            account = None
+            connection = admin_accounts_connection()
+            if connection is not None:
+                with closing(connection):
+                    account = connection.execute(
+                        'SELECT account_id, username, password_hash, role, permissions, enabled FROM admin_accounts WHERE username=?',
+                        (username,)).fetchone()
+            if account is not None:
+                if account['enabled'] and check_password_hash(account['password_hash'], password):
+                    with attempts_lock:
+                        attempts.pop(address, None)
+                    session.clear()
+                    session['authenticated'] = True
+                    session['admin_id'] = account['account_id']
+                    session['admin_user'] = account['username']
+                    session['admin_role'] = account['role']
+                    session['admin_perms'] = admin_permissions(account['permissions'])
+                    session.permanent = True
+                    writer = admin_accounts_connection(write=True)
+                    if writer is not None:
+                        with closing(writer) as writer_conn, writer_conn:
+                            writer_conn.execute('UPDATE admin_accounts SET last_login_at=? WHERE account_id=?',
+                                                (int(time.time()), account['account_id']))
+                    return redirect(url_for('dashboard'))
+            elif (hmac.compare_digest(username.encode('utf-8'), app.config['ADMIN_USER'].encode('utf-8'))
+                  and check_password_hash(app.config['PASSWORD_HASH'], password)):
                 with attempts_lock:
                     attempts.pop(address, None)
                 session.clear()
                 session['authenticated'] = True
+                session['admin_id'] = 0
+                session['admin_user'] = app.config['ADMIN_USER']
+                session['admin_role'] = 'admin'
+                session['admin_perms'] = list(ADMIN_PERMISSIONS)
                 session.permanent = True
                 return redirect(url_for('dashboard'))
             flash('用户名或密码错误。', 'error')
@@ -1912,7 +2128,7 @@ def create_app(config=None):
                 'level': level if kind == 'collectible' else None,
                 'permanentLevel': permanent_level if kind == 'collectible' else None,
             })
-            insert_admin_audit(None, user_id, app.config['ADMIN_USER'], 'progress', '修改玩家进度',
+            insert_admin_audit(None, user_id, current_admin(), 'progress', '修改玩家进度',
                                {'kind': kind, 'progress_id': progress_id, 'action': action,
                                 'level': level if kind == 'collectible' else None,
                                 'permanent_level': permanent_level if kind == 'collectible' else None})
@@ -2032,7 +2248,7 @@ def create_app(config=None):
             writer.execute('BEGIN IMMEDIATE')
             changed = writer.execute('DELETE FROM sessions WHERE user_id=? AND session_id=?', (user_id, session_id)).rowcount
             if changed:
-                insert_admin_audit(writer, user_id, app.config['ADMIN_USER'], 'session_revoke', '失效玩家会话')
+                insert_admin_audit(writer, user_id, current_admin(), 'session_revoke', '失效玩家会话')
         if not changed:
             abort(404)
         app.logger.info('管理员失效玩家会话 user_id=%s', user_id)
@@ -2046,7 +2262,7 @@ def create_app(config=None):
             abort(404)
         try:
             official_call('session-revoke-all', {'userId': user_id})
-            insert_admin_audit(None, user_id, app.config['ADMIN_USER'], 'session_revoke', '失效全部玩家会话')
+            insert_admin_audit(None, user_id, current_admin(), 'session_revoke', '失效全部玩家会话')
         except (OSError, sqlite3.Error, RuntimeError) as error:
             app.logger.warning('管理员通过官方接口失效全部玩家会话失败 user_id=%s error=%s', user_id, error)
             flash(f'会话失效失败：{error}', 'error')
@@ -2389,7 +2605,7 @@ def create_app(config=None):
                     'collectibles': collectibles[start:start + 200],
                 })
                 changed += int(result.get('changed', 0)) if isinstance(result, dict) else 0
-            insert_admin_audit(None, user_id, app.config['ADMIN_USER'], 'unlock_all', '一键补齐玩家预设进度', {'changed': changed})
+            insert_admin_audit(None, user_id, current_admin(), 'unlock_all', '一键补齐玩家预设进度', {'changed': changed})
         except (OSError, sqlite3.Error, RuntimeError) as error:
             app.logger.exception('管理员通过官方接口一键解锁物品进度失败 user_id=%s', user_id)
             flash(f'一键解锁失败：{error}', 'error')
@@ -2616,7 +2832,7 @@ def create_app(config=None):
                     'spellId': spell['id'], 'quantity': quantity, 'days': days,
                     'subject': subject, 'body': body,
                 })
-                insert_admin_audit(None, recipient, app.config['ADMIN_USER'], 'magic', '发放魔法并发送通知',
+                insert_admin_audit(None, recipient, current_admin(), 'magic', '发放魔法并发送通知',
                                    {'spell_id': spell['id'], 'quantity': quantity})
             except RuntimeError as error:
                 app.logger.warning('管理员通过官方接口发放魔法失败 user_id=%s error=%s', recipient, error)
@@ -2660,7 +2876,7 @@ def create_app(config=None):
                     'subject': subject, 'body': body,
                 })
                 delivered += int(result.get('delivered', 0)) if isinstance(result, dict) else 0
-                insert_admin_audit(None, ids[0], app.config['ADMIN_USER'], 'magic', '全服发放魔法并发送通知',
+                insert_admin_audit(None, ids[0], current_admin(), 'magic', '全服发放魔法并发送通知',
                                    {'spell_id': spell['id'], 'quantity': quantity, 'batch': str(batch), 'count': len(ids)})
         except RuntimeError as error:
             app.logger.exception('管理员通过官方接口全服发放魔法失败 batch=%s', batch)
@@ -3311,6 +3527,113 @@ def create_app(config=None):
                           'backup': backup.name if backup else None})
         flash(f'{message}：第 {winner} 季 · {start_text[:10]} 00:00 起 24 小时', 'success' if ok else 'error')
         return redirect(url_for('season_vote_admin'))
+
+    def admin_account_rows():
+        connection = admin_accounts_connection()
+        if connection is None:
+            return []
+        with closing(connection):
+            rows = connection.execute(
+                'SELECT account_id, username, display_name, role, permissions, enabled, created_at, created_by, last_login_at '
+                'FROM admin_accounts ORDER BY account_id').fetchall()
+        return [dict(row, perms=admin_permissions(row['permissions'])) for row in rows]
+
+    @app.route('/admin/admins', methods=['GET', 'POST'])
+    @login_required
+    def admin_accounts():
+        error = None
+        if request.method == 'POST':
+            username = request.form.get('username', '').strip()[:32]
+            password = request.form.get('password', '')
+            display_name = request.form.get('display_name', '').strip()[:32]
+            selected = [item for item in request.form.getlist('permissions') if item in ADMIN_PERMISSIONS]
+            if not re.fullmatch(r'[A-Za-z0-9_.-]{3,32}', username):
+                error = '账号需为 3-32 位字母、数字、下划线、点或短横线'
+            elif hmac.compare_digest(username.encode(), str(app.config['ADMIN_USER']).encode()):
+                error = '该账号名已被主管理员占用'
+            elif len(password) < 8:
+                error = '密码至少 8 位'
+            elif not selected:
+                error = '请至少分配一个权限'
+            if not error:
+                connection = admin_accounts_connection(write=True)
+                try:
+                    with closing(connection) as writer, writer:
+                        writer.execute(
+                            'INSERT INTO admin_accounts(username,password_hash,display_name,role,permissions,enabled,created_at,created_by) '
+                            'VALUES (?,?,?,?,?,1,?,?)',
+                            (username, generate_password_hash(password), display_name, 'sub',
+                             json.dumps(selected), int(time.time()), current_admin()))
+                    insert_admin_audit(None, None, current_admin(), 'admin_account', '创建子账号',
+                                       {'username': username, 'permissions': selected})
+                    flash(f'子账号 {username} 已创建。', 'success')
+                    return redirect(url_for('admin_accounts'))
+                except sqlite3.IntegrityError:
+                    error = '该账号名已存在'
+                except sqlite3.Error as exc:
+                    app.logger.warning('创建子账号失败: %s', exc)
+                    error = '创建失败，请查看服务日志'
+        return render_template('admin_accounts.html', accounts=admin_account_rows(), error=error,
+                               permission_labels=ADMIN_PERMISSIONS)
+
+    @app.post('/admin/admins/<int:account_id>/update')
+    @login_required
+    def admin_account_update(account_id):
+        connection = admin_accounts_connection(write=True)
+        if connection is None:
+            abort(404)
+        display_name = request.form.get('display_name', '').strip()[:32]
+        selected = [item for item in request.form.getlist('permissions') if item in ADMIN_PERMISSIONS]
+        enabled = 1 if request.form.get('enabled') == '1' else 0
+        if not selected:
+            flash('请至少保留一个权限。', 'error')
+            return redirect(url_for('admin_accounts'))
+        with closing(connection) as writer, writer:
+            cursor = writer.execute(
+                'UPDATE admin_accounts SET display_name=?, permissions=?, enabled=? WHERE account_id=? AND role=?',
+                (display_name, json.dumps(selected), enabled, account_id, 'sub'))
+        if cursor.rowcount:
+            insert_admin_audit(None, None, current_admin(), 'admin_account', '更新子账号',
+                               {'account_id': account_id, 'permissions': selected, 'enabled': enabled})
+            flash('子账号已更新。', 'success')
+        else:
+            flash('子账号不存在。', 'error')
+        return redirect(url_for('admin_accounts'))
+
+    @app.post('/admin/admins/<int:account_id>/password')
+    @login_required
+    def admin_account_password(account_id):
+        password = request.form.get('password', '')
+        if len(password) < 8:
+            flash('密码至少 8 位。', 'error')
+            return redirect(url_for('admin_accounts'))
+        connection = admin_accounts_connection(write=True)
+        if connection is None:
+            abort(404)
+        with closing(connection) as writer, writer:
+            cursor = writer.execute('UPDATE admin_accounts SET password_hash=? WHERE account_id=? AND role=?',
+                                    (generate_password_hash(password), account_id, 'sub'))
+        if cursor.rowcount:
+            insert_admin_audit(None, None, current_admin(), 'admin_account', '重置子账号密码', {'account_id': account_id})
+            flash('密码已重置。', 'success')
+        else:
+            flash('子账号不存在。', 'error')
+        return redirect(url_for('admin_accounts'))
+
+    @app.post('/admin/admins/<int:account_id>/delete')
+    @login_required
+    def admin_account_delete(account_id):
+        connection = admin_accounts_connection(write=True)
+        if connection is None:
+            abort(404)
+        with closing(connection) as writer, writer:
+            cursor = writer.execute('DELETE FROM admin_accounts WHERE account_id=? AND role=?', (account_id, 'sub'))
+        if cursor.rowcount:
+            insert_admin_audit(None, None, current_admin(), 'admin_account', '删除子账号', {'account_id': account_id})
+            flash('子账号已删除。', 'success')
+        else:
+            flash('子账号不存在。', 'error')
+        return redirect(url_for('admin_accounts'))
 
     @app.get('/admin/players')
     @login_required
@@ -4359,7 +4682,7 @@ def create_app(config=None):
             result = official_call('message-broadcast', {'requestId': str(batch), 'subject': subject, 'body': body,
                                                          'expiresAt': int(time.time()) + days * 86400})
             count = int(result.get('delivered', 0)) if isinstance(result, dict) else 0
-            insert_admin_audit(None, recipients[0], app.config['ADMIN_USER'], 'mail', '发送全服邮件',
+            insert_admin_audit(None, recipients[0], current_admin(), 'mail', '发送全服邮件',
                                {'expires_at': int(time.time()) + days * 86400, 'count': count})
         except RuntimeError as error:
             app.logger.exception('管理员通过官方接口发送全服邮件失败 batch=%s', batch)
@@ -4529,7 +4852,7 @@ def create_app(config=None):
         return render_template('chat_moderation.html', cases=cases, counts=counts, terms_total=terms_total,
                                selected_state=state, selected_severity=severity, selected_category=category,
                                player=player, keyword=keyword, sort=sort, page=page, pages=pages,
-                               filtered_total=filtered_total, page_size=page_size, admin_user=app.config['ADMIN_USER'],
+                               filtered_total=filtered_total, page_size=page_size, admin_user=current_admin(),
                                category_labels=MODERATION_CATEGORY_LABELS, severity_labels=MODERATION_SEVERITY_LABELS,
                                status_labels=MODERATION_STATUS_LABELS)
 
@@ -4571,12 +4894,12 @@ def create_app(config=None):
         user_row = db().execute('SELECT username FROM users WHERE user_id=?', (case['player_id'],)).fetchone()
         if user_row and user_row['username']:
             player_name = user_row['username']
-        can_manage = (case['effective_status'] == 'claimed' and case['claimed_by'] == app.config['ADMIN_USER']
+        can_manage = (case['effective_status'] == 'claimed' and case['claimed_by'] == current_admin()
                       and (case['claim_expires_at'] or 0) >= now)
         claimed_by_other = case['effective_status'] == 'claimed' and not can_manage
         return render_template('chat_moderation_detail.html', case=case, player_name=player_name, messages=messages,
                                total_hits=total_hits, total_messages=total_messages, truncated=truncated,
-                               can_manage=can_manage, claimed_by_other=claimed_by_other, admin_user=app.config['ADMIN_USER'],
+                               can_manage=can_manage, claimed_by_other=claimed_by_other, admin_user=current_admin(),
                                category_labels=MODERATION_CATEGORY_LABELS, severity_labels=MODERATION_SEVERITY_LABELS,
                                status_labels=MODERATION_STATUS_LABELS)
 
@@ -4597,7 +4920,7 @@ def create_app(config=None):
             cursor = writer.execute(
                 "UPDATE moderation_cases SET status='claimed',claimed_by=?,claimed_at=?,claim_expires_at=?,resolved_by=NULL,resolved_at=NULL,resolution=NULL,note=NULL "
                 "WHERE case_id=? AND (status='pending' OR (status='claimed' AND claim_expires_at IS NOT NULL AND claim_expires_at<?))",
-                (app.config['ADMIN_USER'], now, now + lease, case_id, now),
+                (current_admin(), now, now + lease, case_id, now),
             )
         if cursor.rowcount:
             flash('已领取该玩家的消息审核案件。', 'success')
@@ -4615,7 +4938,7 @@ def create_app(config=None):
             cursor = writer.execute(
                 "UPDATE moderation_cases SET status='pending',claimed_by=NULL,claimed_at=NULL,claim_expires_at=NULL "
                 "WHERE case_id=? AND status='claimed' AND claimed_by=?",
-                (case_id, app.config['ADMIN_USER']),
+                (case_id, current_admin()),
             )
         flash('已释放审核案件。' if cursor.rowcount else '无法释放：案件不属于你或已被处理。',
               'success' if cursor.rowcount else 'error')
@@ -4639,7 +4962,7 @@ def create_app(config=None):
             cursor = writer.execute(
                 "UPDATE moderation_cases SET status=?,resolved_by=?,resolved_at=?,resolution=?,note=? "
                 "WHERE case_id=? AND status='claimed' AND claimed_by=?",
-                (action, app.config['ADMIN_USER'], now, action, note, case_id, app.config['ADMIN_USER']),
+                (action, current_admin(), now, action, note, case_id, current_admin()),
             )
         if cursor.rowcount:
             audit_moderation(case_row['player_id'], 'chat_moderation_' + action, '处理玩家消息审核案件',
@@ -4673,7 +4996,7 @@ def create_app(config=None):
         if case_row is None:
             abort(404)
         case = dict(case_row)
-        if case['effective_status'] != 'claimed' or case['claimed_by'] != app.config['ADMIN_USER'] or (case['claim_expires_at'] or 0) < now:
+        if case['effective_status'] != 'claimed' or case['claimed_by'] != current_admin() or (case['claim_expires_at'] or 0) < now:
             abort(403)
         expires_at = 253402300799 if permanent else now + hours * 3600
         try:
@@ -4690,7 +5013,7 @@ def create_app(config=None):
                 writer_conn.execute(
                     "UPDATE moderation_cases SET status='resolved',resolved_by=?,resolved_at=?,resolution='ban',ban_until=?,note=? "
                     "WHERE case_id=? AND status='claimed' AND claimed_by=?",
-                    (app.config['ADMIN_USER'], now, expires_at, reason, case_id, app.config['ADMIN_USER']),
+                    (current_admin(), now, expires_at, reason, case_id, current_admin()),
                 )
         audit_moderation(case['player_id'], 'chat_moderation_ban', '消息审核封禁玩家',
                          {'case_id': case_id, 'hours': hours, 'permanent': permanent, 'expires_at': expires_at, 'reason': reason})
@@ -4782,7 +5105,7 @@ def create_app(config=None):
         return render_template('behavior_review.html', cases=cases, counts=counts,
                                selected_state=state, selected_level=level, selected_category=category,
                                player=player, page=page, pages=pages, filtered_total=filtered_total,
-                               page_size=page_size, admin_user=app.config['ADMIN_USER'],
+                               page_size=page_size, admin_user=current_admin(),
                                category_labels=BEHAVIOR_CATEGORY_LABELS, level_labels=MODERATION_SEVERITY_LABELS,
                                status_labels=MODERATION_STATUS_LABELS)
 
@@ -4820,13 +5143,13 @@ def create_app(config=None):
             'FROM player_reports r WHERE r.offender_id=? AND r.created_at>=? ORDER BY r.created_at DESC LIMIT 20',
             (case['player_id'], cutoff)).fetchall()]
         summary = behavior_summaries([case['player_id']]).get(case['player_id'], {})
-        can_manage = (case['effective_status'] == 'claimed' and case['claimed_by'] == app.config['ADMIN_USER']
+        can_manage = (case['effective_status'] == 'claimed' and case['claimed_by'] == current_admin()
                       and (case['claim_expires_at'] or 0) >= now)
         claimed_by_other = case['effective_status'] == 'claimed' and not can_manage
         return render_template('behavior_detail.html', case=case, player_name=player_name, events=events,
                                categories=[dict(row) for row in category_rows], recent_reports=recent_reports,
                                summary=summary, can_manage=can_manage, claimed_by_other=claimed_by_other,
-                               admin_user=app.config['ADMIN_USER'], category_labels=BEHAVIOR_CATEGORY_LABELS,
+                               admin_user=current_admin(), category_labels=BEHAVIOR_CATEGORY_LABELS,
                                level_labels=MODERATION_SEVERITY_LABELS, status_labels=MODERATION_STATUS_LABELS)
 
     @app.post('/admin/behavior/<int:case_id>/claim')
@@ -4844,7 +5167,7 @@ def create_app(config=None):
             cursor = writer.execute(
                 "UPDATE behavior_cases SET status='claimed',claimed_by=?,claimed_at=?,claim_expires_at=? "
                 "WHERE case_id=? AND (status='pending' OR (status='claimed' AND claim_expires_at IS NOT NULL AND claim_expires_at<?))",
-                (app.config['ADMIN_USER'], now, now + lease, case_id, now))
+                (current_admin(), now, now + lease, case_id, now))
         flash('已领取行为审核案件。' if cursor.rowcount else '案件已被其他管理员领取或状态已变化，请刷新。',
               'success' if cursor.rowcount else 'error')
         return redirect(url_for('behavior_review_detail', case_id=case_id))
@@ -4858,7 +5181,7 @@ def create_app(config=None):
         with closing(connection) as writer, writer:
             cursor = writer.execute(
                 "UPDATE behavior_cases SET status='pending',claimed_by=NULL,claimed_at=NULL,claim_expires_at=NULL "
-                "WHERE case_id=? AND status='claimed' AND claimed_by=?", (case_id, app.config['ADMIN_USER']))
+                "WHERE case_id=? AND status='claimed' AND claimed_by=?", (case_id, current_admin()))
         flash('已释放行为审核案件。' if cursor.rowcount else '无法释放：案件不属于你或已被处理。',
               'success' if cursor.rowcount else 'error')
         return redirect(url_for('behavior_review_detail', case_id=case_id))
@@ -4881,7 +5204,7 @@ def create_app(config=None):
             cursor = writer.execute(
                 "UPDATE behavior_cases SET status=?,resolved_by=?,resolved_at=?,resolution=?,note=? "
                 "WHERE case_id=? AND status='claimed' AND claimed_by=?",
-                (action, app.config['ADMIN_USER'], now, action, note, case_id, app.config['ADMIN_USER']))
+                (action, current_admin(), now, action, note, case_id, current_admin()))
         if cursor.rowcount:
             audit_moderation(case_row['player_id'], 'behavior_' + action, '处理玩家行为审核案件',
                              {'case_id': case_id, 'action': action, 'note': note})
@@ -4930,7 +5253,7 @@ def create_app(config=None):
                 (case_id,)).fetchone()
         if case is None:
             abort(404)
-        if case['status'] != 'claimed' or case['claimed_by'] != app.config['ADMIN_USER'] or (case['claim_expires_at'] or 0) < now:
+        if case['status'] != 'claimed' or case['claimed_by'] != current_admin() or (case['claim_expires_at'] or 0) < now:
             flash('请先领取该案件，再向玩家发送警告。', 'error')
             return redirect(url_for('chat_moderation_detail', case_id=case_id))
         try:
@@ -5075,12 +5398,12 @@ def create_app(config=None):
             decision = 'dismissed'
             message = '举报已驳回。'
         try:
-            save_report_decision(report_id, decision, app.config['ADMIN_USER'], reason)
+            save_report_decision(report_id, decision, current_admin(), reason)
         except sqlite3.Error as error:
             app.logger.warning('举报审核结果写入失败 report_id=%d error=%s', report_id, error)
             flash(f'审核结果保存失败：{error}', 'error')
             return redirect(url_for('reports'))
-        insert_admin_audit(None, report['offender_id'], app.config['ADMIN_USER'], 'moderation', '处理玩家举报',
+        insert_admin_audit(None, report['offender_id'], current_admin(), 'moderation', '处理玩家举报',
                            {'report_id': report_id, 'action': action, 'state': decision})
         app.logger.info('管理员处理玩家举报 report_id=%d action=%s decision=%s', report_id, action, decision)
         flash(message, 'success')
@@ -5162,7 +5485,7 @@ def create_app(config=None):
             official_call('social-state', {'socialFeedId': feed_id, 'state': target})
             author = db().execute('SELECT author_id FROM social_feeds WHERE social_feed_id=?', (feed_id,)).fetchone()
             if author and author['author_id']:
-                insert_admin_audit(None, author['author_id'], app.config['ADMIN_USER'], 'moderation', '审核社交内容',
+                insert_admin_audit(None, author['author_id'], current_admin(), 'moderation', '审核社交内容',
                                    {'action': action, 'feed_id': feed_id})
         except (RuntimeError, sqlite3.Error) as error:
             app.logger.warning('管理员通过官方接口更新社交内容失败 feed_id=%s error=%s', feed_id, error)
@@ -5198,7 +5521,7 @@ def create_app(config=None):
                 official_call('social-state', {'socialFeedId': feed_id, 'state': target})
             for row in rows:
                 if row['author_id']:
-                    insert_admin_audit(None, row['author_id'], app.config['ADMIN_USER'], 'moderation', '批量审核社交内容',
+                    insert_admin_audit(None, row['author_id'], current_admin(), 'moderation', '批量审核社交内容',
                                        {'action': action, 'feed_id': row['social_feed_id'], 'bulk': True})
         except (RuntimeError, sqlite3.Error) as error:
             app.logger.warning('管理员通过官方接口批量更新社交内容失败 action=%s error=%s', action, error)

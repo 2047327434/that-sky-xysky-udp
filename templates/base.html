@@ -25,27 +25,31 @@
     <nav class="primary-nav" aria-label="主菜单">
       <a class="primary-nav__link root-link{% if request.endpoint == 'dashboard' %} is-active{% endif %}" href="{{ url_for('dashboard') }}">总览</a>
       {% for group, children in nav %}
-      {% set group_active = request.endpoint in (children|map(attribute=1)|list) %}
+      {% set visible_children = children|selectattr(1, 'in', allowed_endpoints)|list %}
+      {% if visible_children %}
+      {% set group_active = request.endpoint in (visible_children|map(attribute=1)|list) %}
       <details class="nav-group"{% if group_active %} open{% endif %}>
         <summary class="nav-group__summary"><span>{{ group }}</span><span class="nav-group__chevron" aria-hidden="true">⌄</span></summary>
         <div class="nav-group__items">
-          {% for label, endpoint in children %}
+          {% for label, endpoint in visible_children %}
           {% set active = request.endpoint == endpoint %}
           <a class="primary-nav__link{% if active %} is-active{% endif %}" href="{{ url_for(endpoint) }}"{% if active %} aria-current="page"{% endif %}>{{ label }}</a>
           {% endfor %}
         </div>
       </details>
+      {% endif %}
       {% endfor %}
-      <a class="primary-nav__link root-link{% if request.endpoint == 'plugins_page' %} is-active{% endif %}" href="{{ url_for('plugins_page') }}">官方插件</a>
-      <a class="primary-nav__link root-link{% if request.endpoint in ['monitor_page','monitor_data'] %} is-active{% endif %}" href="{{ url_for('monitor_page') }}">服务监控</a>
-      <a class="primary-nav__link root-link{% if request.endpoint in ['nodes_page','nodes_data','nodes_merge'] %} is-active{% endif %}" href="{{ url_for('nodes_page') }}">节点管理</a>
-      <a class="primary-nav__link root-link{% if request.endpoint in ['trends_page','trends_data'] %} is-active{% endif %}" href="{{ url_for('trends_page') }}">趋势报表</a>
+      {% if 'plugins' in allowed_modules %}<a class="primary-nav__link root-link{% if request.endpoint == 'plugins_page' %} is-active{% endif %}" href="{{ url_for('plugins_page') }}">官方插件</a>{% endif %}
+      {% if 'monitor' in allowed_modules %}<a class="primary-nav__link root-link{% if request.endpoint in ['monitor_page','monitor_data'] %} is-active{% endif %}" href="{{ url_for('monitor_page') }}">服务监控</a>{% endif %}
+      {% if 'nodes' in allowed_modules %}<a class="primary-nav__link root-link{% if request.endpoint in ['nodes_page','nodes_data','nodes_merge'] %} is-active{% endif %}" href="{{ url_for('nodes_page') }}">节点管理</a>{% endif %}
+      {% if 'trends' in allowed_modules %}<a class="primary-nav__link root-link{% if request.endpoint in ['trends_page','trends_data'] %} is-active{% endif %}" href="{{ url_for('trends_page') }}">趋势报表</a>{% endif %}
+      {% if is_super_admin %}<a class="primary-nav__link root-link{% if request.endpoint == 'admin_accounts' %} is-active{% endif %}" href="{{ url_for('admin_accounts') }}">子账号管理</a>{% endif %}
     </nav>
     <div class="sidebar__bottom"><form class="logout-form" action="{{ url_for('logout') }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button--quiet logout-button" type="submit">退出登录</button></form><p class="sidebar__caption">XYSky 官方 API 管理面板</p></div>
   </aside>
   <button class="mobile-menu-backdrop" type="button" aria-label="关闭菜单" tabindex="-1"></button>
   <div class="admin-main">
-    <header class="topbar"><button class="mobile-menu-toggle" type="button" aria-label="打开菜单" aria-controls="sidebar-nav" aria-expanded="false">☰</button><div class="topbar__crumb"><span>总览</span><b>/</b><strong>{{ self.title() }}</strong></div><div class="topbar__tools"><span class="topbar-online"><i></i>在线</span><span class="topbar-dot" aria-hidden="true"></span><div class="admin-chip"><span class="admin-chip__avatar">T</span><span><b>Thexiaoyu</b><small>超级管理员</small></span><span>⌄</span></div></div></header>
+    <header class="topbar"><button class="mobile-menu-toggle" type="button" aria-label="打开菜单" aria-controls="sidebar-nav" aria-expanded="false">☰</button><div class="topbar__crumb"><span>总览</span><b>/</b><strong>{{ self.title() }}</strong></div><div class="topbar__tools"><span class="topbar-online"><i></i>在线</span><span class="topbar-dot" aria-hidden="true"></span><div class="admin-chip"><span class="admin-chip__avatar">T</span><span><b>{{ session.get('admin_user') or 'admin' }}</b><small>{% if is_super_admin %}主管理员{% else %}子账号{% endif %}</small></span><span>⌄</span></div></div></header>
 {% endif %}
 <main id="main-content" class="{% if session.get('authenticated') %}main-content{% else %}auth-main{% endif %}" tabindex="-1">
 {% with messages = get_flashed_messages(with_categories=true) %}{% if messages %}<div class="flash-list" aria-label="消息通知">{% for category, message in messages %}<div class="flash flash--{% if category in ['error', 'danger'] %}error{% elif category == 'success' %}success{% else %}info{% endif %}" role="status">{{ message }}</div>{% endfor %}</div>{% endif %}{% endwith %}

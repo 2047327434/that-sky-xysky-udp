@@ -1,0 +1,79 @@
+{% extends 'base.html' %}
+{% macro value(item, fallback='—') -%}
+  {{- item if item is defined and item is not none and item != '' else fallback -}}
+{%- endmacro %}
+{% block title %}子账号管理{% endblock %}
+{% block content %}
+<div class="page-stack page-stack--compact">
+  <section class="page-intro">
+    <div>
+      <p class="eyebrow">ADMIN ACCOUNTS</p>
+      <h1>子账号管理</h1>
+      <p class="page-intro__description">子账号只能使用被分配的模块，权限在每次请求时从服务端校验，页面隐藏不构成防护。</p>
+    </div>
+  </section>
+
+  {% if error %}<div class="flash flash--error" role="status">{{ error }}</div>{% endif %}
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">NEW ACCOUNT</p><h2>新建子账号</h2><p class="panel__subtitle">账号 3-32 位字母数字，密码至少 8 位。</p></div></div>
+    <form class="filter-grid" method="post" action="{{ url_for('admin_accounts') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label for="acc-username">账号</label><input id="acc-username" name="username" maxlength="32" required autocomplete="off"></div>
+      <div class="field"><label for="acc-password">初始密码</label><input id="acc-password" name="password" type="password" minlength="8" maxlength="128" required autocomplete="new-password"></div>
+      <div class="field"><label for="acc-display">显示名</label><input id="acc-display" name="display_name" maxlength="32"></div>
+      <div class="field field--wide"><label>权限</label>
+        <div class="perm-grid">
+          {% for key, label in permission_labels.items() %}
+          <label class="perm-item"><input type="checkbox" name="permissions" value="{{ key }}"> <span>{{ label }}</span></label>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="filter-actions"><button class="button button--primary" type="submit">创建子账号</button></div>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">ACCOUNTS</p><h2>现有子账号</h2><p class="panel__subtitle">共 {{ accounts|length }} 个；修改权限后立即生效，禁用会中断该账号当前会话。</p></div></div>
+    {% for account in accounts %}
+    <article class="moderation-card">
+      <div class="moderation-card__heading">
+        <div>
+          <strong>{{ value(account.display_name, account.username) }}</strong>
+          <span>账号 {{ account.username }}{% if account.created_by %} · 创建人 {{ account.created_by }}{% endif %} · {% if account.enabled %}启用{% else %}已禁用{% endif %}{% if account.last_login_at %} · 最近登录 {{ account.last_login_at|date_time }}{% endif %}</span>
+        </div>
+        <span class="status {% if account.enabled %}status--positive{% else %}status--negative{% endif %}"><span class="status__dot" aria-hidden="true"></span>{% if account.enabled %}可用{% else %}禁用{% endif %}</span>
+      </div>
+      <form class="perm-form" method="post" action="{{ url_for('admin_account_update', account_id=account.account_id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="field"><label for="display-{{ account.account_id }}">显示名</label><input id="display-{{ account.account_id }}" name="display_name" value="{{ account.display_name }}" maxlength="32"></div>
+        <div class="field field--wide"><label>权限</label>
+          <div class="perm-grid">
+            {% for key, label in permission_labels.items() %}
+            <label class="perm-item"><input type="checkbox" name="permissions" value="{{ key }}" {% if key in account.perms %}checked{% endif %}> <span>{{ label }}</span></label>
+            {% endfor %}
+          </div>
+        </div>
+        <label class="confirm-line"><input type="checkbox" name="enabled" value="1" {% if account.enabled %}checked{% endif %}> <span>启用该账号</span></label>
+        <div class="filter-actions">
+          <button class="button button--outline" type="submit">保存修改</button>
+        </div>
+      </form>
+      <div class="inline-fields admin-account-actions">
+        <form method="post" action="{{ url_for('admin_account_password', account_id=account.account_id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="field"><label for="pwd-{{ account.account_id }}">重置密码</label><input id="pwd-{{ account.account_id }}" name="password" type="password" minlength="8" maxlength="128" placeholder="至少 8 位" required></div>
+          <button class="button button--quiet" type="submit">重置</button>
+        </form>
+        <form method="post" action="{{ url_for('admin_account_delete', account_id=account.account_id) }}" onsubmit="return confirm('删除子账号 {{ account.username }}？');">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="button button--danger" type="submit">删除账号</button>
+        </form>
+      </div>
+    </article>
+    {% else %}
+    <div class="empty-state"><strong>还没有子账号</strong><span>为运营人员创建账号并分配模块权限。</span></div>
+    {% endfor %}
+  </section>
+</div>
+{% endblock %}

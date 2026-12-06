@@ -51,6 +51,7 @@
 - WebSocket 单人通知与全服广播
 - 服务监控、趋势报表、节点管理
 - 插件状态与官方操作面板
+- 子账号管理：按模块分配权限，服务端逐请求强制校验
 
 ### 行为审核
 
@@ -237,6 +238,7 @@ journalctl -u xysky-admin -n 100 --no-pager
 | [docs/new-player-bundle-zh.md](docs/new-player-bundle-zh.md) | 新手大礼包实现方式 |
 | [docs/android-client-zh.md](docs/android-client-zh.md) | Android 客户端接入自部署服务器 |
 | [docs/season-vote-zh.md](docs/season-vote-zh.md) | 季节返场投票与一键排期 |
+| [docs/admin-accounts-zh.md](docs/admin-accounts-zh.md) | 子账号与模块权限 |
 
 近期发布：
 

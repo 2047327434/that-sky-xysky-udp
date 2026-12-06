@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+{% block title %}无权限{% endblock %}
+{% block content %}
+<div class="page-stack page-stack--compact">
+  <section class="panel">
+    <div class="empty-state">
+      <strong>没有访问权限</strong>
+      <span>当前账号未被分配该功能。需要访问请联系主管理员调整权限。</span>
+      <span class="panel__subtitle">请求路径：{{ module_path }}</span>
+      <a class="button button--outline" href="{{ url_for('dashboard') }}">返回总览</a>
+    </div>
+  </section>
+</div>
+{% endblock %}
