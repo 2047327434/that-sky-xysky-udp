@@ -63,12 +63,15 @@
   <section class="panel"><div class="empty-state"><strong>案件已{{ status_labels.get(case.effective_status, case.effective_status) }}</strong><span>{% if case.resolved_by %}处理人 {{ case.resolved_by }} · {{ case.resolved_at|date_time }}{% endif %}{% if case.note %} · {{ case.note }}{% endif %}</span></div></section>
   {% endif %}
 
+  {% if foreign_hits %}
+  <div class="flash flash--error" role="status">检测到 {{ foreign_hits }} 条命中来自其他发送者，请检查数据一致性。</div>
+  {% endif %}
   <section class="panel">
     <div class="panel__header"><div><p class="section-kicker">MATCHED CONTENT</p><h2>全部命中内容</h2><p class="panel__subtitle">同一消息可能命中多个词；保留期为最近 30 天。{% if truncated %}当前仅展示最近 1000 条命中。{% endif %}</p></div></div>
     {% for message in messages %}
     <article class="moderation-card">
       <div class="moderation-card__heading">
-        <div><strong>{{ message.sent_at|date_time }}</strong><span>消息 ID {{ value(message.message_id) }}{% if message.recipient_id %} · 对话对象 {{ message.recipient_id }}{% endif %}{% if message.channel %} · {{ message.channel }}{% endif %}{% if message.level_id %} · {{ message.level_id }}{% endif %}</span></div>
+        <div><strong>{{ message.sent_at|date_time }}</strong><span>发送者 {{ value(message.sender_id, case.player_id) }} · 消息 ID {{ value(message.message_id) }}{% if message.recipient_id %} · 对话对象 {{ message.recipient_id }}{% endif %}{% if message.channel %} · {{ message.channel }}{% endif %}{% if message.level_id %} · {{ message.level_id }}{% endif %}</span></div>
       </div>
       <p class="moderation-card__message">{{ message.message }}</p>
       <div class="moderation-hit-terms">

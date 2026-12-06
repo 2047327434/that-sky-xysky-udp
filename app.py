@@ -5078,10 +5078,14 @@ def create_app(config=None):
             total_hits = connection.execute('SELECT COUNT(*) FROM moderation_hits WHERE sender_id=? AND sent_at>=?', (case['player_id'], cutoff)).fetchone()[0]
             total_messages = connection.execute('SELECT COUNT(DISTINCT message_id) FROM moderation_hits WHERE sender_id=? AND sent_at>=?', (case['player_id'], cutoff)).fetchone()[0]
             hit_rows = connection.execute(
-                'SELECT hit_id,message_id,recipient_id,channel,level_id,message,sent_at,matched_term,category,severity '
+                'SELECT hit_id,message_id,sender_id,recipient_id,channel,level_id,message,sent_at,matched_term,category,severity '
                 'FROM moderation_hits WHERE sender_id=? AND sent_at>=? ORDER BY sent_at DESC,hit_id DESC LIMIT 1001',
                 (case['player_id'], cutoff),
             ).fetchall()
+            foreign_hits = connection.execute(
+                'SELECT COUNT(*) FROM moderation_hits WHERE message_id IN '
+                '(SELECT message_id FROM moderation_hits WHERE sender_id=? AND sent_at>=?) AND sender_id<>?',
+                (case['player_id'], cutoff, case['player_id'])).fetchone()[0]
         truncated = len(hit_rows) > 1000
         messages = []
         by_message = {}
@@ -5089,7 +5093,8 @@ def create_app(config=None):
             item = by_message.get(hit['message_id'])
             if item is None:
                 item = {'message_id': hit['message_id'], 'message': hit['message'], 'sent_at': hit['sent_at'],
-                        'recipient_id': hit['recipient_id'], 'channel': hit['channel'], 'level_id': hit['level_id'], 'terms': []}
+                        'sender_id': hit['sender_id'], 'recipient_id': hit['recipient_id'],
+                        'channel': hit['channel'], 'level_id': hit['level_id'], 'terms': []}
                 by_message[hit['message_id']] = item
                 messages.append(item)
             item['terms'].append({'term': hit['matched_term'], 'category': hit['category'], 'severity': hit['severity']})
@@ -5101,6 +5106,7 @@ def create_app(config=None):
                       and (case['claim_expires_at'] or 0) >= now)
         claimed_by_other = case['effective_status'] == 'claimed' and not can_manage
         return render_template('chat_moderation_detail.html', case=case, player_name=player_name, messages=messages,
+                               foreign_hits=foreign_hits,
                                total_hits=total_hits, total_messages=total_messages, truncated=truncated,
                                can_manage=can_manage, claimed_by_other=claimed_by_other, admin_user=current_admin(),
                                category_labels=MODERATION_CATEGORY_LABELS, severity_labels=MODERATION_SEVERITY_LABELS,
