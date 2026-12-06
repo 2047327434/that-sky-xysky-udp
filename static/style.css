@@ -915,3 +915,4 @@ td.overview-mono { overflow: hidden; color: #5f7568; font-family: ui-monospace, 
   .vote-rank__row { grid-template-columns: minmax(0, 1fr) auto; }
   .vote-rank__bar { grid-column: 1 / -1; order: 3; }
 }
+.vote-rank__bar i { min-width: 0; }

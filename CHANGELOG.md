@@ -13,6 +13,10 @@ All notable changes to Skyline Admin Console are documented here. The format fol
 - 一键排期：把今日最高票季节排到次日 00:00 起 24 小时，复用季节编辑器，写入前备份、重载校验、失败回滚，并记录审计。
 - `docs/season-vote-zh.md` 与 nginx `/vote` 反代示例。
 
+### Fixed
+
+- 进度条与表列宽失效：CSP `style-src 'self'` 会拦截内联 `style` 属性，总览仪表条、监控/节点表列宽、投票进度条改为 `data-width` / `data-col-width` + `admin.js` 应用。
+
 ## [2.10.1] - 2026-12-06
 
 ### Added

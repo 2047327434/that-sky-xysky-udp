@@ -39,9 +39,10 @@
     <div class="panel__header"><div><p class="section-kicker">TODAY</p><h2>今日票数</h2><p class="panel__subtitle">按票数从高到低排列；票数相同时按季节序号排序。</p></div></div>
     <ol class="vote-rank">
       {% for item, count in ranking %}
+      {% set percent = ((count / ranking[0][1] * 100) if ranking[0][1] else 0)|round|int %}
       <li class="vote-rank__row">
         <span class="vote-rank__season">第 {{ item.number }} 季<small>{{ item.label }}</small></span>
-        <span class="vote-rank__bar"><i style="width: {{ ((count / ranking[0][1] * 100) if ranking[0][1] else 0)|round(1) }}%"></i></span>
+        <span class="vote-rank__bar" data-width="{{ ([percent, 2]|max if count else 0) }}"><i></i></span>
         <span class="vote-rank__count">{{ count }} 票</span>
       </li>
       {% endfor %}

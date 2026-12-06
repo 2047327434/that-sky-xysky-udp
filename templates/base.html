@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>{% block title %}管理后台{% endblock %} · Skyline</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='20261205-social') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='20261206-vote') }}">
   {% block extra_head %}{% endblock %}
-  <script src="{{ url_for('static', filename='admin.js', v='20261205-social') }}" defer></script>
+  <script src="{{ url_for('static', filename='admin.js', v='20261206-vote') }}" defer></script>
 </head>
 <body class="{% if session.get('authenticated') %}app-body{% else %}auth-body{% endif %}">
 <a class="skip-link" href="#main-content">跳转到主要内容</a>

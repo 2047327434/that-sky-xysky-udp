@@ -48,24 +48,24 @@
           <article class="overview-metric">
             <span class="overview-metric__label">CPU</span>
             <strong id="overview-cpu">{{ monitor_snapshot.host.cpu_percent|default('—', true) }}%</strong>
-            <span class="overview-meter"><i id="overview-cpu-bar" style="width: {{ monitor_snapshot.host.cpu_percent or 0 }}%"></i></span>
+            <span class="overview-meter"><i id="overview-cpu-bar" data-width="{{ monitor_snapshot.host.cpu_percent or 0 }}"></i></span>
           </article>
           <article class="overview-metric">
             <span class="overview-metric__label">内存</span>
             <strong id="overview-memory">{{ monitor_snapshot.host.memory.used_percent|default('—', true) }}%</strong>
-            <span class="overview-meter"><i id="overview-memory-bar" style="width: {{ monitor_snapshot.host.memory.used_percent or 0 }}%"></i></span>
+            <span class="overview-meter"><i id="overview-memory-bar" data-width="{{ monitor_snapshot.host.memory.used_percent or 0 }}"></i></span>
             <span class="overview-metric__note" id="overview-memory-detail">{{ monitor_snapshot.host.memory.used_bytes|human_bytes }} / {{ monitor_snapshot.host.memory.total_bytes|human_bytes }}</span>
           </article>
           <article class="overview-metric">
             <span class="overview-metric__label">Swap</span>
             <strong id="overview-swap">{{ monitor_snapshot.host.swap.used_percent|default('—', true) }}%</strong>
-            <span class="overview-meter"><i id="overview-swap-bar" style="width: {{ monitor_snapshot.host.swap.used_percent or 0 }}%"></i></span>
+            <span class="overview-meter"><i id="overview-swap-bar" data-width="{{ monitor_snapshot.host.swap.used_percent or 0 }}"></i></span>
             <span class="overview-metric__note" id="overview-swap-detail">{{ monitor_snapshot.host.swap.used_bytes|human_bytes }} / {{ monitor_snapshot.host.swap.total_bytes|human_bytes }}</span>
           </article>
           <article class="overview-metric">
             <span class="overview-metric__label">磁盘</span>
             <strong id="overview-disk">{{ monitor_snapshot.host.disk.used_percent|default('—', true) }}%</strong>
-            <span class="overview-meter"><i id="overview-disk-bar" style="width: {{ monitor_snapshot.host.disk.used_percent or 0 }}%"></i></span>
+            <span class="overview-meter"><i id="overview-disk-bar" data-width="{{ monitor_snapshot.host.disk.used_percent or 0 }}"></i></span>
             <span class="overview-metric__note" id="overview-disk-detail">{{ monitor_snapshot.host.disk.available_bytes|human_bytes }} 可用</span>
           </article>
           <article class="overview-metric">

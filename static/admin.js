@@ -49,3 +49,31 @@
   items.forEach(function (item) { item.addEventListener('change', sync); });
   sync();
 }());
+
+// CSP：内联 style 属性会被 style-src 拦截，宽度统一用 data 属性 + 脚本应用
+(function () {
+  function applyWidths(root) {
+    (root || document).querySelectorAll('[data-width]').forEach(function (node) {
+      if (node.dataset.widthApplied === '1') return;
+      var value = parseFloat(node.dataset.width);
+      if (!isFinite(value)) return;
+      if (value < 0) value = 0;
+      if (value > 100) value = 100;
+      node.style.width = value + '%';
+      node.dataset.widthApplied = '1';
+    });
+    (root || document).querySelectorAll('[data-col-width]').forEach(function (node) {
+      if (node.dataset.widthApplied === '1') return;
+      var raw = String(node.dataset.colWidth || '').trim();
+      if (!/^\d+(\.\d+)?%$/.test(raw)) return;
+      node.style.width = raw;
+      node.dataset.widthApplied = '1';
+    });
+  }
+  window.applyDataWidths = applyWidths;
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () { applyWidths(); });
+  } else {
+    applyWidths();
+  }
+}());
