@@ -2,6 +2,15 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
+## [2.10.1] - 2026-12-06
+
+### Added
+
+- `data/server/*.example.json`：插件与后台依赖的运行时配置模板（桥接密钥、烛火倍率、行为阈值、签到状态、活动代币、公告、维护模式）。
+- `scripts/init_data_dir.py`：按模板补齐 `/opt/xysky/data`，仅创建缺失文件，首次生成桥接密钥，支持 dry-run。
+- `docs/data-zh.md`：数据目录说明、禁用清单与初始化步骤。
+- `.gitignore` 排除 `data/**`，仅保留说明与示例。
+
 ## [2.10.0] - 2026-12-06
 
 ### Added

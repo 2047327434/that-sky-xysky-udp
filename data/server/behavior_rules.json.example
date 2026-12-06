@@ -1,0 +1,48 @@
+{
+  "chatBurst": {
+    "window": 60,
+    "count": 20,
+    "weight": 5,
+    "severity": "P2",
+    "category": "chat_spam"
+  },
+  "chatRepeat": {
+    "window": 60,
+    "count": 5,
+    "weight": 15,
+    "severity": "P1",
+    "category": "chat_repeat"
+  },
+  "socialBurst": {
+    "window": 600,
+    "count": 6,
+    "weight": 15,
+    "severity": "P1",
+    "category": "social_harass"
+  },
+  "messageBurst": {
+    "window": 600,
+    "count": 20,
+    "weight": 15,
+    "severity": "P1",
+    "category": "message_bomb"
+  },
+  "connectChurn": {
+    "window": 600,
+    "count": 8,
+    "weight": 3,
+    "severity": "P2",
+    "category": "connect_churn",
+    "queue": false
+  },
+  "observeRoutes": [
+    "POST /account/set_friends",
+    "POST /account/set_friend_statues",
+    "POST /account/send_message"
+  ],
+  "thresholds": {
+    "P0": 50,
+    "P1": 25,
+    "P2": 12
+  }
+}

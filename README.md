@@ -27,6 +27,7 @@ Skyline Admin Console 将玩家运营、活动排期、社交审核、消息通�
 - [新手大礼包实现方式](#新手大礼包实现方式)
 - [插件目录](#插件目录)
 - [部署流程](docs/deployment-zh.md)
+- [运行时数据目录](docs/data-zh.md)
 - [Docker 部署](docs/docker-zh.md)
 - [华为账号登录与绑定](docs/huawei-login-zh.md)
 - [客户端安装包接入（Android）](#客户端安装包接入android)
