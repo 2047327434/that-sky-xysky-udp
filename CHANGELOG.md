@@ -6,18 +6,11 @@ All notable changes to Skyline Admin Console are documented here. The format fol
 
 ### Added
 
-- `launcher/`: Android launcher app (Java, no AndroidX) that logs in against `/launcher/oauth_signin`, stores one session per server, and launches the installed client with the account passed as Intent extras.
-- `.github/workflows/launcher.yml`: builds the debug APK and uploads it as an artifact.
 
 ## [2.9.0] - 2026-12-06
 
 ### Added
 
-- Launcher accounts (`launcher_accounts`, `launcher_codes` in `ADMIN_STATE_DB`) with an admin page at `/admin/launcher` to issue, disable, reset and delete them.
-- Public launcher login flow: `GET/POST /launcher/oauth_signin` renders the credential page, `GET /launcher/oauth_redirect` consumes a one-time code and returns `{id, token, alias, expires_at}`.
-- Bridge actions `launcher-session` (official `sessionRepository.createSession`) and `session-delete` (single session removal through `api.database`).
-- `plugins/launcher-auth.js`: accepts a launcher session token at `POST /account/auth/login` when the request type is `Twitch` or `Launcher`, and falls back to the official handler otherwise.
-- `docs/launcher-zh.md` describing the contract, tables, shell-side changes and troubleshooting.
 
 ### Notes
 

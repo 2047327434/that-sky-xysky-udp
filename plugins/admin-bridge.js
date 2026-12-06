@@ -10,7 +10,7 @@ const SYSTEM_BROADCAST_USER_ID = process.env.SYSTEM_BROADCAST_USER_ID || '000000
 let ChatDatabaseSync = null;
 try { ({ DatabaseSync: ChatDatabaseSync } = require('node:sqlite')); } catch {}
 const files = new Set(['motd.json', 'build_version.json', 'shop.json', 'generic_shops.json', 'currency_defs.json', 'event_currency_defs.json', 'quest_defs.json', 'buff_defs.json', 'consumable_defs.json', 'relationship_abilities.json', 'pickup_definitions.json', 'pickup_emitters.generated.json', 'pickup_emitter_overrides.json', 'reward_rotation_defs.json', 'vote_groups.json', 'wax_yield.json']);
-const writes = new Set(['username', 'currency', 'unlock', 'consumable', 'buff', 'outfit-save', 'collectible-set', 'wing-set', 'userdata-save', 'friend-operation', 'social-comments', 'social-state', 'progress-operation', 'unlock-batch', 'session-revoke-all', 'launcher-session', 'session-delete', 'magic-send', 'message-send', 'message-broadcast', 'message-update', 'message-delete', 'infraction-create', 'infraction-revoke', 'quest-update', 'quest-reset', 'quest-collect', 'quest-expire', 'quest-fail-dailies', 'player-tasks-reset', 'player-tasks-expire', 'season-progress', 'daily-config', 'daily-refresh', 'event-write', 'event-reload', 'static-write', 'ws-send', 'ws-broadcast', 'system-send', 'system-broadcast', 'height-set', 'grant-currency-all', 'grant-spells-all']);
+const writes = new Set(['username', 'currency', 'unlock', 'consumable', 'buff', 'outfit-save', 'collectible-set', 'wing-set', 'userdata-save', 'friend-operation', 'social-comments', 'social-state', 'progress-operation', 'unlock-batch', 'session-revoke-all', 'session-delete', 'magic-send', 'message-send', 'message-broadcast', 'message-update', 'message-delete', 'infraction-create', 'infraction-revoke', 'quest-update', 'quest-reset', 'quest-collect', 'quest-expire', 'quest-fail-dailies', 'player-tasks-reset', 'player-tasks-expire', 'season-progress', 'daily-config', 'daily-refresh', 'event-write', 'event-reload', 'static-write', 'ws-send', 'ws-broadcast', 'system-send', 'system-broadcast', 'height-set', 'grant-currency-all', 'grant-spells-all']);
 
 function string(value, name, max = 256, optional = false) {
   if (optional && (value === undefined || value === null || value === '')) return '';
@@ -375,24 +375,6 @@ module.exports = {
         return { userId: id, changed, path: 'official' };
       },
       'session-revoke-all': async b => { const id = await userExists(uid(b)); await db.sessionRepository.deleteUserSessions(id); return { userId: id, path: 'official' }; },
-      'launcher-session': async b => {
-        const id = await userExists(uid(b));
-        const ttlDays = integer(b.ttlDays ?? 7, '有效期天数', 1, 90);
-        const token = crypto.randomBytes(16).toString('hex');
-        const expiresAt = Math.floor(Date.now() / 1000) + ttlDays * 86400;
-        // 官方 createSession 内部会哈希令牌，这里必须传原文。
-        await db.sessionRepository.createSession(token, id, crypto.randomUUID(), crypto.randomUUID(), expiresAt);
-        return { token, expiresAt, userId: id };
-      },
-      'launcher-session-check': async b => {
-        const token = string(b.token, '会话令牌', 256);
-        let row = await db.sessionRepository.getSessionByToken(token);
-        if (!row) row = await db.sessionRepository.getSessionByToken(crypto.createHash('sha256').update(token).digest('hex'));
-        if (!row || (row.expires_at && Number(row.expires_at) * 1000 < Date.now())) throw new Error('会话无效或已过期');
-        const user = await db.userRepository.getUser(String(row.user_id));
-        if (!user) throw new Error('会话用户不存在');
-        return { userId: row.user_id, alias: user.username || '' };
-      },
       'session-delete': async b => {
         const id = await userExists(uid(b));
         const raw = string(b.token, '会话令牌', 256);
