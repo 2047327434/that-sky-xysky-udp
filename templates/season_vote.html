@@ -1,0 +1,68 @@
+{% extends 'base.html' %}
+{% macro value(item, fallback='—') -%}
+  {{- item if item is defined and item is not none and item != '' else fallback -}}
+{%- endmacro %}
+{% block title %}季节返场投票{% endblock %}
+{% block content %}
+<div class="vote-shell">
+  <section class="vote-head">
+    <p class="eyebrow">SEASON COMEBACK VOTE</p>
+    <h1>季节返场投票</h1>
+    <p class="vote-head__note">每天投票选出次日返场的季节，次日 00:00 起持续 24 小时。每个游戏 ID 与每个网络每天各限一票。</p>
+    <p class="vote-head__date">今日 {{ today }} · 已投 {{ total }} 票</p>
+  </section>
+
+  {% if error %}<div class="flash flash--error" role="status">{{ error }}</div>{% endif %}
+  {% if success %}<div class="flash flash--success" role="status">{{ success }}</div>{% endif %}
+
+  <section class="panel vote-form-panel">
+    <div class="panel__header"><div><p class="section-kicker">CAST A VOTE</p><h2>投出你的一票</h2><p class="panel__subtitle">需要填写游戏内完整 ID（UUID，形如 2c475e4f-2463-45e1-8f01-4f4ecc2c9125），ID 不存在无法提交。</p></div></div>
+    <form class="vote-form" method="post" action="{{ url_for('season_vote_page') }}">
+      <input type="hidden" name="nonce" value="{{ nonce }}">
+      <div class="field">
+        <label for="vote-player">游戏 ID</label>
+        <input id="vote-player" name="player_id" maxlength="64" required autocomplete="off" spellcheck="false" placeholder="例如 2c475e4f-2463-45e1-8f01-4f4ecc2c9125">
+      </div>
+      <div class="field">
+        <label for="vote-season">返场季节</label>
+        <select id="vote-season" name="season" required>
+          {% for item in seasons %}
+          <option value="{{ item.number }}">第 {{ item.number }} 季 · {{ item.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button class="button button--primary vote-form__submit" type="submit">提交投票</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">TODAY</p><h2>今日票数</h2><p class="panel__subtitle">按票数从高到低排列；票数相同时按季节序号排序。</p></div></div>
+    <ol class="vote-rank">
+      {% for item, count in ranking %}
+      <li class="vote-rank__row">
+        <span class="vote-rank__season">第 {{ item.number }} 季<small>{{ item.label }}</small></span>
+        <span class="vote-rank__bar"><i style="width: {{ ((count / ranking[0][1] * 100) if ranking[0][1] else 0)|round(1) }}%"></i></span>
+        <span class="vote-rank__count">{{ count }} 票</span>
+      </li>
+      {% endfor %}
+    </ol>
+    {% if not total %}<p class="vote-empty">今天还没有人投票，你可以投出第一票。</p>{% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">RECENT DAYS</p><h2>最近 7 天</h2><p class="panel__subtitle">按日期统计各季节得票。</p></div></div>
+    <div class="vote-days">
+      {% for day in history %}
+      <article class="vote-day">
+        <header><strong>{{ day.date }}</strong><span>共 {{ day.total }} 票</span></header>
+        <div class="vote-day__chips">
+          {% for row in day.seasons %}<span class="vote-chip">S{{ row.season }} · {{ row.total }} 票</span>{% endfor %}
+        </div>
+      </article>
+      {% else %}
+      <p class="vote-empty">还没有投票记录。</p>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+{% endblock %}

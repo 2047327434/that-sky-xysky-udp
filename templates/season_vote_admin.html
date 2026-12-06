@@ -1,0 +1,76 @@
+{% extends 'base.html' %}
+{% macro value(item, fallback='—') -%}
+  {{- item if item is defined and item is not none and item != '' else fallback -}}
+{%- endmacro %}
+{% block title %}季节投票{% endblock %}
+{% block content %}
+<div class="page-stack">
+  <section class="page-intro">
+    <div>
+      <p class="eyebrow">SEASON COMEBACK VOTE</p>
+      <h1>季节投票</h1>
+      <p class="page-intro__description">玩家在公开投票页提交游戏 ID 与想返场的季节，每个 ID 与每个网络每天各限一票。今日最高票季节可一键排到明日 00:00 起 24 小时。</p>
+    </div>
+    <a class="button button--outline" href="{{ url_for('season_vote_page') }}" target="_blank" rel="noopener">打开投票页</a>
+  </section>
+
+  <section class="overview-kpis" aria-label="投票概览">
+    <div class="overview-kpi"><span class="overview-kpi__label">今日票数</span><strong>{{ total_today }}</strong><span class="overview-kpi__meta">{{ today }}</span></div>
+    <div class="overview-kpi overview-kpi--green"><span class="overview-kpi__label">明日候选</span><strong class="stat-card__value--text">{% if winner %}第 {{ winner }} 季 · {{ labels.get(winner, '') }}{% else %}暂无{% endif %}</strong><span class="overview-kpi__meta">按今日票数取最高</span></div>
+    <div class="overview-kpi"><span class="overview-kpi__label">累计票数</span><strong>{{ total_all }}</strong><span class="overview-kpi__meta">全部日期合计</span></div>
+    <div class="overview-kpi overview-kpi--alert"><span class="overview-kpi__label">排期状态</span><strong class="stat-card__value--text">{% if tomorrow_season and tomorrow_season.covers_tomorrow %}已排明日{% elif tomorrow_season %}其他时间{% else %}未排期{% endif %}</strong><span class="overview-kpi__meta">{% if tomorrow_season %}{{ tomorrow_season.start }} → {{ tomorrow_season.end }}{% else %}等待投票结果{% endif %}</span></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">SCHEDULE</p><h2>一键提交排期</h2><p class="panel__subtitle">把今日最高票季节排到 {{ tomorrow }} 00:00 起 24 小时；写入前自动备份，事件引擎拒绝时会回滚。</p></div></div>
+    {% if winner %}
+    <div class="inline-fields">
+      <form method="post" action="{{ url_for('season_vote_schedule') }}" onsubmit="return confirm('确认把第 {{ winner }} 季排到 {{ tomorrow }} 00:00 起 24 小时？');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="button button--primary" type="submit">提交第 {{ winner }} 季排期</button>
+      </form>
+      <a class="button button--quiet" href="{{ url_for('seasons') }}">打开季节排期</a>
+    </div>
+    {% if tomorrow_season %}
+    <p class="panel__subtitle">当前该季节窗口：{{ tomorrow_season.start }} → {{ tomorrow_season.end }}{% if tomorrow_season.covers_tomorrow %}（已覆盖明日）{% endif %}</p>
+    {% endif %}
+    {% else %}
+    <div class="empty-state"><strong>今天还没有投票</strong><span>有票数后即可一键提交明日排期。</span></div>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">TODAY RANKING</p><h2>今日排行</h2><p class="panel__subtitle">票数相同时按累计票数与季节序号排序。</p></div></div>
+    <div class="monitor-table-wrap">
+      <table class="monitor-table">
+        <thead><tr><th scope="col">季节</th><th scope="col">今日票数</th><th scope="col">累计票数</th></tr></thead>
+        <tbody>
+          {% for item, today_count, all_count in ranking %}
+          <tr><td>第 {{ item.number }} 季 · {{ item.label }}</td><td>{{ today_count }}</td><td>{{ all_count }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">DAILY BREAKDOWN</p><h2>按日统计</h2><p class="panel__subtitle">最近 {{ days }} 天每个季节的得票；仅显示有票数的季节。</p></div>
+      <form class="inline-fields" method="get">
+        <div class="field"><label for="vote-days">范围</label><select id="vote-days" name="days" onchange="this.form.submit()"><option value="7" {% if days == 7 %}selected{% endif %}>最近 7 天</option><option value="14" {% if days == 14 %}selected{% endif %}>最近 14 天</option><option value="30" {% if days == 30 %}selected{% endif %}>最近 30 天</option></select></div>
+      </form>
+    </div>
+    <div class="vote-days">
+      {% for day in history %}
+      <article class="vote-day">
+        <header><strong>{{ day.date }}</strong><span>共 {{ day.total }} 票</span></header>
+        <div class="vote-day__chips">
+          {% for row in day.seasons %}<span class="vote-chip">S{{ row.season }}{% if labels.get(row.season) %} · {{ labels.get(row.season) }}{% endif %} · {{ row.total }} 票</span>{% endfor %}
+        </div>
+      </article>
+      {% else %}
+      <p class="vote-empty">所选范围内没有投票记录。</p>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+{% endblock %}

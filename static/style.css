@@ -884,3 +884,34 @@ td.overview-mono { overflow: hidden; color: #5f7568; font-family: ui-monospace, 
   .monitor-table--network th:nth-child(1),
   .monitor-table--network td:nth-child(1) { width: 40%; }
 }
+
+/* 季节返场投票 */
+.vote-shell { display: grid; gap: 14px; width: min(100% - 32px, 720px); margin: 0 auto; padding: 22px 0 40px; }
+.vote-head { display: grid; gap: 6px; }
+.vote-head h1 { color: #294236; font-size: clamp(22px, 5vw, 30px); letter-spacing: -.03em; }
+.vote-head__note { color: var(--muted); font-size: 13px; line-height: 1.6; }
+.vote-head__date { color: var(--faint); font-size: 12px; }
+.vote-form { display: grid; gap: 10px; }
+.vote-form .field { min-width: 0; }
+.vote-form input, .vote-form select { width: 100%; }
+.vote-form__submit { min-height: 44px; }
+.vote-rank { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.vote-rank__row { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr) auto; align-items: center; gap: 10px; }
+.vote-rank__season { display: grid; gap: 1px; font-size: 13px; font-weight: 700; color: #35513f; }
+.vote-rank__season small { color: var(--faint); font-size: 11px; font-weight: 500; }
+.vote-rank__bar { height: 8px; border-radius: 999px; background: #eef6f0; overflow: hidden; }
+.vote-rank__bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #7fd3a4, #46ae7f); }
+.vote-rank__count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vote-days { display: grid; gap: 10px; }
+.vote-day { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: #fff; }
+.vote-day header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; }
+.vote-day header strong { color: #35513f; font-size: 13px; }
+.vote-day header span { color: var(--faint); font-size: 11px; }
+.vote-day__chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.vote-chip { padding: 3px 8px; border-radius: 999px; background: var(--green-soft); color: var(--green-dark); font-size: 11px; font-weight: 600; }
+.vote-empty { color: var(--faint); font-size: 12px; }
+@media (max-width: 560px) {
+  .vote-shell { width: 100%; padding: 14px 10px 30px; }
+  .vote-rank__row { grid-template-columns: minmax(0, 1fr) auto; }
+  .vote-rank__bar { grid-column: 1 / -1; order: 3; }
+}

@@ -34,6 +34,7 @@
 - 任务进度查询，按玩家重置或清理
 - 季节排期：结构化编辑 `season.yaml`，保存后热重载并校验，失败回滚
 - 活动日程与预览，按北京时间查看生效、即将开始与已结束
+- 季节返场投票：玩家按游戏 ID 每日一票，后台按日统计并可一键排到次日 24 小时
 
 ### 社交与审核
 
@@ -235,6 +236,7 @@ journalctl -u xysky-admin -n 100 --no-pager
 | [docs/huawei-login-zh.md](docs/huawei-login-zh.md) | 华为登录与绑定 |
 | [docs/new-player-bundle-zh.md](docs/new-player-bundle-zh.md) | 新手大礼包实现方式 |
 | [docs/android-client-zh.md](docs/android-client-zh.md) | Android 客户端接入自部署服务器 |
+| [docs/season-vote-zh.md](docs/season-vote-zh.md) | 季节返场投票与一键排期 |
 
 近期发布：
 

@@ -645,6 +645,23 @@ def ensure_admin_insights_schema(database):
         writer.execute('CREATE INDEX IF NOT EXISTS idx_report_decisions_decision ON report_decisions(decision)')
 
 
+def ensure_season_vote_schema(database):
+    path = Path(database).resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path, timeout=10)) as writer, writer:
+        writer.execute("""CREATE TABLE IF NOT EXISTS season_votes (
+            vote_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            player_id TEXT NOT NULL,
+            season INTEGER NOT NULL,
+            vote_date TEXT NOT NULL,
+            ip_hash TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            UNIQUE(player_id, vote_date),
+            UNIQUE(ip_hash, vote_date)
+        )""")
+        writer.execute('CREATE INDEX IF NOT EXISTS idx_season_votes_date ON season_votes(vote_date, season)')
+
+
 def ensure_trend_schema(database):
     path = Path(database).resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -977,6 +994,9 @@ def create_app(config=None):
         TREND_DATABASE=env_path('XYSKY_TREND_DATABASE', '/opt/xysky-admin/state/trends.db'),
         CHAT_ARCHIVE_DB=env_path('XYSKY_CHAT_ARCHIVE_DB', '/opt/xysky-admin/state/chat_archive.db'),
         BEHAVIOR_DB=env_path('XYSKY_BEHAVIOR_DB', '/opt/xysky-admin/state/behavior_watch.db'),
+        SEASON_VOTE_DB=env_path('XYSKY_SEASON_VOTE_DB', '/opt/xysky-admin/state/season_vote.db'),
+        SEASON_VOTE_MIN=env_int('XYSKY_SEASON_VOTE_MIN', 8),
+        SEASON_VOTE_MAX=env_int('XYSKY_SEASON_VOTE_MAX', 32),
         ADMIN_STATE_DB=env_path('XYSKY_ADMIN_STATE_DB', '/opt/xysky-admin/state/admin.db'),
         ITEM_CATALOG=env_path('XYSKY_ITEM_CATALOG', '/opt/xysky/data/clients/all_items.json'),
         CONSUMABLE_DEFS=env_path('XYSKY_CONSUMABLE_DEFS', '/opt/xysky/data/server/consumable_defs.json'),
@@ -1024,6 +1044,7 @@ def create_app(config=None):
         ensure_new_player_bundle_schema(app.config['DATABASE'])
         ensure_chat_messages_schema(app.config['DATABASE'])
     ensure_admin_insights_schema(app.config['ADMIN_STATE_DB'])
+    ensure_season_vote_schema(app.config['SEASON_VOTE_DB'])
     ensure_trend_schema(app.config['TREND_DATABASE'])
     try:
         ensure_moderation_schema(app.config['CHAT_ARCHIVE_DB'], app.config['MODERATION_TERMS_FILE'])
@@ -1272,7 +1293,7 @@ def create_app(config=None):
 
     @app.before_request
     def protect_post():
-        if request.method == 'POST':
+        if request.method == 'POST' and request.path != '/vote':
             expected = session.get('csrf_token', '')
             received = request.form.get('csrf_token', '')
             if not expected or not hmac.compare_digest(expected, received):
@@ -3002,6 +3023,294 @@ def create_app(config=None):
 
     def player_arg():
         return request.args.get('player', '').strip()[:128]
+
+    # ---- 季节返场投票 ----
+
+    PLAYER_ID_PATTERN = re.compile(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
+    vote_signer = URLSafeTimedSerializer(app.secret_key, salt='season-vote')
+    vote_attempts = {}
+    vote_lock = threading.Lock()
+
+    def vote_connection(write=False):
+        path = Path(app.config['SEASON_VOTE_DB']).resolve()
+        if not path.is_file():
+            return None
+        if write:
+            connection = sqlite3.connect(path, timeout=5)
+        else:
+            uri = quote(str(path), safe='/')
+            connection = sqlite3.connect(f'file:{uri}?mode=ro', uri=True, timeout=3)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    def vote_today(offset=0):
+        return (datetime.now(timezone(timedelta(hours=8))) + timedelta(days=offset)).strftime('%Y-%m-%d')
+
+    def vote_client_ip():
+        for header in ('CF-Connecting-IP', 'X-Real-IP'):
+            value = (request.headers.get(header) or '').strip()
+            if value:
+                return value[:64]
+        forwarded = (request.headers.get('X-Forwarded-For') or '').split(',')[0].strip()
+        return (forwarded or request.remote_addr or 'unknown')[:64]
+
+    def vote_ip_hash(ip):
+        return hmac.new(app.secret_key.encode('utf-8'), ip.encode('utf-8'), hashlib.sha256).hexdigest()
+
+    def vote_throttle(ip):
+        now = time.time()
+        with vote_lock:
+            bucket = vote_attempts.setdefault(ip, deque())
+            while bucket and bucket[0] < now - 60:
+                bucket.popleft()
+            if len(bucket) >= 6:
+                return False
+            bucket.append(now)
+        return True
+
+    def vote_available_seasons():
+        try:
+            text = Path(app.config['SEASON_FILE']).read_text(encoding='utf-8')
+            ids = [row['id'] for row in season_editor.inventory(text)]
+        except (OSError, ValueError, KeyError):
+            ids = []
+        seasons = []
+        for season_id in ids:
+            match = re.fullmatch(r'season_(\d{2})', season_id)
+            if not match:
+                continue
+            number = int(match.group(1))
+            if app.config['SEASON_VOTE_MIN'] <= number <= app.config['SEASON_VOTE_MAX']:
+                seasons.append({'number': number, 'season_id': season_id, 'label': SEASON_NAMES.get(season_id, season_id)})
+        seasons.sort(key=lambda item: item['number'])
+        return seasons
+
+    def vote_counts(date_text):
+        connection = vote_connection()
+        if connection is None:
+            return {}
+        with closing(connection):
+            rows = connection.execute('SELECT season, COUNT(*) AS total FROM season_votes WHERE vote_date=? GROUP BY season', (date_text,)).fetchall()
+        return {int(row['season']): int(row['total']) for row in rows}
+
+    def vote_winner(date_text):
+        counts = vote_counts(date_text)
+        if not counts:
+            return None
+        return max(counts.items(), key=lambda item: (item[1], -item[0]))[0]
+
+    def vote_day_history(days=14):
+        start = vote_today(-(days - 1))
+        connection = vote_connection()
+        if connection is None:
+            return []
+        with closing(connection):
+            rows = connection.execute(
+                'SELECT vote_date, season, COUNT(*) AS total FROM season_votes WHERE vote_date>=? '
+                'GROUP BY vote_date, season ORDER BY vote_date DESC, season ASC', (start,)).fetchall()
+        grouped = {}
+        for row in rows:
+            entry = grouped.setdefault(row['vote_date'], {'date': row['vote_date'], 'total': 0, 'seasons': []})
+            entry['seasons'].append({'season': int(row['season']), 'total': int(row['total'])})
+            entry['total'] += int(row['total'])
+        return list(grouped.values())
+
+    def vote_totals():
+        connection = vote_connection()
+        if connection is None:
+            return {}
+        with closing(connection):
+            rows = connection.execute('SELECT season, COUNT(*) AS total FROM season_votes GROUP BY season').fetchall()
+        return {int(row['season']): int(row['total']) for row in rows}
+
+    def vote_player_row(player_id):
+        try:
+            return db().execute('SELECT user_id, username FROM users WHERE user_id=?', (player_id,)).fetchone()
+        except sqlite3.Error:
+            return None
+
+    def schedule_season_window(season_id, start_text, end_text):
+        path = (Path(app.config['EVENT_DIR']) / Path(app.config['SEASON_FILE']).name).resolve()
+        params = {'action': 'select', 'selected': season_id, 'start': start_text, 'end': end_text,
+                  'collection': '', 'enabled': ''}
+        with open(str(path) + '.lock', 'a', encoding='utf-8') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            text = path.read_text(encoding='utf-8')
+            updated = season_editor.apply(text, **params)
+            if updated == text:
+                return True, '排期已经是该时间窗，无需修改', None
+            backup = path.parent / (path.name + '.backup.' + uuid.uuid4().hex)
+            fd = os.open(backup, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            with os.fdopen(fd, 'w', encoding='utf-8') as output:
+                output.write(text)
+                output.flush()
+                os.fsync(output.fileno())
+            fd, temp = tempfile.mkstemp(prefix='.season-', dir=path.parent)
+            try:
+                os.fchmod(fd, path.stat().st_mode & 0o777)
+                with os.fdopen(fd, 'w', encoding='utf-8') as output:
+                    output.write(updated)
+                    output.flush()
+                    os.fsync(output.fileno())
+                os.replace(temp, path)
+            finally:
+                if os.path.exists(temp):
+                    os.unlink(temp)
+        reload_ok = False
+        reload_error = None
+        try:
+            official_call('event-reload', {}, timeout=15)
+            event_data = official_call('event', {}, timeout=15)
+            reload_ok = season_event_matches(event_data.get('doc') or {}, updated, params)
+        except RuntimeError as exc:
+            reload_error = str(exc)
+        if reload_ok:
+            record_season_reload(path.name, path.stat().st_mtime)
+            return True, '排期已提交，事件引擎已重载', backup
+        restored = False
+        try:
+            fd, temp = tempfile.mkstemp(prefix='.season-rollback-', dir=path.parent)
+            try:
+                os.fchmod(fd, path.stat().st_mode & 0o777)
+                with os.fdopen(fd, 'w', encoding='utf-8') as output:
+                    output.write(text)
+                    output.flush()
+                    os.fsync(output.fileno())
+                os.replace(temp, path)
+            finally:
+                if os.path.exists(temp):
+                    os.unlink(temp)
+            official_call('event-reload', {}, timeout=15)
+            restored = True
+        except (OSError, RuntimeError):
+            app.logger.exception('季节投票排期回滚失败')
+        app.logger.info('季节投票排期失败 season=%s rollback=%s error=%s', season_id, restored, reload_error)
+        return False, ('事件引擎未接受排期，已回滚' if restored else '事件引擎未接受排期，回滚失败，请人工检查'), backup
+
+    @app.route('/vote', methods=['GET', 'POST'])
+    def season_vote_page():
+        today = vote_today()
+        seasons = vote_available_seasons()
+        error = None
+        success = None
+        if request.method == 'POST':
+            ip = vote_client_ip()
+            if not vote_throttle(ip):
+                error = '提交过于频繁，请一分钟后再试'
+            else:
+                try:
+                    payload = vote_signer.loads(request.form.get('nonce', ''), max_age=3600)
+                    if payload.get('ip') != vote_ip_hash(ip):
+                        raise BadSignature('ip')
+                except BadSignature:
+                    error = '页面已过期，请刷新后重试'
+            if not error:
+                player_id = request.form.get('player_id', '').strip().lower()[:64]
+                try:
+                    season = int(request.form.get('season', ''))
+                except ValueError:
+                    season = -1
+                allowed = {item['number'] for item in seasons}
+                if not PLAYER_ID_PATTERN.match(player_id):
+                    error = '游戏 ID 格式不正确，需要完整的 UUID'
+                elif season not in allowed:
+                    error = '请选择要返场的季节'
+                elif vote_player_row(player_id) is None:
+                    error = '该游戏 ID 不存在，请确认后重新填写'
+                else:
+                    ip_hash = vote_ip_hash(ip)
+                    connection = vote_connection(write=True)
+                    if connection is None:
+                        error = '投票服务暂不可用，请稍后再试'
+                    else:
+                        with closing(connection) as writer, writer:
+                            duplicate_id = writer.execute(
+                                'SELECT 1 FROM season_votes WHERE player_id=? AND vote_date=?', (player_id, today)).fetchone()
+                            duplicate_ip = writer.execute(
+                                'SELECT 1 FROM season_votes WHERE ip_hash=? AND vote_date=?', (ip_hash, today)).fetchone()
+                            if duplicate_id:
+                                error = '该游戏 ID 今天已经投过票了'
+                            elif duplicate_ip:
+                                error = '当前网络今天已经投过票了'
+                            else:
+                                writer.execute(
+                                    'INSERT INTO season_votes(player_id,season,vote_date,ip_hash,created_at) VALUES (?,?,?,?,?)',
+                                    (player_id, season, today, ip_hash, int(time.time())))
+                                success = f'投票成功：{SEASON_NAMES.get(f"season_{season:02d}", f"第 {season} 季")}'
+        counts = vote_counts(today)
+        ranking = sorted(((item, counts.get(item['number'], 0)) for item in seasons),
+                         key=lambda pair: (-pair[1], pair[0]['number']))
+        nonce = vote_signer.dumps({'ip': vote_ip_hash(vote_client_ip())})
+        return render_template('season_vote.html', today=today, seasons=seasons, ranking=ranking,
+                               counts=counts, total=sum(counts.values()), history=vote_day_history(7),
+                               nonce=nonce, error=error, success=success)
+
+    @app.get('/admin/season-vote')
+    @login_required
+    def season_vote_admin():
+        try:
+            days = max(3, min(30, int(request.args.get('days', '7'))))
+        except ValueError:
+            days = 7
+        today = vote_today()
+        tomorrow = vote_today(1)
+        seasons = vote_available_seasons()
+        labels = {item['number']: item['label'] for item in seasons}
+        today_counts = vote_counts(today)
+        winner = vote_winner(today)
+        totals = vote_totals()
+        history = vote_day_history(days)
+        schedule_state = None
+        tomorrow_season = None
+        if winner is not None:
+            season_id = f'season_{winner:02d}'
+            try:
+                text = Path(app.config['SEASON_FILE']).read_text(encoding='utf-8')
+                for window in season_editor.main_windows(text):
+                    if window['id'] != season_id:
+                        continue
+                    start_local = window['start']
+                    end_local = window['end']
+                    tomorrow_season = {
+                        'season': winner,
+                        'label': labels.get(winner, season_id),
+                        'season_id': season_id,
+                        'start': start_local.strftime('%Y-%m-%d %H:%M'),
+                        'end': end_local.strftime('%Y-%m-%d %H:%M'),
+                        'covers_tomorrow': start_local.strftime('%Y-%m-%d') == tomorrow,
+                    }
+                    break
+            except (OSError, ValueError, KeyError):
+                tomorrow_season = None
+        ranking = sorted(((item, today_counts.get(item['number'], 0), totals.get(item['number'], 0)) for item in seasons),
+                         key=lambda row: (-row[1], -row[2], row[0]['number']))
+        return render_template('season_vote_admin.html', today=today, tomorrow=tomorrow, days=days,
+                               ranking=ranking, history=history, winner=winner, labels=labels,
+                               tomorrow_season=tomorrow_season, total_today=sum(today_counts.values()),
+                               total_all=sum(totals.values()))
+
+    @app.post('/admin/season-vote/schedule')
+    @login_required
+    def season_vote_schedule():
+        today = vote_today()
+        winner = vote_winner(today)
+        if winner is None:
+            flash('今天还没有任何投票，无法提交排期。', 'error')
+            return redirect(url_for('season_vote_admin'))
+        season_id = f'season_{winner:02d}'
+        start_text = f'{vote_today(1)}T00:00:00'
+        end_text = f'{vote_today(2)}T00:00:00'
+        try:
+            ok, message, backup = schedule_season_window(season_id, start_text, end_text)
+        except (OSError, ValueError) as exc:
+            app.logger.exception('季节投票排期写入失败 season=%s', season_id)
+            flash(f'排期写入失败：{exc}', 'error')
+            return redirect(url_for('season_vote_admin'))
+        audit_moderation(None, 'season_vote_schedule', '按投票结果提交季节排期',
+                         {'season': winner, 'start': start_text, 'end': end_text, 'ok': ok,
+                          'backup': backup.name if backup else None})
+        flash(f'{message}：第 {winner} 季 · {start_text[:10]} 00:00 起 24 小时', 'success' if ok else 'error')
+        return redirect(url_for('season_vote_admin'))
 
     @app.get('/admin/players')
     @login_required

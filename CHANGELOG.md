@@ -2,6 +2,17 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
+## [2.11.0] - 2026-12-06
+
+### Added
+
+- 季节返场投票：公开页 `/vote`，玩家填写完整游戏 ID 选择季节，ID 不存在直接拒绝。
+- 投票限制：同一 ID 每天一票、同一 IP 每天一票、单 IP 每分钟最多 6 次提交。
+- 独立投票库 `season_vote.db`，IP 仅保存 HMAC 哈希，日期按北京时间。
+- 后台「任务与活动 → 季节投票」：今日票数、明日候选、累计票数、今日排行、最近 7/14/30 天按日统计。
+- 一键排期：把今日最高票季节排到次日 00:00 起 24 小时，复用季节编辑器，写入前备份、重载校验、失败回滚，并记录审计。
+- `docs/season-vote-zh.md` 与 nginx `/vote` 反代示例。
+
 ## [2.10.1] - 2026-12-06
 
 ### Added
