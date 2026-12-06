@@ -17,6 +17,10 @@ launcher_activity_source = ROOT / 'tools/CanvasLauncherLoginActivity.java'
 launcher_activity_target = CANVAS / 'app/src/main/java/git/artdeell/skymodloader/LauncherLoginActivity.java'
 skyline_home_source = ROOT / 'tools/SkylineHomeActivity.java'
 skyline_home_target = CANVAS / 'app/src/main/java/git/artdeell/skymodloader/SkylineHomeActivity.java'
+twitch_source = ROOT / 'tools/CanvasTwitchAccount.java'
+bridge_source = ROOT / 'tools/CanvasLauncherBridge.java'
+bridge_target = CANVAS / 'app/src/main/java/git/artdeell/skymodloader/LauncherBridge.java'
+system_accounts = CANVAS / 'app/src/main/java/com/tgc/sky/SystemAccounts_android.java'
 canvas_gradle = CANVAS / 'app/build.gradle'
 
 text = build_config.read_text()
@@ -45,7 +49,7 @@ text, count = text.replace(
 assert count == 1
 web_login.write_text(text)
 
-twitch.write_text('''package git.artdeell.skymodloader.auth;\n\nimport android.content.Context;\nimport android.content.SharedPreferences;\n\nimport com.tgc.sky.accounts.SystemAccountType;\n\npublic class Twitch extends WebLogin {\n    private static final String PREFS = "launcher_auth";\n\n    public Twitch() {\n        super("Launcher", loadToken(), SystemAccountType.kSystemAccountType_Twitch);\n    }\n\n    @Override\n    public void SignOut() {\n        try {\n            Context context = git.artdeell.skymodloader.SMLApplication.deez();\n            if (context != null) context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply();\n        } catch (Throwable ignored) {}\n        super.SignOut();\n    }\n\n    private static String loadToken() {\n        try {\n            Context context = git.artdeell.skymodloader.SMLApplication.deez();\n            if (context == null) return "";\n            SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);\n            return prefs.getString("token", "");\n        } catch (Throwable ignored) {\n            return "";\n        }\n    }\n}\n''')
+twitch.write_text(twitch_source.read_text())
 
 main = main_activity.read_text()
 package_line = '        SKY_PACKAGE_NAME = sharedPreferences.getString("sky_package_name", "com.tgc.sky.android");'
@@ -77,6 +81,25 @@ assert server_block in main
 main = main.replace(server_block, server_replacement, 1)
 main = main.replace('    private static final int LAUNCHER_LOGIN_REQUEST = 7311;\n\n', '    private static final int LAUNCHER_LOGIN_REQUEST = 7311;\n\n', 1)
 main_activity.write_text(main)
+
+accounts = system_accounts.read_text()
+helper = """    private boolean submitLauncherAccount() {
+        if (!git.artdeell.skymodloader.LauncherBridge.hasToken()) return false;
+        UpdateClientInfo(git.artdeell.skymodloader.LauncherBridge.clientInfo());
+        return true;
+    }
+
+"""
+marker = "    public void InitializeCredentials(int i) {\n"
+assert marker in accounts
+accounts = accounts.replace(marker, helper + marker, 1)
+for sig in ("    public void InitializeCredentials(int i) {\n        if (i < 0 || i >= SystemAccountType.values().length) return;\n",
+            "    public void SignIn(int i) {\n        if (i < 0 || i >= SystemAccountType.values().length) return;\n",
+            "    public void RefreshCredentials(int i) {\n        if (i < 0 || i >= SystemAccountType.values().length) return;\n"):
+    assert sig in accounts, sig
+    accounts = accounts.replace(sig, sig + "        if (submitLauncherAccount()) return;\n", 1)
+system_accounts.write_text(accounts)
+bridge_target.write_text(bridge_source.read_text())
 
 manager = manager_activity.read_text()
 manager = manager.replace('        setContentView(R.layout.mod_manager);\n', '        setContentView(R.layout.mod_manager);\n        ensureLauncherLogin();\n', 1)
