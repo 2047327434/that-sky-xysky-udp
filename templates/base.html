@@ -43,6 +43,7 @@
       {% if 'monitor' in allowed_modules %}<a class="primary-nav__link root-link{% if request.endpoint in ['monitor_page','monitor_data'] %} is-active{% endif %}" href="{{ url_for('monitor_page') }}">服务监控</a>{% endif %}
       {% if 'nodes' in allowed_modules %}<a class="primary-nav__link root-link{% if request.endpoint in ['nodes_page','nodes_data','nodes_merge'] %} is-active{% endif %}" href="{{ url_for('nodes_page') }}">节点管理</a>{% endif %}
       {% if 'trends' in allowed_modules %}<a class="primary-nav__link root-link{% if request.endpoint in ['trends_page','trends_data'] %} is-active{% endif %}" href="{{ url_for('trends_page') }}">趋势报表</a>{% endif %}
+      <a class="primary-nav__link root-link{% if request.endpoint == 'ban_requests_page' %} is-active{% endif %}" href="{{ url_for('ban_requests_page') }}">封禁申请</a>
       {% if is_super_admin %}<a class="primary-nav__link root-link{% if request.endpoint == 'admin_accounts' %} is-active{% endif %}" href="{{ url_for('admin_accounts') }}">子账号管理</a>{% endif %}
     </nav>
     <div class="sidebar__bottom"><form class="logout-form" action="{{ url_for('logout') }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button--quiet logout-button" type="submit">退出登录</button></form><p class="sidebar__caption">XYSky 官方 API 管理面板</p></div>

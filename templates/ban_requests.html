@@ -1,0 +1,58 @@
+{% extends 'base.html' %}
+{% macro value(item, fallback='—') -%}
+  {{- item if item is defined and item is not none and item != '' else fallback -}}
+{%- endmacro %}
+{% block title %}封禁申请{% endblock %}
+{% block content %}
+<div class="page-stack page-stack--compact">
+  <section class="page-intro">
+    <div>
+      <p class="eyebrow">BAN REQUESTS</p>
+      <h1>封禁申请</h1>
+      <p class="page-intro__description">{% if is_admin %}子账号提交的封禁申请在这里审批，批准后才会真正下发登录限制。{% else %}你提交的封禁申请需要主管理员确认后才会生效。{% endif %}</p>
+    </div>
+  </section>
+
+  <section class="overview-kpis" aria-label="封禁申请概览">
+    <div class="overview-kpi {% if pending %}overview-kpi--alert{% endif %}"><span class="overview-kpi__label">待确认</span><strong>{{ pending }}</strong><span class="overview-kpi__meta">等待主管理员处理</span></div>
+    <div class="overview-kpi"><span class="overview-kpi__label">当前列表</span><strong>{{ requests|length }}</strong><span class="overview-kpi__meta">最近 200 条</span></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">REQUESTS</p><h2>申请列表</h2><p class="panel__subtitle">来源包括玩家资料页、举报处理、消息审核与违规处罚创建。</p></div></div>
+    {% for item in requests %}
+    {% set status_class = {'pending':'status--negative','approved':'status--positive','rejected':'status--unknown'}.get(item.status, 'status--unknown') %}
+    <article class="moderation-card">
+      <div class="moderation-card__heading">
+        <div>
+          <strong>{{ value(item.target_user) }}</strong>
+          <span>{{ item.created_at|date_time }} · 申请人 {{ value(item.requester) }} · 来源 {{ {'user':'玩家资料','report':'举报处理','chat':'消息审核','infraction':'违规处罚'}.get(item.source, item.source) }}{% if item.source_ref %} #{{ item.source_ref }}{% endif %}</span>
+        </div>
+        <span class="status {{ status_class }}"><span class="status__dot" aria-hidden="true"></span>{% if item.status == 'pending' %}待确认{% elif item.status == 'approved' %}已批准{% else %}已驳回{% endif %}</span>
+      </div>
+      <dl class="moderation-meta">
+        <div><dt>时长</dt><dd>{% if not item.hours %}永久{% else %}{{ item.hours }} 小时{% endif %}</dd></div>
+        <div><dt>原因</dt><dd>{{ value(item.reason) }}</dd></div>
+        {% if item.decided_by %}<div><dt>处理人</dt><dd>{{ item.decided_by }}</dd></div>{% endif %}
+        {% if item.decision_note %}<div><dt>备注</dt><dd>{{ item.decision_note }}</dd></div>{% endif %}
+      </dl>
+      {% if is_admin and item.status == 'pending' %}
+      <div class="inline-fields moderation-card__actions">
+        <form method="post" action="{{ url_for('ban_request_approve', request_id=item.request_id) }}" class="inline-fields">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="field"><label class="sr-only" for="note-{{ item.request_id }}">审批备注</label><input id="note-{{ item.request_id }}" name="note" maxlength="200" placeholder="审批备注（可选）"></div>
+          <button class="button button--primary" type="submit" onclick="return confirm('批准后立即对 {{ item.target_user }} 下发登录封禁，确认？');">批准并封禁</button>
+        </form>
+        <form method="post" action="{{ url_for('ban_request_reject', request_id=item.request_id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="button button--quiet" type="submit">驳回</button>
+        </form>
+      </div>
+      {% endif %}
+    </article>
+    {% else %}
+    <div class="empty-state"><strong>没有封禁申请</strong><span>{% if is_admin %}子账号提交申请后会显示在这里。{% else %}你在各页面提交的封禁申请会显示在这里。{% endif %}</span></div>
+    {% endfor %}
+  </section>
+</div>
+{% endblock %}

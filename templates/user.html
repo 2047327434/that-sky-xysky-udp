@@ -216,7 +216,7 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="field"><label for="ban-reason">限制原因</label><input id="ban-reason" name="reason" maxlength="200" required></div>
       <div class="field"><label for="ban-hours">限制时长（小时）</label><input id="ban-hours" name="hours" type="number" min="1" max="8760" value="24" required></div>
-      <button class="button button--outline" type="submit">设置登录限制</button>
+      <button class="button button--outline" type="submit">{% if is_super_admin %}设置登录限制{% else %}提交封禁申请{% endif %}</button>
     </form>
   </section>
 </div>

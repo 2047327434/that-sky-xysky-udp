@@ -41,7 +41,7 @@
       <div class="field"><label for="infraction-type">处罚类型</label><select id="infraction-type" name="type">{% for value, label in type_options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></div>
       <div class="field"><label for="infraction-reason">原因</label><select id="infraction-reason" name="reason">{% for value, label in reason_options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></div>
       <div class="field"><label for="infraction-duration">时长</label><select id="infraction-duration" name="duration">{% for value, label in duration_options %}<option value="{{ value }}"{% if value == '168' %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
-      <button class="button button--primary" type="submit">创建处罚</button>
+      <button class="button button--primary" type="submit">{% if is_super_admin %}创建处罚{% else %}创建处罚（封禁需审批）{% endif %}</button>
     </form>
   </section>
 

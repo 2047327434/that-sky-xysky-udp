@@ -142,6 +142,7 @@ ADMIN_PERMISSIONS = {
 # 路径前缀 → 权限模块；未命中且属于 /admin/ 的请求一律拒绝（fail closed）
 PERMISSION_PREFIXES = (
     ('/admin/admins', 'admins'),
+    ('/admin/ban-requests', 'dashboard'),
     ('/admin/api/overview', 'dashboard'),
     ('/admin/api/monitor', 'monitor'),
     ('/admin/api/nodes', 'nodes'),
@@ -737,6 +738,28 @@ def ensure_admin_accounts_schema(database):
         )""")
 
 
+def ensure_ban_requests_schema(database):
+    path = Path(database).resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path, timeout=10)) as writer, writer:
+        writer.execute("""CREATE TABLE IF NOT EXISTS ban_requests (
+            request_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            requester TEXT NOT NULL,
+            target_user TEXT NOT NULL,
+            reason TEXT NOT NULL,
+            hours INTEGER,
+            source TEXT NOT NULL DEFAULT 'user',
+            source_ref TEXT,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at INTEGER NOT NULL,
+            decided_by TEXT,
+            decided_at INTEGER,
+            decision_note TEXT,
+            infraction_id INTEGER
+        )""")
+        writer.execute('CREATE INDEX IF NOT EXISTS idx_ban_requests_status ON ban_requests(status, created_at DESC)')
+
+
 def ensure_season_vote_schema(database):
     path = Path(database).resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1137,6 +1160,7 @@ def create_app(config=None):
         ensure_chat_messages_schema(app.config['DATABASE'])
     ensure_admin_insights_schema(app.config['ADMIN_STATE_DB'])
     ensure_admin_accounts_schema(app.config['ADMIN_STATE_DB'])
+    ensure_ban_requests_schema(app.config['ADMIN_STATE_DB'])
     ensure_season_vote_schema(app.config['SEASON_VOTE_DB'])
     ensure_trend_schema(app.config['TREND_DATABASE'])
     try:
@@ -1308,6 +1332,40 @@ def create_app(config=None):
         if path.startswith('/admin'):
             return None
         return 'dashboard'
+
+    def ban_requests_connection(write=False):
+        path = Path(app.config['ADMIN_STATE_DB']).resolve()
+        if write:
+            connection = sqlite3.connect(path, timeout=5)
+        else:
+            uri = quote(str(path), safe='/')
+            connection = sqlite3.connect(f'file:{uri}?mode=ro', uri=True, timeout=3)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    def submit_ban_request(target_user, reason, hours, source='user', source_ref=None):
+        connection = ban_requests_connection(write=True)
+        if connection is None:
+            raise RuntimeError('申请库不可用')
+        with closing(connection) as writer, writer:
+            cursor = writer.execute(
+                'INSERT INTO ban_requests(requester,target_user,reason,hours,source,source_ref,status,created_at) '
+                "VALUES (?,?,?,?,?,?,'pending',?)",
+                (current_admin(), target_user, reason, hours, source, None if source_ref is None else str(source_ref),
+                 int(time.time())))
+        insert_admin_audit(None, target_user, current_admin(), 'ban_request', '提交封禁申请',
+                           {'request_id': cursor.lastrowid, 'hours': hours, 'source': source, 'source_ref': source_ref})
+        return cursor.lastrowid
+
+    def execute_ban(target_user, reason, hours):
+        expires_at = 253402300799 if hours in (None, 0, 'permanent') else int(time.time()) + int(hours) * 3600
+        result = official_call('infraction-create', {'userId': target_user, 'infractionType': 'ban', 'reason': reason,
+                                                     'expiresAt': expires_at,
+                                                     'extra': {'access_type': 'login', 'client_reason': reason, 'total_points': 0}})
+        infraction_id = None
+        if isinstance(result, dict):
+            infraction_id = result.get('id') or result.get('infractionId') or result.get('infraction_id')
+        return expires_at, infraction_id
 
     def audit_moderation(player_id, action, summary, details=None):
         try:
@@ -2720,6 +2778,14 @@ def create_app(config=None):
             hours = 0
         if len(user_id) > 128 or not reason or len(reason) > 200 or not 1 <= hours <= 8760:
             abort(400)
+        if current_role() != 'admin':
+            try:
+                submit_ban_request(user_id, reason, hours, source='user')
+            except RuntimeError as error:
+                flash(f'提交封禁申请失败：{error}', 'error')
+                return redirect(url_for('user_detail', user_id=user_id))
+            flash('已提交封禁申请，等待主管理员确认后才会生效。', 'info')
+            return redirect(url_for('user_detail', user_id=user_id))
         expires_at = int(time.time()) + hours * 3600
         try:
             official_call('infraction-create', {'userId': user_id, 'infractionType': 'ban', 'reason': reason,
@@ -3635,6 +3701,89 @@ def create_app(config=None):
             flash('子账号不存在。', 'error')
         return redirect(url_for('admin_accounts'))
 
+    @app.get('/admin/ban-requests')
+    @login_required
+    def ban_requests_page():
+        connection = ban_requests_connection()
+        rows = []
+        if connection is not None:
+            with closing(connection):
+                if current_role() == 'admin':
+                    rows = [dict(row) for row in connection.execute(
+                        'SELECT * FROM ban_requests ORDER BY CASE status WHEN \'pending\' THEN 0 ELSE 1 END, created_at DESC LIMIT 200').fetchall()]
+                else:
+                    rows = [dict(row) for row in connection.execute(
+                        'SELECT * FROM ban_requests WHERE requester=? ORDER BY created_at DESC LIMIT 100',
+                        (current_admin(),)).fetchall()]
+        pending = sum(1 for row in rows if row['status'] == 'pending')
+        return render_template('ban_requests.html', requests=rows, pending=pending,
+                               is_admin=current_role() == 'admin')
+
+    @app.post('/admin/ban-requests/<int:request_id>/approve')
+    @login_required
+    def ban_request_approve(request_id):
+        if current_role() != 'admin':
+            abort(403)
+        note = request.form.get('note', '').strip()[:200]
+        reader = ban_requests_connection()
+        if reader is None:
+            abort(404)
+        with closing(reader):
+            row = reader.execute('SELECT * FROM ban_requests WHERE request_id=?', (request_id,)).fetchone()
+        if row is None:
+            abort(404)
+        if row['status'] != 'pending':
+            flash('该申请已处理。', 'error')
+            return redirect(url_for('ban_requests_page'))
+        try:
+            expires_at, infraction_id = execute_ban(row['target_user'], row['reason'], row['hours'])
+        except RuntimeError as error:
+            flash(f'封禁失败：{error}', 'error')
+            return redirect(url_for('ban_requests_page'))
+        if row['source'] == 'report' and row['source_ref']:
+            try:
+                save_report_decision(int(row['source_ref']), 'resolved', current_admin(), row['reason'])
+            except (sqlite3.Error, ValueError):
+                app.logger.warning('封禁审批后更新举报状态失败 request=%s', request_id)
+        if row['source'] == 'chat' and row['source_ref']:
+            case_connection = moderation_connection(write=True)
+            if case_connection is not None:
+                with closing(case_connection) as writer, writer:
+                    writer.execute(
+                        "UPDATE moderation_cases SET status='resolved',resolved_by=?,resolved_at=?,resolution='ban',ban_until=?,note=? "
+                        'WHERE case_id=?',
+                        (current_admin(), int(time.time()), expires_at, note or row['reason'], int(row['source_ref'])))
+        writer = ban_requests_connection(write=True)
+        with closing(writer) as writer_conn, writer_conn:
+            writer_conn.execute(
+                "UPDATE ban_requests SET status='approved',decided_by=?,decided_at=?,decision_note=?,infraction_id=? "
+                "WHERE request_id=? AND status='pending'",
+                (current_admin(), int(time.time()), note, infraction_id, request_id))
+        insert_admin_audit(None, row['target_user'], current_admin(), 'ban_request', '批准封禁申请',
+                           {'request_id': request_id, 'hours': row['hours'], 'source': row['source']})
+        flash('封禁已生效。', 'success')
+        return redirect(url_for('ban_requests_page'))
+
+    @app.post('/admin/ban-requests/<int:request_id>/reject')
+    @login_required
+    def ban_request_reject(request_id):
+        if current_role() != 'admin':
+            abort(403)
+        note = request.form.get('note', '').strip()[:200]
+        connection = ban_requests_connection(write=True)
+        if connection is None:
+            abort(404)
+        with closing(connection) as writer, writer:
+            cursor = writer.execute(
+                "UPDATE ban_requests SET status='rejected',decided_by=?,decided_at=?,decision_note=? WHERE request_id=? AND status='pending'",
+                (current_admin(), int(time.time()), note, request_id))
+        if cursor.rowcount:
+            insert_admin_audit(None, None, current_admin(), 'ban_request', '驳回封禁申请', {'request_id': request_id, 'note': note})
+            flash('已驳回封禁申请。', 'info')
+        else:
+            flash('该申请已处理。', 'error')
+        return redirect(url_for('ban_requests_page'))
+
     @app.get('/admin/players')
     @login_required
     def players_list():
@@ -4416,6 +4565,15 @@ def create_app(config=None):
         else:
             expires_at = now + int(duration) * 3600
         reason = dict(INFRACTION_REASONS)[reason_code]
+        if infraction_type == 'ban' and current_role() != 'admin':
+            try:
+                submit_ban_request(user_id, reason, None if duration == 'permanent' else int(duration),
+                                   source='infraction')
+            except RuntimeError as error:
+                flash(f'提交封禁申请失败：{error}', 'error')
+                return redirect(url_for('social_infractions', player=user_id))
+            flash('已提交封禁申请，等待主管理员确认后才会生效。', 'info')
+            return redirect(url_for('social_infractions', player=user_id))
         extra = {'access_type': 'login', 'client_reason': reason, 'total_points': 0} if infraction_type == 'ban' else {'total_points': 0}
         try:
             official_call('infraction-create', {'userId': user_id, 'infractionType': infraction_type,
@@ -4998,6 +5156,14 @@ def create_app(config=None):
         case = dict(case_row)
         if case['effective_status'] != 'claimed' or case['claimed_by'] != current_admin() or (case['claim_expires_at'] or 0) < now:
             abort(403)
+        if current_role() != 'admin':
+            try:
+                submit_ban_request(case['player_id'], reason, None if permanent else hours, source='chat', source_ref=case_id)
+            except RuntimeError as error:
+                flash(f'提交封禁申请失败：{error}', 'error')
+                return redirect(url_for('chat_moderation_detail', case_id=case_id))
+            flash('已提交封禁申请，等待主管理员确认后才会生效。', 'info')
+            return redirect(url_for('chat_moderation_detail', case_id=case_id))
         expires_at = 253402300799 if permanent else now + hours * 3600
         try:
             official_call('infraction-create', {'userId': case['player_id'], 'infractionType': 'ban', 'reason': reason,
@@ -5380,6 +5546,14 @@ def create_app(config=None):
                 hours = 0
             if not reason or len(reason) > 200 or not 1 <= hours <= 8760:
                 abort(400)
+            if current_role() != 'admin':
+                try:
+                    submit_ban_request(report['offender_id'], reason, hours, source='report', source_ref=report_id)
+                except RuntimeError as error:
+                    flash(f'提交封禁申请失败：{error}', 'error')
+                    return redirect(url_for('reports'))
+                flash('已提交封禁申请，等待主管理员确认；举报暂不改变状态。', 'info')
+                return redirect(url_for('reports'))
             expires_at = int(time.time()) + hours * 3600
             try:
                 official_call('infraction-create', {'userId': report['offender_id'], 'infractionType': 'ban',

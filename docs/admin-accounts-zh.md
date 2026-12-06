@@ -81,6 +81,56 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST --cookie "$COOKIE" -d 'csrf_tok
 # 预期 403
 ```
 
+
+## 封禁审批
+
+子账号在任何入口执行封禁都不会直接生效，而是生成一条封禁申请，由主管理员确认：
+
+```text
+玩家资料页「设置登录限制」
+举报处理「登录限制」
+消息审核「确认封禁」
+违规 / 处罚「创建处罚（类型=登录封禁）」
+```
+
+子账号提交后：
+
+```text
+写入 ban_requests(status=pending)
+提示「已提交封禁申请，等待主管理员确认」
+不修改举报状态、不修改审核案件状态、不下发 infraction
+```
+
+主管理员在「封禁申请」页面审批：
+
+```text
+批准 → 下发登录封禁（infraction-create）
+      举报来源：举报标记为已处理
+      消息审核来源：对应案件置为已处理并记录封禁到期时间
+驳回 → 仅记录结果，不影响玩家
+```
+
+子账号可以查看自己提交的申请及结果，但没有批准/驳回按钮；直接调用审批接口返回 403。
+
+申请来源与引用：
+
+```text
+user         玩家资料页，source_ref 为空
+report       举报处理，source_ref = report_id
+chat         消息审核，source_ref = case_id
+infraction   违规/处罚创建，source_ref 为空
+```
+
+数据表：
+
+```sql
+ban_requests(request_id, requester, target_user, reason, hours,
+             source, source_ref, status, created_at,
+             decided_by, decided_at, decision_note, infraction_id)
+```
+
+`hours` 为空表示永久封禁。
+
 ## 注意
 
 - 没有「超级子账号」这种角色，子账号无法访问子账号管理，也无法给自己提权

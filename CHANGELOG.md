@@ -2,6 +2,19 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
+## [2.13.0] - 2026-12-06
+
+### Changed
+
+- 子账号所有封禁入口改为提交封禁申请：玩家资料页、举报处理、消息审核、违规处罚创建。
+- 主管理员在「封禁申请」页面批准后才会下发登录封禁；批准举报来源会同时标记举报已处理，消息审核来源会同时结束对应案件。
+- 子账号可查看自己提交的申请与结果，审批接口仅主管理员可用，直接调用返回 403。
+
+### Added
+
+- 数据表 `ban_requests` 与后台页面「封禁申请」；申请、批准、驳回均写入审计。
+- `docs/admin-accounts-zh.md` 补充封禁审批流程。
+
 ## [2.12.0] - 2026-12-06
 
 ### Added
