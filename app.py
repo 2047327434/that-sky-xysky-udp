@@ -4906,6 +4906,52 @@ def create_app(config=None):
             flash(f'标记失败：{error}', 'error')
         return redirect(url_for('behavior_review', state='pending'))
 
+    @app.post('/admin/chat-moderation/<int:case_id>/warn')
+    @login_required
+    def chat_moderation_warn(case_id):
+        subject = request.form.get('subject', '').strip()[:120] or '内容审核提醒'
+        body = request.form.get('body', '').strip()
+        if not body or len(body) > 1200:
+            flash('警告正文不能为空，且不超过 1200 字。', 'error')
+            return redirect(url_for('chat_moderation_detail', case_id=case_id))
+        try:
+            days = int(request.form.get('days', '7'))
+        except ValueError:
+            days = 7
+        if days not in (1, 3, 7, 30):
+            days = 7
+        now = int(time.time())
+        connection = moderation_connection()
+        if connection is None:
+            abort(404)
+        with closing(connection):
+            case = connection.execute(
+                'SELECT player_id, status, claimed_by, claim_expires_at FROM moderation_cases WHERE case_id=?',
+                (case_id,)).fetchone()
+        if case is None:
+            abort(404)
+        if case['status'] != 'claimed' or case['claimed_by'] != app.config['ADMIN_USER'] or (case['claim_expires_at'] or 0) < now:
+            flash('请先领取该案件，再向玩家发送警告。', 'error')
+            return redirect(url_for('chat_moderation_detail', case_id=case_id))
+        try:
+            result = official_call('message-send', {
+                'toUserId': case['player_id'],
+                'requestId': str(uuid.uuid4()),
+                'subject': subject,
+                'body': body,
+                'expiresAt': now + days * 86400,
+            })
+        except RuntimeError as error:
+            app.logger.warning('消息审核警告发送失败 player=%s error=%s', case['player_id'], error)
+            flash(f'警告发送失败：{error}', 'error')
+            return redirect(url_for('chat_moderation_detail', case_id=case_id))
+        delivered = bool((result or {}).get('delivered'))
+        audit_moderation(case['player_id'], 'chat_moderation_warn', '发送消息审核警告',
+                         {'case_id': case_id, 'subject': subject, 'days': days, 'delivered': delivered})
+        flash('警告已发送到玩家游戏内收件箱。' if delivered else '同一请求已投递过，未重复发送。',
+              'success' if delivered else 'info')
+        return redirect(url_for('chat_moderation_detail', case_id=case_id))
+
     @app.get('/admin/reports')
     @login_required
     def reports():

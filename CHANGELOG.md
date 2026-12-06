@@ -2,6 +2,16 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
+## [Unreleased]
+
+### Added
+
+- 消息审核详情页新增「发送邮件警告」：领取案件后可向该玩家游戏内收件箱发送警告，支持标题、正文与有效期，记录审计。
+
+### Changed
+
+- 社交与审核全部页面改用紧凑布局：收紧面板内边距、卡片间距、指标卡与筛选行高。
+
 ## [2.11.0] - 2026-12-06
 
 ### Added

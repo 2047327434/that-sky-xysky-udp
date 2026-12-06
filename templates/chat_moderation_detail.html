@@ -4,7 +4,7 @@
 {%- endmacro %}
 {% block title %}审核案件{% endblock %}
 {% block content %}
-<div class="page-stack">
+<div class="page-stack page-stack--compact">
   <section class="page-intro">
     <div>
       <p class="eyebrow">CHAT MODERATION CASE</p>
@@ -38,6 +38,18 @@
       <button class="button button--outline" name="action" value="resolved" type="submit">确认处理</button>
       <button class="button button--quiet" name="action" value="dismissed" type="submit">驳回</button>
     </form>
+    <div class="warn-box">
+      <h3>发送邮件警告</h3>
+      <p class="panel__subtitle">以系统消息形式发送到玩家游戏内收件箱；玩家需要在游戏内领取后才会看到正文。发送记录会写入审计。</p>
+      <form method="post" action="{{ url_for('chat_moderation_warn', case_id=case.case_id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="field"><label for="warn-subject">标题</label><input id="warn-subject" name="subject" maxlength="120" value="内容审核提醒"></div>
+        <div class="field"><label for="warn-body">正文</label><textarea id="warn-body" name="body" rows="5" maxlength="1200">您好，我们检测到您的账号近期发送了不符合社区规范的消息（累计命中 {{ total_hits }} 次，最高等级 {{ severity_labels.get(case.max_severity, case.max_severity) }}）。
+请停止相关言论，否则我们将按规则进行处罚。如对处理有疑问，可通过管理员渠道申诉。</textarea></div>
+        <div class="field"><label for="warn-days">有效期</label><select id="warn-days" name="days"><option value="1">1 天</option><option value="3">3 天</option><option value="7" selected>7 天</option><option value="30">30 天</option></select></div>
+        <button class="button button--outline" type="submit">发送警告</button>
+      </form>
+    </div>
     <form class="inline-fields settings-form--ban" method="post" action="{{ url_for('chat_moderation_ban', case_id=case.case_id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="field"><label for="moderation-ban-reason">封禁原因</label><input id="moderation-ban-reason" name="reason" maxlength="200" required placeholder="例如：多次发布违规内容"></div>

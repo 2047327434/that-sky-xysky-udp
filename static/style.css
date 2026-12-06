@@ -916,3 +916,42 @@ td.overview-mono { overflow: hidden; color: #5f7568; font-family: ui-monospace, 
   .vote-rank__bar { grid-column: 1 / -1; order: 3; }
 }
 .vote-rank__bar i { min-width: 0; }
+
+/* 社交与审核：紧凑版布局 */
+.page-stack--compact { gap: 10px; }
+.page-stack--compact .page-intro h1 { font-size: clamp(21px, 2.6vw, 27px); }
+.page-stack--compact .page-intro__description { max-width: 78ch; font-size: 12.5px; }
+.page-stack--compact .panel { padding: 14px 15px; }
+.page-stack--compact .panel__header { margin-bottom: 8px; gap: 8px; }
+.page-stack--compact .panel__header h2 { margin-top: 2px; font-size: 15px; }
+.page-stack--compact .panel__subtitle { margin-top: 3px; font-size: 11px; }
+.page-stack--compact .overview-kpis { gap: 8px; }
+.page-stack--compact .overview-kpi { min-height: 0; padding: 9px 11px; }
+.page-stack--compact .overview-kpi strong { font-size: 18px; }
+.page-stack--compact .overview-kpi__meta { font-size: 10.5px; }
+.page-stack--compact .filter-grid { gap: 8px; }
+.page-stack--compact .moderation-card { margin-top: 8px; padding: 11px 12px; border-radius: 11px; }
+.page-stack--compact .moderation-card__heading { gap: 8px; }
+.page-stack--compact .moderation-meta { margin-top: 6px; gap: 4px 14px; }
+.page-stack--compact .moderation-card__message { margin-top: 7px; padding: 8px 10px; }
+.page-stack--compact .moderation-card__actions { margin-top: 8px; gap: 6px; }
+.page-stack--compact .moderation-hit-terms { margin-top: 6px; }
+.page-stack--compact .flag-box__summary { padding: 9px 11px; }
+.page-stack--compact .flag-box__body { padding: 10px 11px 12px; }
+.page-stack--compact .module-tabs { gap: 5px; }
+.page-stack--compact .module-tabs a { padding: 6px 10px; border-radius: 8px; }
+.page-stack--compact .button { min-height: 36px; padding: 7px 12px; }
+.page-stack--compact .pagination { margin-top: 8px; padding-top: 8px; }
+@media (max-width: 760px) {
+  .page-stack--compact { gap: 8px; }
+  .page-stack--compact .panel { padding: 11px 12px; }
+  .page-stack--compact .button { min-height: 42px; }
+}
+
+/* 消息审核：警告表单 */
+.warn-box { display: grid; gap: 9px; margin-top: 10px; padding: 12px 13px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface-soft); }
+.warn-box h3 { color: #3f5b4d; font-size: 13px; }
+.warn-box .panel__subtitle { margin: 0; }
+.warn-box form { display: grid; gap: 8px; }
+.warn-box textarea { width: 100%; min-height: 110px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; font: inherit; font-size: 12px; line-height: 1.6; resize: vertical; }
+.page-stack--compact .warn-box { margin-top: 8px; padding: 10px 11px; }

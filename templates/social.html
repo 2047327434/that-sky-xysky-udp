@@ -5,7 +5,7 @@
 {%- endmacro %}
 {% block title %}社交内容审核{% endblock %}
 {% block content %}
-<div class="page-stack">
+<div class="page-stack page-stack--compact">
   <section class="page-intro"><div><p class="eyebrow">SOCIAL FEED MODERATION</p><h1>社交内容审核</h1><p class="page-intro__description">集中处理留言、烛火与社交动态；隐藏不删除原始审核记录。</p></div></section>
 
   {{ social_tabs('social', report_count=open_reports if open_reports is defined else 0) }}
