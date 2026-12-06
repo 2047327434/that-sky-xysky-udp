@@ -11,6 +11,13 @@ All notable changes to Skyline Admin Console are documented here. The format fol
 - 同一玩家只允许一条待审批封禁申请，重复提交会被拒绝并提示已有申请编号。
 - 封禁申请被驳回时，来源案件自动重新打开并清空领取状态，便于重新处理。
 
+## [Unreleased]
+
+### Changed
+
+- XYSky 服务端升级到 1.1.5-rc6（同步客户端 0.35.6.0.0.8），保留现有插件、数据与配置。
+- `account-link.js` 仅接管 Huawei 绑定；rc6 新增的 Steam 登录/绑定请求交回官方路由。
+
 ## [2.13.1] - 2026-12-06
 
 ### Fixed

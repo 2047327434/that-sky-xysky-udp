@@ -74,12 +74,12 @@ module.exports = {
       return userId;
     }
 
-    api.route('POST /account/link_external', async (req, res) => {
+    api.route('POST /account/link_external', async (req, res, next) => {
       try {
         const body = req.body || {};
         const userId = await sessionUser(req, body);
         const type = String(body.external_account_type || '').trim();
-        if (type !== 'Huawei') return fail(res, '仅支持华为账号绑定');
+        if (type !== 'Huawei') return next();
         const claims = await verifyHuaweiToken(body.signature);
         if (String(body.player_id || claims.sub) !== claims.sub) return fail(res, '账号标识不一致');
 
