@@ -1,0 +1,13 @@
+[Unit]
+Description=Run SkyLine admin state backup every two hours
+
+[Timer]
+OnBootSec=15min
+OnCalendar=*-*-* 01/2:20:00
+Persistent=true
+RandomizedDelaySec=5m
+AccuracySec=1m
+Unit=xysky-state-backup.service
+
+[Install]
+WantedBy=timers.target

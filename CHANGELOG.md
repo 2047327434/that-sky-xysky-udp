@@ -12,6 +12,7 @@ All notable changes to Skyline Admin Console are documented here. The format fol
 - 后台「任务与活动 → 季节投票」：今日票数、明日候选、累计票数、今日排行、最近 7/14/30 天按日统计。
 - 一键排期：把今日最高票季节排到次日 00:00 起 24 小时，复用季节编辑器，写入前备份、重载校验、失败回滚，并记录审计。
 - `docs/season-vote-zh.md` 与 nginx `/vote` 反代示例。
+- `scripts/backup_state_dbs.py` 与 `xysky-state-backup.timer`：每两小时备份投票库、聊天归档、行为库与管理库。
 
 ### Fixed
 

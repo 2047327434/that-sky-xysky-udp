@@ -72,6 +72,27 @@ location /vote {
 
 `/vote` 的 POST 不参与管理后台的 CSRF 校验，改用签名 nonce（1 小时有效、绑定 IP 哈希）防止跨站提交。
 
+
+## 备份
+
+投票库现在纳入状态库自动备份：
+
+```text
+systemd   xysky-state-backup.timer（每两小时）
+脚本      scripts/backup_state_dbs.py
+目录      /opt/xysky/backups/state
+保留      每个库 48 份
+```
+
+手动备份：
+
+```bash
+sudo /opt/xysky-admin/venv/bin/python /opt/xysky-admin/scripts/backup_state_dbs.py \
+  --db /opt/xysky-admin/state/season_vote.db --dir /opt/xysky/backups/state
+```
+
+> 不要直接 `DELETE FROM season_votes` 做测试清理。SQLite 会复用空闲页，删掉的行通常无法恢复。需要验证写入时请先备份，或把 `XYSKY_SEASON_VOTE_DB` 指向临时库后再启动测试实例。
+
 ## 排障
 
 | 现象 | 检查 |

@@ -1,0 +1,18 @@
+[Unit]
+Description=SkyLine admin state database backup
+Documentation=file:///opt/xysky-admin/docs/data-zh.md
+ConditionPathExists=/opt/xysky-admin/state
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/bin/flock -n /run/xysky-state-backup.lock /usr/bin/python3 /opt/xysky-admin/scripts/backup_state_dbs.py --dir /opt/xysky/backups/state --retain 48
+Nice=10
+IOSchedulingClass=idle
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+NoNewPrivileges=true
+UMask=0077
+TimeoutStartSec=10min
