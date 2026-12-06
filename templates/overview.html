@@ -70,8 +70,8 @@
           </article>
           <article class="overview-metric">
             <span class="overview-metric__label">网络</span>
-            <strong id="overview-rx">{{ monitor_snapshot.network.rx_bytes_per_second|human_bytes }}/s</strong>
-            <span class="overview-metric__note">发送 <span id="overview-tx">{{ monitor_snapshot.network.tx_bytes_per_second|human_bytes }}/s</span></span>
+            <strong id="overview-rx">{{ monitor_snapshot.network.rx_bytes_per_second|human_rate }}</strong>
+            <span class="overview-metric__note">发送 <span id="overview-tx">{{ monitor_snapshot.network.tx_bytes_per_second|human_rate }}</span></span>
           </article>
           <article class="overview-metric">
             <span class="overview-metric__label">运行时长</span>
