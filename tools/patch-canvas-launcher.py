@@ -10,7 +10,9 @@ build_config = CANVAS / 'app/src/main/java/com/tgc/sky/BuildConfig.java'
 web_login = CANVAS / 'app/src/main/java/git/artdeell/skymodloader/auth/WebLogin.java'
 twitch = CANVAS / 'app/src/main/java/git/artdeell/skymodloader/auth/Twitch.java'
 main_activity = CANVAS / 'app/src/main/java/git/artdeell/skymodloader/MainActivity.java'
+manager_activity = CANVAS / 'app/src/main/java/git/artdeell/skymodloader/elfmod/ModManagerActivity.java'
 manifest = CANVAS / 'app/src/main/AndroidManifest.xml'
+strings_xml = CANVAS / 'app/src/main/res/values/strings.xml'
 launcher_activity_source = ROOT / 'tools/CanvasLauncherLoginActivity.java'
 launcher_activity_target = CANVAS / 'app/src/main/java/git/artdeell/skymodloader/LauncherLoginActivity.java'
 canvas_gradle = CANVAS / 'app/build.gradle'
@@ -71,7 +73,29 @@ server_block = '''        if (sharedPreferences.getBoolean("custom_server", fals
 server_replacement = '''        BuildConfig.SKY_SERVER_HOSTNAME = "yuhanghome.icu";\n        MainActivity.customServer(BuildConfig.SKY_SERVER_HOSTNAME);\n        Log.i("MainActivity", "Skyline launcher server forced: " + BuildConfig.SKY_SERVER_HOSTNAME);'''
 assert server_block in main
 main = main.replace(server_block, server_replacement, 1)
+main = main.replace('    private static final int LAUNCHER_LOGIN_REQUEST = 7311;\n\n', '    private static final int LAUNCHER_LOGIN_REQUEST = 7311;\n\n', 1)
 main_activity.write_text(main)
+
+manager = manager_activity.read_text()
+manager = manager.replace('        setContentView(R.layout.mod_manager);\n', '        setContentView(R.layout.mod_manager);\n        ensureLauncherLogin();\n', 1)
+manager_marker = '    private void initializeInstanceManager() {\n'
+manager_helper = '''    private boolean hasLauncherToken() {\n        String token = getSharedPreferences("launcher_auth", Context.MODE_PRIVATE).getString("token", "");\n        long expiresAt = getSharedPreferences("launcher_auth", Context.MODE_PRIVATE).getLong("expires_at", 0L);\n        return !token.isEmpty() && (expiresAt <= 0L || expiresAt * 1000L > System.currentTimeMillis());\n    }\n\n    private void ensureLauncherLogin() {\n        if (!hasLauncherToken()) {\n            startActivity(new Intent(this, git.artdeell.skymodloader.LauncherLoginActivity.class));\n        }\n    }\n\n'''
+assert manager_marker in manager
+manager = manager.replace(manager_marker, manager_helper + manager_marker, 1)
+manager_activity.write_text(manager)
+
+strings = strings_xml.read_text()
+replacements = {
+    '<string name="app_name" translatable="false">Canvas</string>': '<string name="app_name" translatable="false">SkyLine 启动器</string>',
+    '<string name="mod_manager">Mod Manager</string>': '<string name="mod_manager">SkyLine 启动台</string>',
+    '<string name="play">PLAY</string>': '<string name="play">启动游戏</string>',
+    '<string name="mods">MODS</string>': '<string name="mods">高级功能</string>',
+    '<string name="launch_google_play">GOOGLE PLAY STORE | GLOBAL VERSION\\nPLAY</string>': '<string name="launch_google_play">SkyLine 客户端\\n启动游戏</string>',
+    '<string name="launch_huawei">APP GALLERY | HUAWEI VERSION\\nPLAY</string>': '<string name="launch_huawei">华为客户端\\n启动游戏</string>',
+}
+for old, new in replacements.items():
+    if old in strings: strings = strings.replace(old, new, 1)
+strings_xml.write_text(strings)
 
 manifest_text = manifest.read_text()
 needle = '''        <activity\n            android:name=".ModManagerActivity"'''
