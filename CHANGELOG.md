@@ -2,6 +2,26 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
+## [2.14.0] - 2026-12-07
+
+### Added
+
+- 全新 Apple HIG 风格界面：系统字体栈、语义色令牌、深色模式、毛玻璃侧栏与顶栏、胶囊分段标签、粘性表头表格，桌面与移动端统一。
+- 页面排版重构：筛选区改为紧凑工具条，表格面板通栏，审核队列改为「信息左、操作右」行式布局，详情页侧栏吸顶。
+- `new-player-emotes` 升级到 2.0.0：从官方 `staticData` 表情目录生成清单，用官方仓库接口补齐基础表情与全部等级解锁，覆盖存量玩家并自动处理新号。
+- `admin-bridge` 升级到 2.2.0：新增 `unlock-ack` 动作，封装官方 `ackItemUnlock`。
+- `deploy/motd-proxy/proxy.js`：HTTP/WebSocket 透传代理，可对指定接口做响应裁剪。
+
+### Changed
+
+- 清理全站说明性文案，移除面向实现者的操作提示与历史变更描述。
+- 统一侧边栏图标、面包屑层级与页面标题，顶栏不再重复页面标题。
+
+### Fixed
+
+- 赛季结束提示重复弹出：代理层过滤 `/account/season_finalize` 响应中的 `result` 列表，避免上游重复下发。
+- 页面入场动画改为只位移不改透明度，避免部分 WebView 停在首帧导致内容不可见。
+
 ## [Unreleased]
 
 ### Changed

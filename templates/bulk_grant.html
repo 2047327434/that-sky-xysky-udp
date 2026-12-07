@@ -2,16 +2,16 @@
 {% block title %}统一发放{% endblock %}
 {% block content %}
 <div class="page-stack">
-  <section class="page-intro"><div><a class="back-link" href="{{ url_for('economy') }}">← 返回货币与奖励</a><h1>统一发放</h1><p class="page-intro__description">为玩家增加货币与魔法。可选择只补发新注册玩家，或对全员发放。操作不可自动撤销，执行前请核对清单。</p></div></section>
+  <section class="page-intro"><div><a class="back-link" href="{{ url_for('economy') }}">← 返回货币与奖励</a><h1>统一发放</h1><p class="page-intro__description">为玩家增加货币与魔法。可选择只补发新注册玩家，或对全员发放。操作不可自动撤销。</p></div></section>
 
   <section class="panel bulk-warning"><strong>执行前须知</strong><span>本次为“增加”发放，不会覆盖玩家现有余额；发放记录会写入后台状态文件，用于判断“新注册”范围。</span></section>
 
   {% if job %}
   <section class="panel bulk-progress">
-    <div class="panel__header"><div><p class="section-kicker">IN PROGRESS</p><h2>分批执行中 · {{ '仅新注册' if job.mode == 'new' else '全员' }}</h2><p class="panel__subtitle">每批最多 {{ batch_users }} 位玩家，批次之间释放事件循环，避免拖垮服务器。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">IN PROGRESS</p><h2>分批执行中 · {{ '仅新注册' if job.mode == 'new' else '全员' }}</h2><p class="panel__subtitle">每批最多 {{ batch_users }} 位玩家。</p></div></div>
     <dl class="module-cards">
       <article class="module-card"><span>已完成玩家</span><strong>{{ job.index }} / {{ job.userIds|length }}</strong><small>剩余 {{ job.userIds|length - job.index }}</small></article>
-      <article class="module-card"><span>当前阶段</span><strong>{{ '货币' if job.phase == 'currency' else '魔法' }}</strong><small>每点击一次推进一步</small></article>
+      <article class="module-card"><span>当前阶段</span><strong>{{ '货币' if job.phase == 'currency' else '魔法' }}</strong></article>
       <article class="module-card"><span>货币写入</span><strong>{{ job.operations_currency }}</strong><small>累计次数</small></article>
       <article class="module-card"><span>魔法写入</span><strong>{{ job.operations_spells }}</strong><small>累计次数</small></article>
     </dl>
@@ -36,7 +36,7 @@
     </section>
 
     <section class="panel">
-      <div class="panel__header"><div><p class="section-kicker">CURRENCY</p><h2>货币清单（{{ currencies|length }}）</h2><p class="panel__subtitle">勾选需要发放的货币类型，默认全选。</p></div><div class="field bulk-amount"><label for="amount-currency">每人数量</label><input id="amount-currency" type="number" name="amount_currency" min="1" max="1000000" value="9999" required></div></div>
+      <div class="panel__header"><div><p class="section-kicker">CURRENCY</p><h2>货币清单（{{ currencies|length }}）</h2></div><div class="field bulk-amount"><label for="amount-currency">每人数量</label><input id="amount-currency" type="number" name="amount_currency" min="1" max="1000000" value="9999" required></div></div>
       <div class="bulk-checklist">
         {% for item in currencies %}
         <label class="bulk-item"><input type="checkbox" name="fields" value="{{ item.field }}" checked><span><b>{{ item.name }}</b><small>{{ item.field }}</small></span></label>
@@ -45,7 +45,7 @@
     </section>
 
     <section class="panel">
-      <div class="panel__header"><div><p class="section-kicker">SPELLS</p><h2>魔法清单（{{ spells|length }}）</h2><p class="panel__subtitle">魔法类消耗品条目，默认全选。</p></div><div class="field bulk-amount"><label for="amount-spell">每人数量</label><input id="amount-spell" type="number" name="amount_spell" min="1" max="1000" value="99" required></div></div>
+      <div class="panel__header"><div><p class="section-kicker">SPELLS</p><h2>魔法清单（{{ spells|length }}）</h2></div><div class="field bulk-amount"><label for="amount-spell">每人数量</label><input id="amount-spell" type="number" name="amount_spell" min="1" max="1000" value="99" required></div></div>
       <div class="bulk-checklist bulk-checklist--spells">
         {% for item in spells %}
         <label class="bulk-item"><input type="checkbox" name="spells" value="{{ item.id }}" checked><span><b>{{ item.name }}</b><small>{{ item.id }}</small></span></label>

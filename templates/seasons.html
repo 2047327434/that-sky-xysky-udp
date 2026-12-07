@@ -12,7 +12,7 @@
     <div>
       <p class="eyebrow">SEASON SCHEDULE</p>
       <h1 id="page-title">季节排期</h1>
-      <p class="page-intro__description">按 season.yaml 的官方写法维护季节窗口：锚点 + 偏移 + 分钟时长；保存后由事件引擎重载，未通过则回滚。</p>
+      <p class="page-intro__description">维护季节窗口：锚点 + 偏移 + 分钟时长；保存后由事件引擎重载，未通过则回滚。</p>
     </div>
     <a class="button button--outline" href="#season-editor">调整排期</a>
   </section>
@@ -30,7 +30,7 @@
   <div class="season-layout">
     <section class="panel season-board" aria-labelledby="board-title">
       <div class="panel__header">
-        <div><p class="section-kicker">TIMELINE</p><h2 id="board-title">排期看板</h2><p class="panel__subtitle">按状态和开始时间排序；查看最近排期，未排期季节在下方展开。</p></div>
+        <div><p class="section-kicker">TIMELINE</p><h2 id="board-title">排期看板</h2><p class="panel__subtitle">按状态与开始时间排序。</p></div>
       </div>
       <div class="season-board__list">
         {% for item in scheduled_items %}
@@ -50,7 +50,7 @@
           </footer>
         </article>
         {% else %}
-        <div class="empty-state"><strong>还没有已排期的季节</strong><span>在右侧选择季节、设置开始与结束时间后预览保存。</span></div>
+        <div class="empty-state"><strong>还没有已排期的季节</strong><span>选择季节并设置开始与结束时间后预览保存。</span></div>
         {% endfor %}
       </div>
       {% if placeholder_items %}
@@ -88,7 +88,7 @@
           <button class="button button--quiet button--compact" type="button" data-days="30">30 天</button>
           <button class="button button--quiet button--compact" type="button" data-days="70">70 天</button>
         </div>
-        <p class="panel__subtitle settings-form__note">保存只写入该季节的锚点、主事件窗口和商店事件，不改动其他季节与任务集合。先预览差异；保存后由事件引擎重载，未通过会自动回滚。</p>
+        <p class="panel__subtitle settings-form__note">保存只写入该季节的锚点、主事件窗口和商店事件，不改动其他季节与任务集合。保存后由事件引擎重载，未通过会自动回滚。</p>
         <button class="button button--primary" type="submit">预览排期</button>
       </form>
       {% if scheduled_items %}
@@ -117,12 +117,12 @@
 
   <details class="panel season-advanced" id="event-collections">
     <summary class="season-advanced__summary">
-      <span><strong>高级配置：活动集合与单条事件</strong><small>仅在需要排查任务或商店事件时使用，不影响上方排期流程。</small></span>
+      <span><strong>高级配置：活动集合与单条事件</strong><small>仅在排查任务或商店事件时使用。</small></span>
       <span class="status status--neutral">展开</span>
     </summary>
     <div class="season-advanced__body">
       <div class="panel__header collection-header">
-        <div><h2>活动集合</h2><p class="panel__subtitle">集合开关会影响其所有事件；季节排期会自动切换 season_ap 任务集合。</p></div>
+        <div><h2>活动集合</h2><p class="panel__subtitle">集合开关会影响其所有事件。</p></div>
         <form method="get" action="{{ url_for('seasons') }}#event-collections" class="inline-fields">
           <div class="field"><label for="event-source">配置文件</label><select id="event-source" name="source">{% for file in event_files %}<option value="{{ file }}" {% if file == selected_source %}selected{% endif %}>{{ file }}</option>{% endfor %}</select></div>
           <button class="button button--outline" type="submit">查看</button>

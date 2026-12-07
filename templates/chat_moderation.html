@@ -10,7 +10,7 @@
     <div>
       <p class="eyebrow">CHAT MODERATION QUEUE</p>
       <h1>消息审核</h1>
-      <p class="page-intro__description">所有命中违禁词的消息只进入审核队列，不自动隐藏。按等级筛选并领取案件后，可查看该玩家最近 30 天的全部命中内容。</p>
+      <p class="page-intro__description">所有命中违禁词的消息只进入审核队列，不自动隐藏；保留最近 30 天的命中内容。</p>
     </div>
   </section>
 
@@ -24,7 +24,7 @@
   </section>
 
   <section class="panel">
-    <div class="panel__header"><div><p class="section-kicker">FILTER QUEUE</p><h2>筛选审核案件</h2><p class="panel__subtitle">违禁词表 {{ terms_total }} 条；命中不会修改消息可见状态。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">FILTER QUEUE</p><h2>筛选审核案件</h2><p class="panel__subtitle">违禁词表 {{ terms_total }} 条。</p></div></div>
     <form class="filter-grid" method="get">
       <div class="field"><label for="moderation-state">状态</label><select id="moderation-state" name="state"><option value="" {% if not selected_state %}selected{% endif %}>全部状态</option><option value="pending" {% if selected_state == 'pending' %}selected{% endif %}>待审核</option><option value="claimed" {% if selected_state == 'claimed' %}selected{% endif %}>审核中</option><option value="resolved" {% if selected_state == 'resolved' %}selected{% endif %}>已处理</option><option value="dismissed" {% if selected_state == 'dismissed' %}selected{% endif %}>已驳回</option></select></div>
       <div class="field"><label for="moderation-severity">等级</label><select id="moderation-severity" name="severity"><option value="" {% if not selected_severity %}selected{% endif %}>全部等级</option><option value="P0" {% if selected_severity == 'P0' %}selected{% endif %}>P0 严重</option><option value="P1" {% if selected_severity == 'P1' %}selected{% endif %}>P1 高</option><option value="P2" {% if selected_severity == 'P2' %}selected{% endif %}>P2 关注</option></select></div>
@@ -37,7 +37,7 @@
   </section>
 
   <section class="panel">
-    <div class="panel__header"><div><p class="section-kicker">CASE QUEUE</p><h2>审核案件</h2><p class="panel__subtitle">第 {{ page }} / {{ pages }} 页 · 共 {{ filtered_total }} 个玩家案件；每页 {{ page_size }} 个。按玩家聚合，领取后查看其全部命中内容。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">CASE QUEUE</p><h2>审核案件</h2><p class="panel__subtitle">第 {{ page }} / {{ pages }} 页 · 共 {{ filtered_total }} 个玩家案件，按玩家聚合。</p></div></div>
     {% for case in cases %}
     {% set status_class = {'pending':'status--negative','claimed':'status--neutral','resolved':'status--positive','dismissed':'status--unknown'}.get(case.effective_status, 'status--unknown') %}
     <article class="moderation-card">

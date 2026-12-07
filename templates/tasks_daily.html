@@ -6,7 +6,7 @@
     <div>
       <p class="eyebrow">DAILY QUESTS</p>
       <h1>每日任务</h1>
-      <p class="page-intro__description">直接选择今天和明天的难度与任务，不再手写配置 JSON。时间按北京时间计算。</p>
+      
     </div>
     <form method="post" action="{{ url_for('tasks_daily_refresh') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -55,7 +55,7 @@
   <section class="panel">
     <div class="panel__header">
       <div><p class="section-kicker">DAILY CONFIG</p><h2>编辑每日任务</h2>
-        <p class="panel__subtitle">难度使用官方配置值；任务可以按住 Ctrl / Command 多选，也可以不选使用默认阵容。</p></div>
+        <p class="panel__subtitle">难度使用官方配置值；任务不选时使用默认阵容。</p></div>
     </div>
     <form method="post" action="{{ url_for('tasks_daily') }}" class="settings-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -87,7 +87,7 @@
             <option value="{{ value }}"{% if value in today_quests %} selected{% endif %}>{{ label }}</option>
             {% endfor %}
           </select>
-          <small>不选则使用官方默认任务；按住 Ctrl / Command 可多选。</small>
+          <small>不选则使用官方默认任务。</small>
         </div>
         <div class="field">
           <label for="tomorrow-quests">明天自定义任务</label>
@@ -96,7 +96,7 @@
             <option value="{{ value }}"{% if value in tomorrow_quests %} selected{% endif %}>{{ label }}</option>
             {% endfor %}
           </select>
-          <small>不选则使用官方默认任务；按住 Ctrl / Command 可多选。</small>
+          <small>不选则使用官方默认任务。</small>
         </div>
       </div>
 

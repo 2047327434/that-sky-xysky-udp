@@ -6,7 +6,7 @@
 {% block title %}玩家消息{% endblock %}
 {% block content %}
 <div class="page-stack page-stack--compact">
-  <section class="page-intro"><div><p class="eyebrow">PLAYER CHAT ARCHIVE</p><h1>玩家消息</h1><p class="page-intro__description">查看账号聊天消息；记录最多保留 30 天，不包含 UDP 游戏内聊天。</p></div></section>
+  <section class="page-intro"><div><p class="eyebrow">PLAYER CHAT ARCHIVE</p><h1>玩家消息</h1><p class="page-intro__description">账号聊天消息，最多保留 30 天；不包含 UDP 游戏内聊天。</p></div></section>
 
   {{ social_tabs('chat_messages') }}
   <section class="overview-kpis" aria-label="聊天归档概览">
@@ -16,7 +16,7 @@
     <div class="overview-kpi overview-kpi--alert"><span class="overview-kpi__label">最新归档</span><strong class="stat-card__value--text">{{ latest_sent_at|date_time if latest_sent_at else '—' }}</strong><span class="overview-kpi__meta">按发送时间统计</span></div>
   </section>
   <section class="panel">
-    <div class="panel__header"><div><p class="section-kicker">FILTER</p><h2>筛选消息</h2><p class="panel__subtitle">时间范围、玩家与关键词可组合使用。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">FILTER</p><h2>筛选消息</h2></div></div>
     <form class="filter-grid" method="get">
       <div class="field"><label for="message-range">时间范围</label><select id="message-range" name="range"><option value="24h" {% if selected_range == '24h' %}selected{% endif %}>最近 24 小时</option><option value="7d" {% if selected_range == '7d' %}selected{% endif %}>最近 7 天</option><option value="30d" {% if selected_range == '30d' %}selected{% endif %}>最近 30 天</option><option value="all" {% if selected_range == 'all' %}selected{% endif %}>保留期内全部</option></select></div>
       <div class="field"><label for="message-player">玩家 ID（发送者/接收者）</label><input id="message-player" name="player" value="{{ player }}" maxlength="128"></div>
@@ -25,7 +25,7 @@
     </form>
   </section>
   <section class="panel">
-    <div class="panel__header"><div><p class="section-kicker">MESSAGE TIMELINE</p><h2>消息时间线</h2><p class="panel__subtitle">按发送时间倒序，每页 50 条。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">MESSAGE TIMELINE</p><h2>消息时间线</h2><p class="panel__subtitle">按发送时间倒序。</p></div></div>
     {% for message in messages %}
     <article class="moderation-card">
       <div class="moderation-card__heading"><div><strong>{{ value(message.sender_name, message.sender_id) }}</strong><span>发送者 {{ message.sender_id }} · 接收者 {{ value(message.recipient_name, message.recipient_id) }} · {{ message.sent_at|date_time }}</span></div></div>

@@ -11,7 +11,7 @@ const SYSTEM_BROADCAST_USER_ID = process.env.SYSTEM_BROADCAST_USER_ID || '000000
 let ChatDatabaseSync = null;
 try { ({ DatabaseSync: ChatDatabaseSync } = require('node:sqlite')); } catch {}
 const files = new Set(['motd.json', 'build_version.json', 'shop.json', 'generic_shops.json', 'currency_defs.json', 'event_currency_defs.json', 'quest_defs.json', 'buff_defs.json', 'consumable_defs.json', 'relationship_abilities.json', 'pickup_definitions.json', 'pickup_emitters.generated.json', 'pickup_emitter_overrides.json', 'reward_rotation_defs.json', 'vote_groups.json', 'wax_yield.json']);
-const writes = new Set(['username', 'currency', 'unlock', 'consumable', 'buff', 'outfit-save', 'collectible-set', 'wing-set', 'userdata-save', 'friend-operation', 'social-comments', 'social-state', 'progress-operation', 'unlock-batch', 'session-revoke-all', 'session-delete', 'behavior-flag', 'magic-send', 'message-send', 'message-broadcast', 'message-update', 'message-delete', 'infraction-create', 'infraction-revoke', 'quest-update', 'quest-reset', 'quest-collect', 'quest-expire', 'quest-fail-dailies', 'player-tasks-reset', 'player-tasks-expire', 'season-progress', 'daily-config', 'daily-refresh', 'event-write', 'event-reload', 'static-write', 'ws-send', 'ws-broadcast', 'system-send', 'system-broadcast', 'height-set', 'grant-currency-all', 'grant-spells-all']);
+const writes = new Set(['username', 'currency', 'unlock', 'unlock-ack', 'consumable', 'buff', 'outfit-save', 'collectible-set', 'wing-set', 'userdata-save', 'friend-operation', 'social-comments', 'social-state', 'progress-operation', 'unlock-batch', 'session-revoke-all', 'session-delete', 'behavior-flag', 'magic-send', 'message-send', 'message-broadcast', 'message-update', 'message-delete', 'infraction-create', 'infraction-revoke', 'quest-update', 'quest-reset', 'quest-collect', 'quest-expire', 'quest-fail-dailies', 'player-tasks-reset', 'player-tasks-expire', 'season-progress', 'daily-config', 'daily-refresh', 'event-write', 'event-reload', 'static-write', 'ws-send', 'ws-broadcast', 'system-send', 'system-broadcast', 'height-set', 'grant-currency-all', 'grant-spells-all']);
 
 function string(value, name, max = 256, optional = false) {
   if (optional && (value === undefined || value === null || value === '')) return '';
@@ -108,7 +108,7 @@ function decorateQuest(row) {
 }
 
 module.exports = {
-  name: 'admin-bridge', version: '2.1.0',
+  name: 'admin-bridge', version: '2.2.0',
   init(api) {
     const db = api.db;
     const uid = b => string(b.userId, '玩家 ID', 128);
@@ -343,6 +343,17 @@ module.exports = {
         else if (b.operation === 'delete') await db.itemUnlockRepository.deleteItemUnlock(id, item);
         else throw new Error('无效物品操作');
         return { unlockId: item, result: await db.itemUnlockRepository.getItemUnlock(id, item) };
+      },
+      'unlock-ack': async b => {
+        const unlockId = string(b.unlockId, '解锁 ID', 256);
+        const all = b.all === true;
+        const ids = all ? (await db.userRepository.getAllWithCurrency(['candles'])).map(row => row.user_id) : [await userExists(uid(b))];
+        let acked = 0;
+        for (const id of ids) {
+          const row = await db.itemUnlockRepository.getItemUnlock(id, unlockId);
+          if (row && !row.ack) { await db.itemUnlockRepository.ackItemUnlock(id, unlockId); acked += 1; }
+        }
+        return { unlockId, scanned: ids.length, acked };
       },
       consumable: async b => {
         const id = await userExists(uid(b)); const item = integer(b.consumableId, '消耗品 ID', 0, 4294967295); const n = integer(b.amount, '数量', 0, 2147483647);

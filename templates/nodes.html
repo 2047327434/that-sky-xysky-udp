@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {% block title %}节点管理{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static', filename='nodes.css', v='20261204-nodes2') }}">{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static', filename='nodes.css', v='20261207-apple2') }}">{% endblock %}
 {% block content %}
 <div class="page-stack nodes-page" data-nodes-endpoint="{{ url_for('nodes_data') }}" data-merge-endpoint="{{ url_for('nodes_merge') }}">
   <input type="hidden" id="nodes-csrf" value="{{ csrf_token() }}">
@@ -9,7 +9,7 @@
     <div>
       <p class="eyebrow">ROOM NODES</p>
       <h1>节点管理</h1>
-      <p class="page-intro__description">查看 QWD 节点、房间占用和玩家；支持把源房间的全部玩家强制合并到目标房间。</p>
+      <p class="page-intro__description">QWD 节点、房间占用与玩家分布；支持强制合并房间。</p>
     </div>
     <div class="monitor-refresh" role="status" aria-live="off">
       <span class="monitor-refresh__dot" id="nodes-connection-dot" aria-hidden="true"></span>
@@ -45,12 +45,12 @@
   </section>
 
   <section class="panel monitor-panel" aria-labelledby="nodes-recommend-title">
-    <div class="panel__header"><div><p class="section-kicker">RECOMMENDED MERGES</p><h2 id="nodes-recommend-title">推荐合并</h2><p class="panel__subtitle">优先把人数少的房间合并到人数更多、未满且合并后不超容量的房间；等级匹配优先。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">RECOMMENDED MERGES</p><h2 id="nodes-recommend-title">推荐合并</h2><p class="panel__subtitle">推荐目标房间，等级匹配优先。</p></div></div>
     <div id="merge-recommendations" class="nodes-recommendations"><p class="monitor-empty">正在计算推荐…</p></div>
   </section>
 
   <section class="panel monitor-panel" aria-labelledby="nodes-merge-title">
-    <div class="panel__header"><div><p class="section-kicker">FORCE MERGE</p><h2 id="nodes-merge-title">强制合并房间</h2><p class="panel__subtitle">选择源房间和目标房间，把源房间的玩家迁移到目标房间。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">FORCE MERGE</p><h2 id="nodes-merge-title">强制合并房间</h2><p class="panel__subtitle">把源房间的玩家迁移到目标房间。</p></div></div>
     <div class="nodes-merge">
       <label class="field" for="merge-source">源房间<select id="merge-source" disabled><option value="">加载中…</option></select></label>
       <label class="field" for="merge-target">目标房间<select id="merge-target" disabled><option value="">加载中…</option></select></label>
@@ -59,5 +59,5 @@
     <p id="merge-status" class="nodes-merge__status" role="status">等待节点数据。</p>
   </section>
 </div>
-<script src="{{ url_for('static', filename='nodes.js', v='20261204-nodes2') }}" defer></script>
+<script src="{{ url_for('static', filename='nodes.js', v='20261207-apple2') }}" defer></script>
 {% endblock %}

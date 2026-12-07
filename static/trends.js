@@ -4,11 +4,11 @@ var page = document.querySelector('.trends-page');
 var rangeSelect = document.querySelector('#trend-range');
 var status = document.querySelector('#trend-status');
 var charts = [
-  ['online', 'online_count', '#258a67'],
-  ['candles', 'candles_total', '#4778c7'],
-  ['wax', 'wax_total', '#a46a27'],
-  ['season', 'season_candle_total', '#7960ad'],
-  ['prestige', 'prestige_total', '#bd7944']
+  ['online', 'online_count', '--chart-1'],
+  ['candles', 'candles_total', '--chart-2'],
+  ['wax', 'wax_total', '--chart-3'],
+  ['season', 'season_candle_total', '--chart-4'],
+  ['prestige', 'prestige_total', '--chart-5']
 ];
 var loading = false;
 
@@ -17,6 +17,9 @@ function formatNumber(value) {
 }
 
 function drawChart(id, points, key, color) {
+  if (color.indexOf('--') === 0) {
+    color = getComputedStyle(document.documentElement).getPropertyValue(color).trim() || '#007aff';
+  }
   var svg = document.getElementById('trend-' + id);
   while (svg.firstChild) svg.removeChild(svg.firstChild);
   if (!points.length) {

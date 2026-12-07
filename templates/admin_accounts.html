@@ -9,7 +9,7 @@
     <div>
       <p class="eyebrow">ADMIN ACCOUNTS</p>
       <h1>子账号管理</h1>
-      <p class="page-intro__description">子账号只能使用被分配的模块，权限在每次请求时由服务端校验，页面隐藏不构成防护。</p>
+      <p class="page-intro__description">子账号只能使用被分配的模块，权限在每次请求时由服务端校验。</p>
     </div>
   </section>
 
@@ -47,7 +47,7 @@
   </section>
 
   <section class="panel">
-    <div class="panel__header"><div><p class="section-kicker">ACCOUNTS</p><h2>现有子账号</h2><p class="panel__subtitle">共 {{ accounts|length }} 个；改权限立即生效，禁用会中断该账号当前会话。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">ACCOUNTS</p><h2>现有子账号</h2><p class="panel__subtitle">共 {{ accounts|length }} 个；禁用会中断该账号当前会话。</p></div></div>
     {% for account in accounts %}
     <article class="moderation-card account-card">
       <div class="moderation-card__heading">

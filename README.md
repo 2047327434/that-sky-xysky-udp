@@ -2,11 +2,11 @@
 
 面向 XYSky 兼容服务端的独立运营后台与官方 API 桥接层。
 
-管理后台不直接暴露 XYSky 账号服务，而是通过本机 `admin-bridge` 插件调用官方 Repository、staticData、dailyQuest、eventEngine 与 WebSocket API，所有敏感写入都有审计记录。
+管理后台不直接暴露 XYSky 账号服务，也不直接写主库：浏览器只访问 Flask 后台，后台通过本机 `admin-bridge` 插件调用官方 Repository、staticData、dailyQuest、eventEngine 与 WebSocket API，敏感写入会记录审计。
 
-- 当前版本：`2.10.1`
+- 当前版本：`2.14.0`
 - 技术栈：Python 3.12、Flask 3、Gunicorn、SQLite
-- 桥接插件：`admin-bridge` v2.1.0（XYSky 插件 API 1.1.x，Node.js 22）
+- 桥接插件：`admin-bridge` v2.2.0（XYSky 插件 API 1.1.x，Node.js 22）
 - 许可：AGPL-3.0
 - 上游项目：[that-sky-project/that-sky-xysky-udp](https://github.com/that-sky-project/that-sky-xysky-udp)
 
@@ -19,6 +19,13 @@
 > 本项目使用 AGPL-3.0。将修改后的版本作为网络服务运行时，需要向该服务的用户提供对应源代码。
 
 ---
+
+## 界面
+
+- 基于 Apple HIG 的设计系统：系统字体栈、语义色令牌、8pt 栅格，深浅色随系统切换。
+- 毛玻璃侧边栏与顶栏、胶囊分段标签、粘性表头与斑马纹表格、行式审核队列。
+- 桌面、平板与手机统一：移动端抽屉导航、44px 触控目标、宽表横向滚动。
+- 侧栏图标、面包屑与页面标题各自只出现一次，顶栏显示「总览 › 所属分组」。
 
 ## 功能
 
@@ -53,6 +60,11 @@
 - 插件状态与官方操作面板
 - 子账号管理：按模块分配权限，服务端逐请求强制校验
 
+### 插件与自动化
+
+- 表情满级（`new-player-emotes` 2.0.0）：按官方 `staticData` 的表情目录补齐基础表情与全部等级解锁；存量玩家一次全量，新号上线自动补齐。
+- 赛季结束提示（`deploy/motd-proxy`）：代理层过滤上游重复下发的赛季结算列表，避免每次进入遇境重复弹窗。
+
 ### 行为审核
 
 `plugins/behavior-watch.js` 记录玩家近 7 天可观测信号，写入独立库 `behavior_watch.db`：
@@ -76,12 +88,12 @@ app.py                  Flask 管理后台
 official_client.py      桥接客户端
 season_editor.py        季节排期编辑器
 trend_sampler.py        趋势采样
-plugins/                账号服务插件（12 个）
+plugins/                账号服务插件
 templates/              页面模板
 static/                 样式与脚本
 config/                 配置示例
 data/                   运行时数据模板（仅示例）
-deploy/                 systemd 与 Nginx 模板
+deploy/                 systemd、Nginx 与 MOTD 代理
 docker/                 Docker 部署文件
 docs/                   文档
 scripts/                初始化与维护脚本
@@ -143,7 +155,7 @@ sudo ./plugins/install.sh
 
 | 插件 | 版本 | 作用 |
 | --- | --- | --- |
-| `admin-bridge.js` | 2.1.0 | 官方 API 桥接层；聊天归档与审核命中，行为库读写动作 |
+| `admin-bridge.js` | 2.2.0 | 官方 API 桥接层；聊天归档与审核命中，行为库读写，`unlock-ack` 解锁回执 |
 | `account-link.js` | 1.0.0 | 游戏内华为账号绑定（官方未实现的 `/account/link_external`） |
 | `behavior-watch.js` | 1.0.0 | 玩家行为监测，独立库 `behavior_watch.db` |
 | `chat-commands.js` | 1.8.6 | `/指令` 聊天命令集 |
@@ -151,12 +163,25 @@ sudo ./plugins/install.sh
 | `spam-scorer.js` | 1.0.0 | 垃圾消息评分 |
 | `spam-blocker.js` | 1.0.0 | 垃圾消息拦截 |
 | `connection-logger.js` | 1.0.0 | 连接日志 |
-| `new-player-emotes.js` | 1.0.2 | 新手礼包动作菜单等级修复 |
+| `new-player-emotes.js` | 2.0.0 | 表情满级：基础表情与全部等级解锁，存量全量、新号自动 |
 | `collectible-level-12.js` | 1.0.0 | 一次性维护：收集品等级修正 |
 | `wax-yield.js` | 4.0.0 | 烛火倍率结算 |
 | `motd-manager.js` | 1.0.0 | MOTD 文件管理 |
 
 用途、依赖与安全边界见 [plugins/README.md](plugins/README.md)。
+
+## MOTD 代理
+
+`deploy/motd-proxy/proxy.js` 是账号服务前的 HTTP/WebSocket 透传代理，用于在不能改上游服务端时修正个别响应。当前内置一条规则：`POST /account/season_finalize` 的响应把 `result` 列表清空，其余字段原样透传，用于消除重复的赛季结束提示。
+
+```bash
+UPSTREAM_PORT=18080 LISTEN_PORT=80 LEGACY_LISTEN_PORT=25565 \
+  node deploy/motd-proxy/proxy.js
+```
+
+- 只监听本机入口，交由 Nginx 转发；不要把它当作公网网关使用。
+- 如需去掉过滤，恢复为直通转发即可；代理本身不写数据库、不改客户端。
+- 修改后重启代理进程即可生效，账号服务无需重启。
 
 ## 后台页面
 
@@ -218,45 +243,19 @@ journalctl -u xysky-admin -n 100 --no-pager
 
 | 现象 | 检查 |
 | --- | --- |
-| 页面提示官方接口不可用 | `sky-xysky` 是否运行、插件是否加载、桥接端口 18080 |
-| 桥接 401 | 密钥文件是否存在、后台与插件是否读同一路径 |
-| 桥接 404 unknown action | 插件版本是否包含该动作，是否重启过账号服务 |
-| 季节保存后不生效 | 事件引擎是否 reload、`season.yaml` 是否被覆盖 |
-| 登录后立刻掉线 | 主库是否被外部工具并发写入、WAL 是否有残留 |
+| 后台 503 / 官方接口不可用 | 账号服务是否运行、`admin_bridge.json` 是否存在、桥接密钥是否一致 |
+| 插件动作报「文件不在白名单」 | `admin-bridge.js` 的静态文件白名单 |
+| 页面样式未更新 | 模板中的 `style.css` 版本号是否随发布更新 |
+| 重复赛季提示 | `deploy/motd-proxy` 是否运行、过滤规则是否生效 |
 
 ## 文档
 
-| 文档 | 内容 |
-| --- | --- |
-| [docs/deployment-zh.md](docs/deployment-zh.md) | 生产部署、systemd、Nginx、HTTPS |
-| [docs/data-zh.md](docs/data-zh.md) | 运行时数据目录与初始化 |
-| [docs/docker-zh.md](docs/docker-zh.md) | Docker 部署 |
-| [docs/bridge.md](docs/bridge.md) | 桥接安装、认证与扩展 |
-| [docs/api.md](docs/api.md) | 桥接动作参考 |
-| [docs/architecture.md](docs/architecture.md) | 组件与信任边界 |
-| [docs/huawei-login-zh.md](docs/huawei-login-zh.md) | 华为登录与绑定 |
-| [docs/new-player-bundle-zh.md](docs/new-player-bundle-zh.md) | 新手大礼包实现方式 |
-| [docs/android-client-zh.md](docs/android-client-zh.md) | Android 客户端接入自部署服务器 |
-| [docs/season-vote-zh.md](docs/season-vote-zh.md) | 季节返场投票与一键排期 |
-| [docs/admin-accounts-zh.md](docs/admin-accounts-zh.md) | 子账号与模块权限 |
+- [部署](docs/deployment-zh.md) · [Docker](docs/docker-zh.md) · [数据目录](docs/data-zh.md)
+- [架构](docs/architecture.md) · [桥接层](docs/bridge.md) · [API 动作](docs/api.md)
+- [新手指引与礼包](docs/new-player-bundle-zh.md) · [子账号](docs/admin-accounts-zh.md)
+- [华为登录](docs/huawei-login-zh.md) · [安卓客户端](docs/android-client-zh.md)
+- [更新日志](CHANGELOG.md)
 
-近期发布：
+## 许可
 
-- [2.10.1 运行时数据模板](docs/release-2.10.1-zh.md)
-- [2.10.0 行为审核](docs/release-2.10.0-zh.md)
-- [2.8.0 华为绑定与任务活动](docs/release-2.8.0-zh.md)
-
-## 贡献
-
-提交前请确认：
-
-```text
-python3 -m py_compile app.py
-node --check plugins/<changed>.js
-```
-
-不要提交密钥、玩家数据、数据库、日志或生产配置。详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
-
-## 许可证
-
-AGPL-3.0，见 [LICENSE](LICENSE)。
+AGPL-3.0，详见 [LICENSE](LICENSE)。

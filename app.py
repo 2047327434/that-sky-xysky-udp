@@ -3871,7 +3871,7 @@ def create_app(config=None):
         player = player_arg()
         if player:
             return redirect(url_for('player_profile', user_id=player))
-        return module_page('玩家资料', '输入玩家 ID 后查看完整资料。',
+        return module_page('玩家资料', '查看玩家完整资料。',
                            query={'action': url_for('players_profile_entry'), 'fields': [{'name': 'player', 'label': '玩家 ID', 'value': ''}]})
 
     @app.get('/admin/players/<user_id>')
@@ -4487,7 +4487,7 @@ def create_app(config=None):
         data, error = official_safe('social-feeds', {'poolType': pool_type, 'poolName': pool_name, 'limit': 50})
         rows = data if isinstance(data, list) else []
         items = [{'title': row.get('message') or '(无正文)', 'meta': f"{row.get('social_feed_id')} · 作者 {row.get('user_id') or row.get('author_id') or '—'}", 'badge': row.get('state')} for row in rows]
-        return module_page('社交动态', '查看社交动态；隐藏操作请在内容审核页处理。',
+        return module_page('社交动态', '玩家发布的社交动态。',
                            cards=[{'label': '当前动态', 'value': len(rows), 'hint': f'{pool_type}/{pool_name}'}], items=items,
                            query={'action': url_for('social_feeds_page'), 'fields': [{'name': 'pool_type', 'label': '池类型', 'value': pool_type}, {'name': 'pool_name', 'label': '池名称', 'value': pool_name}]},
                            ops=['social-feeds', 'social-comments', 'reports'], note=error)
@@ -4652,7 +4652,7 @@ def create_app(config=None):
     @app.get('/admin/messages/single')
     @login_required
     def messages_single():
-        return module_page('单人消息', '插入 / 更新 / 删除玩家消息。请求 ID 用于幂等。', ops=['messages', 'message-send', 'message-update', 'message-delete'])
+        return module_page('单人消息', '插入、更新或删除玩家消息。', ops=['messages', 'message-send', 'message-update', 'message-delete'])
 
     @app.get('/admin/messages/broadcast')
     @login_required

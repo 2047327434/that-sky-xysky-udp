@@ -9,7 +9,7 @@
     <div>
       <p class="eyebrow">BEHAVIOR REVIEW CASE</p>
       <h1>{{ value(player_name, case.player_id) }}</h1>
-      <p class="page-intro__description">玩家 ID {{ value(case.player_id) }} · 最近事件 {{ case.last_seen_at|date_time }}。以下为该玩家最近 7 天记录的行为事件，只代表可观测信号，不等同于作弊结论。</p>
+      <p class="page-intro__description">玩家 ID {{ value(case.player_id) }} · 最近事件 {{ case.last_seen_at|date_time }}。该玩家最近 7 天的行为事件只代表可观测信号，不等同于作弊结论。</p>
     </div>
     <a class="button button--outline" href="{{ url_for('behavior_review') }}">返回行为队列</a>
   </section>
@@ -23,12 +23,12 @@
 
   {% if case.effective_status == 'pending' %}
   <section class="panel">
-    <div class="panel__header"><div><p class="section-kicker">CLAIM CASE</p><h2>领取案件</h2><p class="panel__subtitle">领取后锁定 30 分钟，期间可查看完整事件并执行处理。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">CLAIM CASE</p><h2>领取案件</h2><p class="panel__subtitle">领取后锁定 30 分钟。</p></div></div>
     <form method="post" action="{{ url_for('behavior_review_claim', case_id=case.case_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button--primary" type="submit">领取审核</button></form>
   </section>
   {% elif can_manage %}
   <section class="panel">
-    <div class="panel__header"><div><p class="section-kicker">REVIEW ACTION</p><h2>审核操作</h2><p class="panel__subtitle">处理结论会记入审计日志；如需封禁，请到违规 / 处罚或举报处理中执行。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">REVIEW ACTION</p><h2>审核操作</h2><p class="panel__subtitle">处理结论会记入审计日志。</p></div></div>
     <form method="post" action="{{ url_for('behavior_review_release', case_id=case.case_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button--quiet" type="submit">释放领取</button></form>
     <form class="inline-fields settings-form--ban" method="post" action="{{ url_for('behavior_review_resolve', case_id=case.case_id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -55,7 +55,7 @@
   </section>
 
   <section class="panel">
-    <div class="panel__header"><div><p class="section-kicker">EVENT TIMELINE</p><h2>事件时间线</h2><p class="panel__subtitle">按时间倒序显示最近 500 条；7 天后自动清理。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">EVENT TIMELINE</p><h2>事件时间线</h2><p class="panel__subtitle">最近 500 条，7 天后自动清理。</p></div></div>
     {% for event in events %}
     <article class="moderation-card">
       <div class="moderation-card__heading">

@@ -9,7 +9,7 @@
     <div>
       <p class="eyebrow">CHAT MODERATION CASE</p>
       <h1>{{ value(player_name, case.player_id) }}</h1>
-      <p class="page-intro__description">玩家 ID {{ value(case.player_id) }} · 最近命中 {{ case.last_hit_at|date_time }}。所有命中只进入审核，不自动隐藏；以下为该玩家最近 30 天的全部命中内容。</p>
+      <p class="page-intro__description">玩家 ID {{ value(case.player_id) }} · 最近命中 {{ case.last_hit_at|date_time }}。所有命中只进入审核，不自动隐藏；展示该玩家最近 30 天的全部命中内容。</p>
     </div>
     <a class="button button--outline" href="{{ url_for('chat_moderation') }}">返回审核队列</a>
   </section>
@@ -23,12 +23,12 @@
 
   {% if case.effective_status == 'pending' %}
   <section class="panel">
-    <div class="panel__header"><div><p class="section-kicker">CLAIM CASE</p><h2>领取案件</h2><p class="panel__subtitle">领取后会锁定案件 30 分钟，期间可查看全部命中并执行封禁或其他处理。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">CLAIM CASE</p><h2>领取案件</h2><p class="panel__subtitle">领取后锁定案件 30 分钟。</p></div></div>
     <form method="post" action="{{ url_for('chat_moderation_claim', case_id=case.case_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button--primary" type="submit">领取审核</button></form>
   </section>
   {% elif can_manage %}
   <section class="panel">
-    <div class="panel__header"><div><p class="section-kicker">REVIEW ACTION</p><h2>审核操作</h2><p class="panel__subtitle">封禁会限制玩家登录，请确认原因和时长后提交。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">REVIEW ACTION</p><h2>审核操作</h2><p class="panel__subtitle">封禁会限制玩家登录。</p></div></div>
     <div class="inline-fields">
       <form method="post" action="{{ url_for('chat_moderation_release', case_id=case.case_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button--quiet" type="submit">释放领取</button></form>
     </div>

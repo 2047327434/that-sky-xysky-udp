@@ -6,7 +6,7 @@
     <div>
       <p class="eyebrow">EVENT SCHEDULE</p>
       <h1>活动日程</h1>
-      <p class="page-intro__description">查看活动引擎在指定北京时间下的实际状态。这里用于日常巡检；需要检查其他时间请使用上方时间选择。</p>
+      <p class="page-intro__description">活动引擎在指定北京时间下的实际状态。</p>
     </div>
     <form method="post" action="{{ url_for('official_operation', action='event-reload') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -56,6 +56,6 @@
     </tbody></table></div>
   </details>
 
-  <p class="module-note">修改活动配置请到服务器上的 events/*.yml 文件进行结构化编辑，然后点击“重新加载活动配置”。本页只负责查看实际生效结果，不直接修改排期。</p>
+  <p class="module-note">活动排期由 events/*.yml 定义；修改后执行“重新加载活动配置”。</p>
 </div>
 {% endblock %}

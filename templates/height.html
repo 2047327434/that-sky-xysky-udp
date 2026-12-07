@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-stack">
   <section class="page-intro">
-    <div><p class="eyebrow">PLAYER HEIGHT</p><h1>身高体型</h1><p class="page-intro__description">直接选择号数即可，不需要填写数值。官方常规范围 -2.00 至 +2.00，每 0.1 为一档；特殊外观可能超出，因此列表保留 -3 至 +3。</p></div>
+    <div><p class="eyebrow">PLAYER HEIGHT</p><h1>身高体型</h1><p class="page-intro__description">官方常规范围 -2.00 至 +2.00，每 0.1 为一档；特殊外观可能超出，因此提供 -3 至 +3。</p></div>
   </section>
 
   <section class="panel">
@@ -22,7 +22,7 @@
   </section>
 
   <section class="panel">
-    <div class="panel__header"><div><p class="section-kicker">HEIGHT PRESET</p><h2>选择身高号数</h2><p class="panel__subtitle">选中后提交即保存；其他外观字段保持不变。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">HEIGHT PRESET</p><h2>选择身高号数</h2><p class="panel__subtitle">保存后其他外观字段保持不变。</p></div></div>
     <form method="post" action="{{ url_for('player_height_save') }}" class="settings-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="player" value="{{ player }}">

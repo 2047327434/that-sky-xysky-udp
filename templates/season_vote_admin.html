@@ -54,7 +54,7 @@
   </section>
 
   <section class="panel">
-    <div class="panel__header"><div><p class="section-kicker">DAILY BREAKDOWN</p><h2>按日统计</h2><p class="panel__subtitle">最近 {{ days }} 天每个季节的得票；仅显示有票数的季节。</p></div>
+    <div class="panel__header"><div><p class="section-kicker">DAILY BREAKDOWN</p><h2>按日统计</h2><p class="panel__subtitle">最近 {{ days }} 天每个季节的得票。</p></div>
       <form class="inline-fields" method="get">
         <div class="field"><label for="vote-days">范围</label><select id="vote-days" name="days" onchange="this.form.submit()"><option value="7" {% if days == 7 %}selected{% endif %}>最近 7 天</option><option value="14" {% if days == 14 %}selected{% endif %}>最近 14 天</option><option value="30" {% if days == 30 %}selected{% endif %}>最近 30 天</option></select></div>
       </form>

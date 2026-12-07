@@ -17,12 +17,12 @@
 {% set page_count = pages or 1 %}
 <div class="page-stack">
   <section class="page-intro">
-    <div><p class="eyebrow">PLAYER DIRECTORY</p><h1>玩家中心</h1><p class="page-intro__description">搜索玩家，查看资料、在线状态与游戏进度。</p></div>
+    <div><p class="eyebrow">PLAYER DIRECTORY</p><h1>玩家中心</h1></div>
   </section>
 
   <section class="panel directory-panel">
     <div class="directory-top">
-      <div><p class="section-kicker">ALL PLAYERS</p><h2>玩家列表</h2><p class="panel__subtitle">共 {{ value(total) }} 位玩家 · 按最近登录排序</p></div>
+      <div><p class="section-kicker">ALL PLAYERS</p><h2>玩家列表</h2><p class="panel__subtitle">共 {{ value(total) }} 位玩家</p></div>
       <form class="search-form directory-search" action="{{ url_for('users') }}" method="get" role="search">
         <label class="sr-only" for="user-search">搜索玩家</label>
         <div class="search-field">

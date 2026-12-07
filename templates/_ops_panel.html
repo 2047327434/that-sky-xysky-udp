@@ -1,6 +1,6 @@
 {% if ops_actions %}
 <section class="panel ops-panel" aria-labelledby="ops-title">
-  <div class="panel__header"><div><p class="section-kicker">OFFICIAL API</p><h2 id="ops-title">{{ ops_title|default('官方接口操作') }}</h2><p class="panel__subtitle">操作会实时提交并记录到服务日志。</p></div></div>
+  <div class="panel__header"><div><p class="section-kicker">OFFICIAL API</p><h2 id="ops-title">{{ ops_title|default('官方接口操作') }}</h2><p class="panel__subtitle">执行结果会记录到服务日志。</p></div></div>
   <div class="ops-grid">
     {% for action in ops_actions %}{% set form = ops_forms[action] %}
     <details class="ops-card"{% if loop.first %} open{% endif %}>

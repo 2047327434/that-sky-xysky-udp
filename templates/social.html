@@ -12,13 +12,13 @@
 
   <section class="overview-kpis" aria-label="审核概览">
     <div class="overview-kpi"><span class="overview-kpi__label">全部内容</span><strong>{{ summary.total or 0 }}</strong><span class="overview-kpi__meta">社交动态总数</span></div>
-    <div class="overview-kpi overview-kpi--alert"><span class="overview-kpi__label">已隐藏</span><strong>{{ summary.hidden or 0 }}</strong><span class="overview-kpi__meta">当前不可见</span></div>
+    <div class="overview-kpi"><span class="overview-kpi__label">已隐藏</span><strong>{{ summary.hidden or 0 }}</strong><span class="overview-kpi__meta">当前不可见</span></div>
     <div class="overview-kpi overview-kpi--alert"><span class="overview-kpi__label">有举报</span><strong>{{ summary.reported or 0 }}</strong><span class="overview-kpi__meta">需要优先查看</span></div>
     <div class="overview-kpi overview-kpi--green"><span class="overview-kpi__label">今日新增</span><strong>{{ summary.today or 0 }}</strong><span class="overview-kpi__meta">按本地日期统计</span></div>
   </section>
 
   <section class="panel">
-    <div class="panel__header"><div><p class="section-kicker">FILTER</p><h2>筛选内容</h2><p class="panel__subtitle">隐藏不删除原始记录；可配合批量操作处理同页内容。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">FILTER</p><h2>筛选内容</h2><p class="panel__subtitle">隐藏不删除原始记录。</p></div></div>
     <form class="filter-grid" method="get">
       <div class="field"><label for="feed-state">可见 / 举报状态</label><select id="feed-state" name="state"><option value="">全部内容</option><option value="normal" {% if selected_state == 'normal' %}selected{% endif %}>正常</option><option value="hidden" {% if selected_state == 'hidden' %}selected{% endif %}>已隐藏</option><option value="reported" {% if selected_state == 'reported' %}selected{% endif %}>有举报</option></select></div>
       <div class="field"><label for="feed-author">作者 ID</label><input id="feed-author" name="author" value="{{ author }}" maxlength="128"></div>
@@ -30,7 +30,7 @@
   </section>
 
   <section class="panel">
-    <div class="panel__header"><div><p class="section-kicker">CONTENT QUEUE</p><h2>内容队列</h2><p class="panel__subtitle">第 {{ page }} / {{ pages }} 页 · 共 {{ total }} 条；每页 {{ page_size }} 条。勾选后可在顶部批量处理。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">CONTENT QUEUE</p><h2>内容队列</h2><p class="panel__subtitle">第 {{ page }} / {{ pages }} 页 · 共 {{ total }} 条。</p></div></div>
     <form method="post" action="{{ url_for('update_social_bulk') }}" data-social-bulk>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="queue-toolbar">

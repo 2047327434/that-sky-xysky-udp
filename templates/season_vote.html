@@ -16,7 +16,7 @@
   {% if success %}<div class="flash flash--success" role="status">{{ success }}</div>{% endif %}
 
   <section class="panel vote-form-panel">
-    <div class="panel__header"><div><p class="section-kicker">CAST A VOTE</p><h2>投出你的一票</h2><p class="panel__subtitle">需要填写游戏内完整 ID（UUID，形如 2c475e4f-2463-45e1-8f01-4f4ecc2c9125），ID 不存在无法提交。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">CAST A VOTE</p><h2>投出你的一票</h2><p class="panel__subtitle">游戏内完整 ID（UUID，形如 2c475e4f-2463-45e1-8f01-4f4ecc2c9125）。</p></div></div>
     <form class="vote-form" method="post" action="{{ url_for('season_vote_page') }}">
       <input type="hidden" name="nonce" value="{{ nonce }}">
       <div class="field">
@@ -36,7 +36,7 @@
   </section>
 
   <section class="panel">
-    <div class="panel__header"><div><p class="section-kicker">TODAY</p><h2>今日票数</h2><p class="panel__subtitle">按票数从高到低排列；票数相同时按季节序号排序。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">TODAY</p><h2>今日票数</h2><p class="panel__subtitle">今日各季节得票。</p></div></div>
     <ol class="vote-rank">
       {% for item, count in ranking %}
       {% set percent = ((count / ranking[0][1] * 100) if ranking[0][1] else 0)|round|int %}
