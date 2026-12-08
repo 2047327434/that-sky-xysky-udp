@@ -156,7 +156,7 @@ sudo ./plugins/install.sh
 | 插件 | 版本 | 作用 |
 | --- | --- | --- |
 | `admin-bridge.js` | 2.2.0 | 官方 API 桥接层；聊天归档与审核命中，行为库读写，`unlock-ack` 解锁回执 |
-| `account-link.js` | 1.0.0 | 游戏内华为账号绑定（官方未实现的 `/account/link_external`） |
+| `account-link.js` | 1.1.0 | 游戏内华为 + Steam 账号绑定（官方未实现的 `/account/link_external`；Steam 校验客户端 JWT 结构与 player_id 一致性） |
 | `behavior-watch.js` | 1.0.0 | 玩家行为监测，独立库 `behavior_watch.db` |
 | `chat-commands.js` | 1.8.6 | `/指令` 聊天命令集 |
 | `chat-filter.js` | 1.0.0 | 聊天过滤 |

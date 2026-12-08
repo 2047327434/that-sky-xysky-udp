@@ -2,6 +2,15 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
+## [2.14.1] - 2026-12-08
+
+### Fixed
+
+- `account-link` 升级到 1.1.0：接管 `POST /account/link_external` 的 Steam 绑定。客户端上报 `player_id / signature`，插件校验 JWT 结构（`sub_type=Steam`、`sub=player_id`、未过期）后写入官方 `userBindRepository`；已绑定返回 `already`，被其他账号占用返回 `mismatch`。
+- 修复非华为绑定回落到内置路由时返回 `Missing user_id`、客户端提示「非法请求」的问题。
+
+> Steam 部分没有官方签发方公钥，只做结构校验；仅适用于可信社区环境。
+
 ## [2.14.0] - 2026-12-07
 
 ### Added

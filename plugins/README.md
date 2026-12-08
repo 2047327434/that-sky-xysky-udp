@@ -9,7 +9,7 @@
 | 文件 | 版本 | 说明 |
 | --- | --- | --- |
 | `admin-bridge.js` | 2.2.0 | Admin 官方 API 桥接层，必须与 Flask Admin 配合；归档玩家聊天与审核命中，提供行为库读写、解锁回执（`unlock-ack`）等动作 |
-| `account-link.js` | 1.0.0 | 游戏内华为账号绑定：接管官方未实现的 `POST /account/link_external`，验签后经官方 `userBindRepository` 写入 |
+| `account-link.js` | 1.1.0 | 游戏内华为 + Steam 账号绑定：接管官方未实现的 `POST /account/link_external`，华为验签、Steam 校验 JWT 结构后经官方 `userBindRepository` 写入 |
 | `chat-commands.js` | 1.8.6 | `/指令` 聊天命令集，含在线、公告、时间、资料、签到、货币领取、活动代币、身高、光翼 |
 | `new-player-emotes.js` | 2.0.0 | 表情满级：按官方 staticData 表情目录补齐基础表情与全部等级解锁，存量玩家一次全量、新号上线自动 |
 | `collectible-level-12.js` | 1.0.0 | 一次性维护插件，把已有的 `level=6/permanent_level=12` 收集品写成 12/12 |
