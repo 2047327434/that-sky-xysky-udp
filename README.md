@@ -8,7 +8,7 @@
 - 技术栈：Python 3.12、Flask 3、Gunicorn、SQLite
 - 桥接插件：`admin-bridge` v2.2.0（XYSky 插件 API 1.1.x，Node.js 22）
 - 许可：AGPL-3.0
-- 上游项目：[that-sky-project/that-sky-xysky-udp](https://github.com/that-sky-project/that-sky-xysky-udp)
+- 上游项目：https://github.com/Thexiaoyuqaq/that-sky-xysky-public
 
 > **免责声明**
 >
